@@ -93,7 +93,6 @@ export const APPS: AppDef[] = [
     icon: LayoutDashboard,
     component: Dashboard,
     defaultSize: { w: 980, h: 680 },
-    hidden: true,
   },
   {
     key: 'controlpanel',

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpCircle, Bell, CheckCheck, Cpu, DownloadCloud, LayoutGrid, LogOut, MemoryStick, ScrollText, Settings, Thermometer } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowUpCircle, Bell, CheckCheck, Cpu, DownloadCloud, LayoutGrid, LogOut, MemoryStick, Power, RotateCcw, ScrollText, Settings, Thermometer, UserCircle2 } from 'lucide-react';
 import type { Notification, Severity, User, VersionInfo } from '../../lib/types';
 import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
@@ -10,6 +10,7 @@ import { cx } from '../../lib/format';
 import { useLauncherApps, APP_MAP } from './appRegistry';
 import { useWindows } from './windowManager';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { requestSecurityTab } from '../../pages/security/securityNav';
 
 // Compact relative time ("just now", "5m ago", "3h ago", "2d ago").
@@ -44,6 +45,14 @@ export function Taskbar({ me }: { me: User }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const updateRef = useRef<HTMLDivElement>(null);
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const sessionRef = useRef<HTMLDivElement>(null);
+  const [powerAction, setPowerAction] = useState<null | 'reboot' | 'shutdown'>(null);
+
+  const powerMut = useMutation({
+    mutationFn: (a: 'reboot' | 'shutdown') => api.post(`/system/power/${a}`, undefined),
+    onSettled: () => setPowerAction(null),
+  });
 
   // Poll for a newer proxsyno release. Viewers can't apply updates (writes are
   // blocked server-side), so we don't nag them with the alert.
@@ -121,6 +130,18 @@ export function Taskbar({ me }: { me: User }) {
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, [updateOpen]);
+
+  // Close the session/power menu when clicking elsewhere.
+  useEffect(() => {
+    if (!sessionOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (sessionRef.current && !sessionRef.current.contains(e.target as Node)) {
+        setSessionOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [sessionOpen]);
 
   const cpuPct = sample?.cpuPct ?? 0;
   const memPct =
@@ -371,7 +392,7 @@ export function Taskbar({ me }: { me: User }) {
 
       {settingsOpen && <NotificationSettingsModal onClose={() => setSettingsOpen(false)} />}
 
-      {/* User + logout */}
+      {/* User + session/power menu */}
       <div className="hidden text-right leading-tight sm:block">
         <p className="text-xs font-medium text-zinc-200">{me.name}</p>
         <p
@@ -384,16 +405,62 @@ export function Taskbar({ me }: { me: User }) {
           {me.role === 'viewer' ? 'Viewer · read-only' : 'Administrator'}
         </p>
       </div>
-      <button
-        type="button"
-        onClick={onLogout}
-        disabled={logout.isPending}
-        title="Log out"
-        aria-label="Log out"
-        className="flex h-9 w-9 items-center justify-center rounded text-zinc-300 transition-colors hover:bg-rose-500 hover:text-white disabled:opacity-50"
-      >
-        <LogOut className="h-4 w-4" aria-hidden />
-      </button>
+      <div ref={sessionRef} className="relative shrink-0">
+        <button
+          type="button"
+          onClick={() => setSessionOpen((v) => !v)}
+          title="Session"
+          aria-label="Session menu"
+          className={cx(
+            'flex h-9 w-9 items-center justify-center rounded transition-colors',
+            sessionOpen ? 'bg-zinc-800 text-orange-400' : 'text-zinc-300 hover:bg-zinc-800',
+          )}
+        >
+          <UserCircle2 className="h-4 w-4" aria-hidden />
+        </button>
+
+        {sessionOpen && (
+          <div className="absolute bottom-12 right-0 w-48 rounded-lg bg-zinc-900 p-1 shadow-2xl shadow-black/60 ring-1 ring-zinc-800">
+            {/* Host power is a writer-only action; viewers only get log out. */}
+            {me.role !== 'viewer' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPowerAction('shutdown');
+                    setSessionOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-sm text-zinc-300 transition-colors hover:bg-rose-500 hover:text-white"
+                >
+                  <Power className="h-4 w-4" aria-hidden /> Shut down
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPowerAction('reboot');
+                    setSessionOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden /> Restart
+                </button>
+                <div className="my-1 h-px bg-zinc-800" />
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSessionOpen(false);
+                onLogout();
+              }}
+              disabled={logout.isPending}
+              className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400 disabled:opacity-50"
+            >
+              <LogOut className="h-4 w-4" aria-hidden /> Log out
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Clock */}
       <div className="shrink-0 px-2 text-right leading-tight">
@@ -404,6 +471,21 @@ export function Taskbar({ me }: { me: User }) {
           {now.toLocaleDateString([], { month: 'short', day: 'numeric' })}
         </p>
       </div>
+
+      <ConfirmDialog
+        open={powerAction !== null}
+        destructive
+        title={powerAction === 'shutdown' ? 'Shut down host' : 'Restart host'}
+        message={
+          powerAction === 'shutdown'
+            ? 'Power off the physical host now? All VMs and containers will be stopped and the machine will need to be powered back on manually.'
+            : 'Restart the physical host now? All VMs and containers will be stopped and this connection will drop until it comes back up.'
+        }
+        confirmLabel={powerAction === 'shutdown' ? 'Shut down' : 'Restart'}
+        busy={powerMut.isPending}
+        onCancel={() => setPowerAction(null)}
+        onConfirm={() => powerAction && powerMut.mutate(powerAction)}
+      />
     </div>
   );
 }
