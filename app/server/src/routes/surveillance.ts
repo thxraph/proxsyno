@@ -7,7 +7,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { getStatus, pipeFrigate } from "../services/surveillance.js";
+import { getStatus, listEvents, listLabels, pipeFrigate } from "../services/surveillance.js";
 import { ApiError, asyncHandler } from "../util/errors.js";
 
 export const surveillanceRouter = Router();
@@ -23,14 +23,28 @@ const eventId = z
   .regex(/^[a-zA-Z0-9_.-]+$/, "invalid event id")
   .refine((v) => !v.includes(".."), "invalid event id");
 
-/** Build a safe, URL-encoded querystring from whitelisted scalar params. */
-function forwardQuery(query: Record<string, unknown>): string {
+// Object type / label (e.g. "person", "car"): same charset as camera names.
+const objectLabel = z.string().regex(/^[a-zA-Z0-9_-]+$/, "invalid label");
+
+// Filters for GET /events, all optional. Times are epoch seconds; limit is
+// clamped so a caller can't ask Frigate for an unbounded scan.
+const eventsQuery = z.object({
+  camera: cameraName.optional(),
+  label: objectLabel.optional(),
+  after: z.coerce.number().nonnegative().optional(),
+  before: z.coerce.number().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+});
+
+/** Build Frigate's /api/events path from validated, whitelisted filter params. */
+function buildEventsPath(q: z.infer<typeof eventsQuery>): string {
   const sp = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) {
-    if (typeof v === "string") sp.set(k, v);
-  }
-  const s = sp.toString();
-  return s ? `?${s}` : "";
+  if (q.camera) sp.set("camera", q.camera);
+  if (q.label) sp.set("label", q.label);
+  if (q.after !== undefined) sp.set("after", String(q.after));
+  if (q.before !== undefined) sp.set("before", String(q.before));
+  sp.set("limit", String(q.limit));
+  return `/api/events?${sp.toString()}`;
 }
 
 async function proxy(path: string, res: import("express").Response): Promise<void> {
@@ -56,12 +70,29 @@ surveillanceRouter.get(
   }),
 );
 
-// GET /api/surveillance/events — proxy Frigate /api/events (recent detections).
+// GET /api/surveillance/events — normalised Frigate events, filterable by
+// camera, label (object type), and after/before time range.
 surveillanceRouter.get(
   "/events",
   asyncHandler(async (req, res) => {
-    const query = { limit: "50", ...(req.query as Record<string, unknown>) };
-    await proxy(`/api/events${forwardQuery(query)}`, res);
+    const q = eventsQuery.parse(req.query);
+    try {
+      res.json(await listEvents(buildEventsPath(q)));
+    } catch {
+      throw new ApiError(502, "frigate_unreachable", "Frigate is not reachable");
+    }
+  }),
+);
+
+// GET /api/surveillance/labels — distinct object types, for the events filter.
+surveillanceRouter.get(
+  "/labels",
+  asyncHandler(async (_req, res) => {
+    try {
+      res.json(await listLabels());
+    } catch {
+      throw new ApiError(502, "frigate_unreachable", "Frigate is not reachable");
+    }
   }),
 );
 
@@ -94,5 +125,14 @@ surveillanceRouter.get(
   asyncHandler(async (req, res) => {
     const id = eventId.parse(req.params.id);
     await proxy(`/api/events/${id}/snapshot.jpg`, res);
+  }),
+);
+
+// GET /api/surveillance/event/:id/clip.mp4 — the recorded clip (streamed).
+surveillanceRouter.get(
+  "/event/:id/clip.mp4",
+  asyncHandler(async (req, res) => {
+    const id = eventId.parse(req.params.id);
+    await proxy(`/api/events/${id}/clip.mp4`, res);
   }),
 );
