@@ -31,6 +31,37 @@ export function signSession(user: SessionUser, jti: string): string {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Pending-2FA token: bridges the password step and the TOTP step of login. It
+// is NOT a session — a distinct issuer/purpose means it can never be accepted by
+// verifySession (different issuer) and vice-versa.
+// ---------------------------------------------------------------------------
+
+const PENDING_ISSUER = "proxsyno-2fa";
+
+export function signPending2fa(username: string): string {
+  return jwt.sign({ purpose: "2fa" }, config.jwtSecret, {
+    algorithm: "HS256",
+    expiresIn: config.twoFactorPendingTtlSec,
+    issuer: PENDING_ISSUER,
+    subject: username,
+  });
+}
+
+/** Returns the username if the pending token is valid, else null. */
+export function verifyPending2fa(token: string): string | null {
+  try {
+    const decoded = jwt.verify(token, config.jwtSecret, {
+      issuer: PENDING_ISSUER,
+      algorithms: ["HS256"],
+    }) as { purpose?: string; sub?: string };
+    if (decoded.purpose !== "2fa" || typeof decoded.sub !== "string") return null;
+    return decoded.sub;
+  } catch {
+    return null;
+  }
+}
+
 /** Verify a token; returns the user payload (+ jti) or null if invalid/expired. */
 export function verifySession(token: string): VerifiedSession | null {
   try {

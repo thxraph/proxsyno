@@ -1,14 +1,28 @@
 /**
  * Auth routes: PAM login → JWT cookie, logout, and session introspection.
  */
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
 import { getUserGroups, getUserPasswdEntry, pamLogin } from "../auth/pam.js";
-import { signSession, verifySession, type SessionUser } from "../auth/jwt.js";
+import {
+  signSession,
+  verifySession,
+  signPending2fa,
+  verifyPending2fa,
+  type SessionUser,
+} from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import { loginKeys, recordFailure, recordSuccess, retryAfterMs } from "../auth/rateLimit.js";
 import { createSession, listSessions, revoke } from "../services/sessions.js";
+import {
+  isTwoFactorEnabled,
+  getTwoFactorStatus,
+  startSetup,
+  enable as enable2fa,
+  disable as disable2fa,
+  verifyLogin as verify2fa,
+} from "../services/twofactor.js";
 import { ApiError, asyncHandler } from "../util/errors.js";
 
 export const authRouter = Router();
@@ -37,6 +51,31 @@ function cookieOptions() {
   };
 }
 
+/** Resolve a user's groups and whether they may sign in (root or admin group). */
+async function resolveUser(username: string): Promise<{ groups: string[]; isAdmin: boolean }> {
+  const groups = await getUserGroups(username);
+  const pw = await getUserPasswdEntry(username);
+  const isRoot = pw?.uid === 0;
+  const isAdmin = groups.includes(config.adminGroup) || (config.allowRoot && isRoot);
+  return { groups, isAdmin };
+}
+
+/** Register a session, set the cookie, and respond `{ user }`. */
+function issueSession(req: Request, res: Response, username: string, groups: string[]): void {
+  const user: SessionUser = { name: username, groups, isAdmin: true };
+  const iat = Math.floor(Date.now() / 1000);
+  const jti = createSession({
+    user: username,
+    ip: req.ip ?? "unknown",
+    userAgent: String(req.headers["user-agent"] ?? "").slice(0, 256),
+    iat,
+    exp: iat + config.sessionTtlSec,
+  });
+  const token = signSession(user, jti);
+  res.cookie(config.cookieName, token, cookieOptions());
+  res.status(200).json({ user });
+}
+
 // POST /api/auth/login
 authRouter.post(
   "/login",
@@ -61,10 +100,7 @@ authRouter.post(
       throw ApiError.unauthorized("Invalid username or password");
     }
 
-    const groups = await getUserGroups(username);
-    const pw = await getUserPasswdEntry(username);
-    const isRoot = pw?.uid === 0;
-    const isAdmin = groups.includes(config.adminGroup) || (config.allowRoot && isRoot);
+    const { groups, isAdmin } = await resolveUser(username);
     if (!isAdmin) {
       // Authenticated but unauthorized: still counts toward the lockout so the
       // endpoint can't be probed without limit.
@@ -74,19 +110,53 @@ authRouter.post(
       );
     }
 
+    // Password + authorization OK. If the account has 2FA, don't issue a session
+    // yet — hand back a short-lived pending token and require the TOTP step. The
+    // failure budget is reset only once that step succeeds.
+    if (await isTwoFactorEnabled(username)) {
+      res.status(200).json({ twoFactorRequired: true, pendingToken: signPending2fa(username) });
+      return;
+    }
+
     recordSuccess(keys);
-    const user: SessionUser = { name: username, groups, isAdmin };
-    const iat = Math.floor(Date.now() / 1000);
-    const jti = createSession({
-      user: username,
-      ip: req.ip ?? "unknown",
-      userAgent: String(req.headers["user-agent"] ?? "").slice(0, 256),
-      iat,
-      exp: iat + config.sessionTtlSec,
-    });
-    const token = signSession(user, jti);
-    res.cookie(config.cookieName, token, cookieOptions());
-    res.status(200).json({ user });
+    issueSession(req, res, username, groups);
+  }),
+);
+
+const totpLoginSchema = z.object({
+  pendingToken: z.string().min(1),
+  code: z.string().min(1).max(32),
+});
+
+// POST /api/auth/login/totp — second step of a 2FA login.
+authRouter.post(
+  "/login/totp",
+  asyncHandler(async (req, res) => {
+    const { pendingToken, code } = totpLoginSchema.parse(req.body);
+    const username = verifyPending2fa(pendingToken);
+    if (!username) throw ApiError.unauthorized("Two-factor session expired; sign in again");
+
+    const keys = loginKeys(req.ip ?? "unknown", username);
+    const locked = retryAfterMs(keys);
+    if (locked > 0) {
+      res.setHeader("Retry-After", String(Math.ceil(locked / 1000)));
+      throw ApiError.tooManyRequests("Too many attempts. Try again later.");
+    }
+
+    if (!(await verify2fa(username, code))) {
+      recordFailure(keys);
+      throw ApiError.unauthorized("Incorrect code");
+    }
+
+    // Re-check authorization at issue time (group membership may have changed).
+    const { groups, isAdmin } = await resolveUser(username);
+    if (!isAdmin) {
+      recordFailure(keys);
+      throw ApiError.forbidden("Account is not permitted to sign in");
+    }
+
+    recordSuccess(keys);
+    issueSession(req, res, username, groups);
   }),
 );
 
@@ -134,4 +204,49 @@ authRouter.get(
   (req, res) => {
     res.status(200).json({ user: req.user });
   },
+);
+
+// ---------------------------------------------------------------------------
+// Two-factor (TOTP) management — the acting user manages their own 2FA.
+// ---------------------------------------------------------------------------
+
+const codeSchema = z.object({ code: z.string().min(1).max(32) });
+
+// GET /api/auth/2fa → { enabled }
+authRouter.get(
+  "/2fa",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.json(await getTwoFactorStatus(req.user!.name));
+  }),
+);
+
+// POST /api/auth/2fa/setup → { secret, otpauthUrl, qrDataUrl } (unconfirmed)
+authRouter.post(
+  "/2fa/setup",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    res.json(await startSetup(req.user!.name));
+  }),
+);
+
+// POST /api/auth/2fa/enable { code } → { recoveryCodes } (shown once)
+authRouter.post(
+  "/2fa/enable",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { code } = codeSchema.parse(req.body);
+    res.json(await enable2fa(req.user!.name, code));
+  }),
+);
+
+// POST /api/auth/2fa/disable { code } → 204
+authRouter.post(
+  "/2fa/disable",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { code } = codeSchema.parse(req.body);
+    await disable2fa(req.user!.name, code);
+    res.status(204).end();
+  }),
 );

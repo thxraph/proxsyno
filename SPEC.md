@@ -86,6 +86,14 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 - `GET  /api/auth/sessions` → `{sessions:[{jti, user, ip, userAgent, iat, exp, current}]}` — active sessions, newest first. The session cookie carries a `jti` recorded in a server-side registry; `requireAuth` fails closed if the jti is absent (revoked/expired), so a valid signature alone is not enough.
 - `DELETE /api/auth/sessions/:jti` → `204` (revokes) or `404`. Changing a user's password (`PUT /api/users/:name` with `password`) revokes that user's sessions.
 
+### Two-factor (TOTP)
+- `POST /api/auth/login` may now return `{twoFactorRequired:true, pendingToken}` instead of a session when the account has 2FA enabled (password + admin already verified). No cookie is set yet.
+- `POST /api/auth/login/totp` `{pendingToken, code}` → verifies a current TOTP **or** an unused recovery code, then issues the session cookie (`{user}`). Rate-limited per (ip, user); the `pendingToken` is a short-lived, single-purpose JWT (distinct issuer, never accepted as a session).
+- `GET  /api/auth/2fa` → `{enabled}` (current user).
+- `POST /api/auth/2fa/setup` → `{secret, otpauthUrl, qrDataUrl}` — mints an unconfirmed secret + enrollment QR (409 if already enabled).
+- `POST /api/auth/2fa/enable` `{code}` → confirms the secret and returns `{recoveryCodes}` (10, shown once, stored SHA-256-hashed).
+- `POST /api/auth/2fa/disable` `{code}` → `204`; requires a valid TOTP or recovery code. State: `/etc/proxsyno/twofactor.json` (server-only writer; a host root shell can delete a user's entry to recover a lockout).
+
 ### Audit
 - `GET /api/audit?limit=200` → `{entries:[{ts, user, ip, method, path, status}]}` — newest-first append-only log of every mutating (non-GET) authenticated request. Bodies are never logged (they can carry secrets); only method, path (query stripped) and status.
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  KeyRound,
   Monitor,
   RefreshCw,
   ScrollText,
@@ -8,13 +9,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { api } from '../../api/client';
-import type { AuditEntry, SessionInfo } from '../../lib/types';
+import { api, errMsg } from '../../api/client';
+import type { AuditEntry, SessionInfo, TwoFactorSetup, TwoFactorStatus } from '../../lib/types';
 import { cx, formatDate, formatUnix } from '../../lib/format';
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge, type BadgeTone } from '../../components/Badge';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { FormField } from '../../components/FormField';
+import { SubmitError } from '../../components/SubmitError';
 import { ErrorState, LoadingState } from '../../components/states';
 import { IconBtn } from '../../components/IconBtn';
 
@@ -27,6 +30,7 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { key: 'sessions', label: 'Sessions', icon: Monitor, render: () => <SessionsTab /> },
+  { key: '2fa', label: 'Two-factor', icon: KeyRound, render: () => <TwoFactorTab /> },
   { key: 'audit', label: 'Audit log', icon: ScrollText, render: () => <AuditTab /> },
 ];
 
@@ -180,6 +184,202 @@ function statusTone(status: number): BadgeTone {
   if (status >= 400) return 'warning';
   if (status >= 300) return 'info';
   return 'success';
+}
+
+function TwoFactorTab() {
+  const qc = useQueryClient();
+  const statusQ = useQuery({
+    queryKey: ['auth', '2fa'],
+    queryFn: () => api.get<TwoFactorStatus>('/auth/2fa'),
+  });
+  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
+  const [code, setCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [disabling, setDisabling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ['auth', '2fa'] });
+  const reset = () => {
+    setSetup(null);
+    setCode('');
+    setDisabling(false);
+    setError(null);
+  };
+
+  const setupMut = useMutation({
+    mutationFn: () => api.post<TwoFactorSetup>('/auth/2fa/setup'),
+    onSuccess: (d) => {
+      setSetup(d);
+      setCode('');
+      setError(null);
+    },
+    onError: (e) => setError(errMsg(e, 'Failed to start setup')),
+  });
+  const enableMut = useMutation({
+    mutationFn: () => api.post<{ recoveryCodes: string[] }>('/auth/2fa/enable', { code: code.trim() }),
+    onSuccess: (d) => {
+      setRecoveryCodes(d.recoveryCodes);
+      reset();
+      refresh();
+    },
+    onError: (e) => setError(errMsg(e, 'Incorrect code')),
+  });
+  const disableMut = useMutation({
+    mutationFn: () => api.post<void>('/auth/2fa/disable', { code: code.trim() }),
+    onSuccess: () => {
+      reset();
+      refresh();
+    },
+    onError: (e) => setError(errMsg(e, 'Incorrect code')),
+  });
+
+  if (statusQ.isLoading) return <LoadingState label="Loading two-factor status…" />;
+  if (statusQ.isError) return <ErrorState error={statusQ.error} onRetry={() => statusQ.refetch()} />;
+  const enabled = statusQ.data?.enabled ?? false;
+
+  // One-time recovery-code screen after enabling.
+  if (recoveryCodes) {
+    return (
+      <div className="card max-w-lg p-5">
+        <h3 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
+          <KeyRound className="h-4 w-4 text-accent-500" /> Save your recovery codes
+        </h3>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          Store these somewhere safe. Each can be used once if you lose your authenticator. They
+          won&apos;t be shown again.
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-4 font-mono text-sm dark:bg-slate-900/50">
+          {recoveryCodes.map((c) => (
+            <span key={c} className="text-slate-700 dark:text-slate-200">
+              {c}
+            </span>
+          ))}
+        </div>
+        <button className="btn-primary mt-4" onClick={() => setRecoveryCodes(null)}>
+          I&apos;ve saved them
+        </button>
+      </div>
+    );
+  }
+
+  // Enrollment screen (QR + confirm code).
+  if (setup) {
+    return (
+      <div className="card max-w-lg p-5">
+        <h3 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
+          <KeyRound className="h-4 w-4 text-accent-500" /> Set up two-factor
+        </h3>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          Scan this with an authenticator app (Google Authenticator, Authy, 1Password…), then enter
+          the 6-digit code to confirm.
+        </p>
+        <div className="mt-4 flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+          <img
+            src={setup.qrDataUrl}
+            alt="Two-factor QR code"
+            className="h-44 w-44 shrink-0 rounded bg-white p-2"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+              Or enter this key manually
+            </p>
+            <p className="mt-1 break-all font-mono text-xs text-slate-600 dark:text-slate-300">
+              {setup.secret}
+            </p>
+          </div>
+        </div>
+        {error && <SubmitError message={error} />}
+        <FormField label="Confirmation code" className="mt-4">
+          <input
+            className="input tracking-[0.3em]"
+            inputMode="numeric"
+            autoFocus
+            value={code}
+            placeholder="000000"
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </FormField>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={reset} disabled={enableMut.isPending}>
+            Cancel
+          </button>
+          <button
+            className="btn-primary"
+            onClick={() => enableMut.mutate()}
+            disabled={enableMut.isPending || !code}
+          >
+            {enableMut.isPending ? 'Enabling…' : 'Enable two-factor'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Idle: show status + enable/disable.
+  return (
+    <div className="card max-w-lg p-5">
+      <div className="flex items-center justify-between">
+        <h3 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
+          <KeyRound className="h-4 w-4 text-slate-400" /> Two-factor authentication
+        </h3>
+        <Badge tone={enabled ? 'success' : 'neutral'}>{enabled ? 'Enabled' : 'Disabled'}</Badge>
+      </div>
+      <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+        {enabled
+          ? 'A code from your authenticator app is required each time you sign in.'
+          : 'Require a time-based code from an authenticator app in addition to your password.'}
+      </p>
+
+      {error && <SubmitError message={error} />}
+
+      {enabled ? (
+        disabling ? (
+          <div className="mt-4">
+            <FormField label="Enter a current code or a recovery code to disable">
+              <input
+                className="input tracking-[0.3em]"
+                inputMode="numeric"
+                autoFocus
+                value={code}
+                placeholder="000000"
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </FormField>
+            <div className="flex gap-2">
+              <button className="btn-secondary" onClick={reset} disabled={disableMut.isPending}>
+                Cancel
+              </button>
+              <button
+                className="btn-danger"
+                onClick={() => disableMut.mutate()}
+                disabled={disableMut.isPending || !code}
+              >
+                {disableMut.isPending ? 'Disabling…' : 'Disable two-factor'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            className="btn-danger mt-4"
+            onClick={() => {
+              setError(null);
+              setDisabling(true);
+            }}
+          >
+            Disable two-factor
+          </button>
+        )
+      ) : (
+        <button
+          className="btn-primary mt-4"
+          onClick={() => setupMut.mutate()}
+          disabled={setupMut.isPending}
+        >
+          {setupMut.isPending ? 'Starting…' : 'Enable two-factor'}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function AuditTab() {

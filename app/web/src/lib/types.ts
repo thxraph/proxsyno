@@ -12,6 +12,22 @@ export interface AuthResponse {
   user: User;
 }
 
+// /auth/login may return a session or ask for a second factor.
+export interface TwoFactorRequired {
+  twoFactorRequired: true;
+  pendingToken: string;
+}
+export type LoginResponse = AuthResponse | TwoFactorRequired;
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+}
+export interface TwoFactorSetup {
+  secret: string;
+  otpauthUrl: string;
+  qrDataUrl: string;
+}
+
 export interface SessionInfo {
   jti: string;
   user: string;

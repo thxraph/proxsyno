@@ -127,6 +127,11 @@ export const config = {
   // Sampled infrequently — smartctl wakes drives — and kept for 30 days.
   smartHistoryStatePath: envStr("SMART_HISTORY_STATE", "/etc/proxsyno/smart-history.json"),
   smartHistoryIntervalSec: envInt("SMART_HISTORY_INTERVAL_SEC", 1800),
+  // Per-user TOTP 2FA state (secret + hashed recovery codes). Server-only writer.
+  twoFactorStatePath: envStr("TWOFACTOR_STATE", "/etc/proxsyno/twofactor.json"),
+  // Lifetime of the short-lived token bridging the password step and the TOTP
+  // step of login (seconds). Kept small — it's only held for one code entry.
+  twoFactorPendingTtlSec: envInt("TWOFACTOR_PENDING_TTL_SEC", 300),
 
   // Base URL of the Frigate NVR (LXC 100). Proxied by /api/surveillance/*; the
   // browser never talks to Frigate directly. Defaults to loopback — override

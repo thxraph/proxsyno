@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { AuthResponse, User } from '../lib/types';
+import type { AuthResponse, LoginResponse, User } from '../lib/types';
 
 const ME_KEY = ['auth', 'me'] as const;
 
@@ -26,7 +26,20 @@ export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (creds: { username: string; password: string }) =>
-      api.post<AuthResponse>('/auth/login', creds, { noAuthRedirect: true }),
+      api.post<LoginResponse>('/auth/login', creds, { noAuthRedirect: true }),
+    onSuccess: (data) => {
+      // Only a full session response carries the user; a 2FA challenge does not.
+      if ('user' in data) qc.setQueryData(ME_KEY, data.user);
+    },
+  });
+}
+
+// Second step of a 2FA login: exchange the pending token + code for a session.
+export function useVerifyTotp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { pendingToken: string; code: string }) =>
+      api.post<AuthResponse>('/auth/login/totp', body, { noAuthRedirect: true }),
     onSuccess: (data) => {
       qc.setQueryData(ME_KEY, data.user);
     },

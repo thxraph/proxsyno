@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HardDrive, Loader2, Lock, User as UserIcon } from 'lucide-react';
+import { HardDrive, Loader2, Lock, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { ApiError, errMsg } from '../api/client';
-import { useLogin, useMe } from '../hooks/useAuth';
+import { useLogin, useMe, useVerifyTotp } from '../hooks/useAuth';
 
 function nextTarget(): string {
   const params = new URLSearchParams(window.location.search);
@@ -15,10 +15,15 @@ function nextTarget(): string {
 export function Login() {
   const navigate = useNavigate();
   const login = useLogin();
+  const verifyTotp = useVerifyTotp();
   const { data: me } = useMe();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  // Second-factor step state.
+  const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [code, setCode] = useState('');
 
   // If already authenticated, bounce to the app.
   useEffect(() => {
@@ -29,7 +34,12 @@ export function Login() {
     e.preventDefault();
     setError(null);
     try {
-      await login.mutateAsync({ username: username.trim(), password });
+      const res = await login.mutateAsync({ username: username.trim(), password });
+      if ('twoFactorRequired' in res) {
+        setPendingToken(res.pendingToken);
+        setCode('');
+        return; // show the code step
+      }
       navigate(nextTarget(), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.status === 403)
@@ -38,6 +48,27 @@ export function Login() {
         setError('Incorrect username or password.');
       else setError(errMsg(err, 'Unable to sign in. Please try again.'));
     }
+  };
+
+  const onSubmitCode = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pendingToken) return;
+    setError(null);
+    try {
+      await verifyTotp.mutateAsync({ pendingToken, code: code.trim() });
+      navigate(nextTarget(), { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401)
+        setError('Incorrect code. Try again, or use a recovery code.');
+      else setError(errMsg(err, 'Unable to verify. Please sign in again.'));
+    }
+  };
+
+  const backToPassword = () => {
+    setPendingToken(null);
+    setCode('');
+    setError(null);
+    setPassword('');
   };
 
   return (
@@ -57,6 +88,59 @@ export function Login() {
           </div>
         </div>
 
+        {pendingToken ? (
+          <form onSubmit={onSubmitCode} className="card space-y-4 p-6">
+            <div className="flex flex-col items-center gap-1 text-center">
+              <ShieldCheck className="h-6 w-6 text-accent-500" aria-hidden />
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                Two-factor authentication
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Enter the 6-digit code from your authenticator app, or a recovery code.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="code" className="label">
+                Code
+              </label>
+              <input
+                id="code"
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+                className="input text-center tracking-[0.4em]"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="000000"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn-primary w-full"
+              disabled={verifyTotp.isPending || !code}
+            >
+              {verifyTotp.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {verifyTotp.isPending ? 'Verifying…' : 'Verify'}
+            </button>
+            <button
+              type="button"
+              onClick={backToPassword}
+              className="w-full text-center text-xs text-slate-400 hover:text-slate-200"
+            >
+              Back to sign in
+            </button>
+          </form>
+        ) : (
         <form onSubmit={onSubmit} className="card space-y-4 p-6">
           <div>
             <label htmlFor="username" className="label">
@@ -113,6 +197,7 @@ export function Login() {
             {login.isPending ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+        )}
 
         <p className="mt-4 text-center text-xs text-slate-400">
           Authenticates against the host via PAM. Only administrators may sign in.
