@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
+import { cx } from '../../lib/format';
 import type { Guest } from '../../lib/types';
 import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/Badge';
@@ -93,6 +94,13 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
 
   const reachable = statusQ.data?.reachable && statusQ.data?.dockerInstalled;
   const [installing, setInstalling] = useState<CatalogAppMeta | null>(null);
+  const [tab, setTab] = useState<'installed' | 'available'>('installed');
+  const installedQ = useQuery({
+    queryKey: ['docker', 'compose', guest.type, guest.vmid],
+    queryFn: () => api.get<ComposeProject[]>(`/docker/${guest.type}/${guest.vmid}/compose`),
+    enabled: !!reachable,
+  });
+  const installedCount = installedQ.data?.length ?? 0;
 
   if (statusQ.isLoading) return <LoadingState label="Probing Docker…" />;
   if (statusQ.isError) return <ErrorState error={statusQ.error} onRetry={() => statusQ.refetch()} />;
@@ -123,15 +131,38 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
     byCategory.set(app.category, list);
   }
 
+  const TABS: { id: 'installed' | 'available'; label: string; icon: typeof Layers }[] = [
+    { id: 'installed', label: `Installed${installedCount ? ` (${installedCount})` : ''}`, icon: Layers },
+    { id: 'available', label: 'Available apps', icon: Package },
+  ];
+
   return (
     <div>
-      <InstalledSection guest={guest} />
+      <nav className="mb-6 flex flex-wrap gap-1 border-b border-zinc-800">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={cx(
+                '-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
+                active
+                  ? 'border-accent-500 text-accent-400'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-200',
+              )}
+            >
+              <Icon className="h-4 w-4" aria-hidden /> {t.label}
+            </button>
+          );
+        })}
+      </nav>
 
-      <h3 className="mb-3 mt-8 flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-        <Package className="h-4 w-4 text-slate-400" /> Available apps
-      </h3>
-
-      {catalogQ.isLoading ? (
+      {tab === 'installed' ? (
+        <InstalledSection guest={guest} onBrowse={() => setTab('available')} />
+      ) : catalogQ.isLoading ? (
         <LoadingState label="Loading catalog…" />
       ) : catalogQ.isError ? (
         <ErrorState error={catalogQ.error} onRetry={() => catalogQ.refetch()} />
@@ -316,7 +347,7 @@ function composeTone(status: string): Parameters<typeof Badge>[0]['tone'] {
   return 'warning';
 }
 
-function InstalledSection({ guest }: { guest: Guest }) {
+function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => void }) {
   const qc = useQueryClient();
   const projectsQ = useQuery({
     queryKey: ['docker', 'compose', guest.type, guest.vmid],
@@ -360,10 +391,6 @@ function InstalledSection({ guest }: { guest: Guest }) {
 
   return (
     <div>
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-        <Layers className="h-4 w-4 text-slate-400" /> Installed
-      </h3>
-
       {result && (
         <div
           className={`mb-4 rounded-lg px-3 py-2 text-sm ${
@@ -381,8 +408,11 @@ function InstalledSection({ guest }: { guest: Guest }) {
       ) : projectsQ.isError ? (
         <ErrorState error={projectsQ.error} onRetry={() => projectsQ.refetch()} />
       ) : projects.length === 0 ? (
-        <div className="card p-5 text-sm text-slate-500 dark:text-slate-400">
-          Nothing installed yet — pick an app below.
+        <div className="card flex flex-col items-start gap-3 p-5 text-sm text-slate-500 dark:text-slate-400">
+          Nothing installed yet.
+          <button type="button" className="btn-primary" onClick={onBrowse}>
+            <Package className="h-4 w-4" aria-hidden /> Browse available apps
+          </button>
         </div>
       ) : (
         <div className="flex flex-col gap-px">
