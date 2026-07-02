@@ -151,6 +151,11 @@ export const api = {
   // Returns an absolute URL for streaming downloads (used in <a href>).
   downloadUrl: (filePath: string): string =>
     `${BASE}/files/download?path=${encodeURIComponent(filePath)}`,
+
+  // Same-origin URL for the preview endpoint (used for pdf <object> src and the
+  // text/markdown fetch). The httpOnly auth cookie rides along automatically.
+  previewUrl: (filePath: string): string =>
+    `${BASE}/files/preview?path=${encodeURIComponent(filePath)}`,
 };
 
 // ---- Generic Proxmox proxy helpers ----
