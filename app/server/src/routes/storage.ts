@@ -3,7 +3,14 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { getSmart, listBlockDevices, listRaidArrays, listZfsPools } from "../services/storage.js";
+import {
+  addSpare,
+  getSmart,
+  listBlockDevices,
+  listRaidArrays,
+  listZfsPools,
+  removeSpare,
+} from "../services/storage.js";
 import { getSmartHistory } from "../services/smarthistory.js";
 import {
   cancelScrub,
@@ -61,6 +68,29 @@ storageRouter.get(
   "/raid",
   asyncHandler(async (_req, res) => {
     res.json(await listRaidArrays());
+  }),
+);
+
+const spareBodySchema = z.object({ device: diskParam });
+
+// POST /api/storage/raid/:array/spare
+storageRouter.post(
+  "/raid/:array/spare",
+  asyncHandler(async (req, res) => {
+    const array = arrayParam.parse(req.params.array);
+    const { device } = spareBodySchema.parse(req.body);
+    res.json(await addSpare(array, device));
+  }),
+);
+
+// DELETE /api/storage/raid/:array/spare/:device
+storageRouter.delete(
+  "/raid/:array/spare/:device",
+  asyncHandler(async (req, res) => {
+    const array = arrayParam.parse(req.params.array);
+    const device = diskParam.parse(req.params.device);
+    await removeSpare(array, device);
+    res.status(204).end();
   }),
 );
 
