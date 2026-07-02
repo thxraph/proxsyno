@@ -338,6 +338,11 @@ export async function resolveZipSelection(
     if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\0")) {
       throw ApiError.badRequest("Invalid item name in selection");
     }
+    // Defence-in-depth against argv injection: a name beginning with "-" could be
+    // parsed by `zip` as an option (the route also passes a `--` terminator).
+    if (name.startsWith("-")) {
+      throw ApiError.badRequest("Item name may not start with '-'");
+    }
     // Confirms the child exists and its realpath stays inside the jail.
     await resolveExistingInsideJail(path.join(baseDir, name));
   }

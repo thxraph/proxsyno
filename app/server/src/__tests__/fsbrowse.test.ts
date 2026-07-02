@@ -147,4 +147,9 @@ describe("resolveZipSelection", () => {
   it("rejects a name whose realpath escapes the jail", async () => {
     await expect(fsb.resolveZipSelection(".", ["escape-link"])).rejects.toThrow();
   });
+
+  it("rejects a name starting with '-' (zip argv-injection guard)", async () => {
+    await fs.writeFile(path.join(root, "inside", "-TT"), "x");
+    await expect(fsb.resolveZipSelection("inside", ["-TT"])).rejects.toThrow();
+  });
 });

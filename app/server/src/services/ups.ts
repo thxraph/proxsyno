@@ -8,9 +8,10 @@
  * than 500-ing (mirrors the storage.ts CommandNotFoundError pattern).
  *
  * The shutdown policy (shut the host down when the battery is critical / after N
- * seconds on battery) is only PERSISTED and EXPOSED here. Actually enforcing it
- * (a daemon/timer that runs `shutdown`) is deliberately DEFERRED — this pass
- * stays read-status + config-only to stay safe.
+ * seconds on battery) is persisted + exposed AND enforced here for NUT: a
+ * background monitor (`startUpsMonitor`, wired in index.ts) polls status and
+ * powers the host off when a threshold is crossed. apcupsd installations run
+ * their own shutdown, so `evaluateUpsShutdown` skips them to avoid double-firing.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -43,7 +44,7 @@ export interface UpsStatus {
 }
 
 export interface UpsPolicy {
-  /** Master toggle for the (deferred) auto-shutdown behaviour. */
+  /** Master toggle for the auto-shutdown behaviour. */
   enabled: boolean;
   /** Shut the host down after this many seconds continuously on battery. */
   onBatterySeconds: number;
@@ -305,9 +306,15 @@ export async function saveUpsPolicy(policy: UpsPolicy): Promise<UpsPolicy> {
 // Auto-shutdown enforcement (NUT only — apcupsd enforces its own thresholds)
 // ---------------------------------------------------------------------------
 
-export interface UpsShutdownDecision {
-  /** Carry-forward: when the host was first seen on battery (null = online/off). */
+/** Carry-forward timers threaded across monitor ticks (null = not on battery). */
+export interface UpsMonitorState {
+  /** When the host was first seen continuously on battery. */
   onBatterySince: number | null;
+  /** When the "shut down now" condition (LB or charge ≤ threshold) first held. */
+  criticalSince: number | null;
+}
+
+export interface UpsShutdownDecision extends UpsMonitorState {
   /** Whether the host should be shut down now. */
   shutdown: boolean;
   /** Human-readable trigger, for the log. */
@@ -316,37 +323,59 @@ export interface UpsShutdownDecision {
 
 /**
  * Decide whether the host should shut down, given the live status, the policy,
- * the timestamp the host first went on battery, and now. Pure (no I/O) so the
+ * the carry-forward timers, now, and the debounce window. Pure (no I/O) so the
  * trigger logic is unit-testable. Only acts for a NUT UPS: apcupsd runs its own
  * shutdown, so proxsyno must not double-enforce it. A `0` threshold opts that
- * specific trigger out; the UPS's own low-battery (LB) flag always triggers.
+ * specific trigger out.
+ *
+ * The "shut down now" conditions — the UPS's low-battery (LB) flag and charge ≤
+ * `minBatteryPct` — must hold **continuously for `confirmMs`** before firing, so
+ * a transient bad reading (a UPS self-test briefly asserting LB/OB, or a single
+ * garbled poll) can't power the host off. The time trigger is inherently
+ * sustained (it's measured from `onBatterySince`).
  */
 export function evaluateUpsShutdown(
   status: UpsStatus,
   policy: UpsPolicy,
-  onBatterySince: number | null,
+  state: UpsMonitorState,
   now: number,
+  confirmMs: number,
 ): UpsShutdownDecision {
-  if (!policy.enabled) return { onBatterySince: null, shutdown: false };
-  if (!status.available || status.provider !== "nut") return { onBatterySince: null, shutdown: false };
-  if (!status.onBattery) return { onBatterySince: null, shutdown: false };
+  const OFF: UpsShutdownDecision = { onBatterySince: null, criticalSince: null, shutdown: false };
+  if (!policy.enabled) return OFF;
+  if (!status.available || status.provider !== "nut") return OFF;
+  if (!status.onBattery) return OFF;
 
-  const since = onBatterySince ?? now;
+  const since = state.onBatterySince ?? now;
   const elapsedMs = now - since;
 
-  const timeTrigger = policy.onBatterySeconds > 0 && elapsedMs >= policy.onBatterySeconds * 1000;
-  const pctTrigger =
+  // The instantaneous "critical" condition, and how long it has held.
+  const pctCritical =
     policy.minBatteryPct > 0 &&
     status.batteryPct !== undefined &&
     status.batteryPct <= policy.minBatteryPct;
-  const lbTrigger = status.lowBattery === true;
+  const lbCritical = status.lowBattery === true;
+  const critical = pctCritical || lbCritical;
+  const criticalSince = critical ? (state.criticalSince ?? now) : null;
+  const criticalConfirmed = critical && now - criticalSince! >= confirmMs;
+
+  const timeTrigger = policy.onBatterySeconds > 0 && elapsedMs >= policy.onBatterySeconds * 1000;
 
   let reason: string | undefined;
-  if (lbTrigger) reason = "UPS reports low battery (LB)";
-  else if (pctTrigger) reason = `battery ${status.batteryPct}% ≤ ${policy.minBatteryPct}%`;
-  else if (timeTrigger) reason = `on battery ${Math.round(elapsedMs / 1000)}s ≥ ${policy.onBatterySeconds}s`;
+  if (criticalConfirmed) {
+    reason = lbCritical
+      ? "UPS reports low battery (LB)"
+      : `battery ${status.batteryPct}% ≤ ${policy.minBatteryPct}%`;
+  } else if (timeTrigger) {
+    reason = `on battery ${Math.round(elapsedMs / 1000)}s ≥ ${policy.onBatterySeconds}s`;
+  }
 
-  return { onBatterySince: since, shutdown: lbTrigger || pctTrigger || timeTrigger, reason };
+  return {
+    onBatterySince: since,
+    criticalSince,
+    shutdown: criticalConfirmed || timeTrigger,
+    reason,
+  };
 }
 
 /**
@@ -356,13 +385,14 @@ export function evaluateUpsShutdown(
  * skipped by `evaluateUpsShutdown`.
  */
 export function startUpsMonitor(shutdown: () => Promise<void>): () => void {
-  let onBatterySince: number | null = null;
+  let state: UpsMonitorState = { onBatterySince: null, criticalSince: null };
   let triggered = false;
+  const confirmMs = config.upsShutdownConfirmSec * 1000;
 
   const tick = async (): Promise<void> => {
     const [policy, status] = await Promise.all([getUpsPolicy(), getUpsStatus()]);
-    const decision = evaluateUpsShutdown(status, policy, onBatterySince, Date.now());
-    onBatterySince = decision.onBatterySince;
+    const decision = evaluateUpsShutdown(status, policy, state, Date.now(), confirmMs);
+    state = { onBatterySince: decision.onBatterySince, criticalSince: decision.criticalSince };
     // Back online / disabled → clear the latch so a later event can fire again.
     if (decision.onBatterySince === null) triggered = false;
 

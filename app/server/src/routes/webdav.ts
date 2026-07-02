@@ -14,6 +14,7 @@
  */
 import { Router, type Request, type Response } from "express";
 import { promises as fs, createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "../config.js";
@@ -207,6 +208,8 @@ async function get(req: Request, res: Response, rel: string): Promise<void> {
     if (!res.headersSent) res.status(500);
     res.end();
   });
+  // Destroy the read stream if the client aborts, so the fd isn't leaked.
+  res.on("close", () => stream.destroy());
   stream.pipe(res);
 }
 
@@ -219,7 +222,7 @@ async function put(req: Request, res: Response, rel: string): Promise<void> {
 
   let existed = false;
   try {
-    const st = await fs.stat(target);
+    const st = await fs.lstat(target);
     if (st.isDirectory()) {
       res.status(405).type("text/plain").send("A collection already exists at this path");
       return;
@@ -229,14 +232,24 @@ async function put(req: Request, res: Response, rel: string): Promise<void> {
     // ENOENT → new file
   }
 
-  await new Promise<void>((resolve, reject) => {
-    const ws = createWriteStream(target);
-    ws.on("error", reject);
-    ws.on("finish", () => resolve());
-    req.on("error", reject);
-    req.pipe(ws);
-  });
-
+  // Stream to a temp file in the same (jailed) directory, then atomically rename
+  // over the target. Two problems solved at once:
+  //  - a client aborting mid-PUT can't leave a truncated/corrupt file at `target`
+  //    (the partial temp is unlinked instead), and pipeline() tears down both
+  //    streams so no fd leaks;
+  //  - `rename` REPLACES a symlink at `target` rather than writing THROUGH it, so
+  //    a planted symlink can't redirect the write outside the jail (createWriteStream
+  //    would have followed it). resolveParentInsideJail only vets the parent.
+  const tmp = path.join(path.dirname(target), `.proxsyno-put-${randomUUID()}`);
+  try {
+    await pipeline(req, createWriteStream(tmp));
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    // Client aborted → the socket is gone; nothing to respond to.
+    if (req.destroyed || res.writableEnded) return;
+    throw err;
+  }
+  await fs.rename(tmp, target);
   res.status(existed ? 204 : 201).end();
 }
 
@@ -301,11 +314,23 @@ async function moveCopy(req: Request, res: Response, rel: string): Promise<void>
     return;
   }
 
-  if (isMove) {
-    if (destExisted) await fs.rm(dest, { recursive: true, force: true });
-    await fs.rename(source, dest);
-  } else {
-    await fs.cp(source, dest, { recursive: true, force: true });
+  try {
+    if (isMove) {
+      if (destExisted) await fs.rm(dest, { recursive: true, force: true });
+      await fs.rename(source, dest);
+    } else {
+      // fs.cp replaces a symlink at dest rather than following it (verified), so
+      // COPY stays jailed. force:true overwrites; recursive handles directories.
+      await fs.cp(source, dest, { recursive: true, force: true });
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    // Copying/moving a directory into its own descendant (RFC 4918 → 403/409).
+    if (code === "ERR_FS_CP_EINVAL" || code === "EINVAL") {
+      res.status(409).type("text/plain").send("Cannot move/copy into a descendant of itself");
+      return;
+    }
+    throw err;
   }
   res.status(destExisted ? 204 : 201).end();
 }

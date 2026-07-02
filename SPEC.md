@@ -263,9 +263,11 @@ DSM-like but clean and modern (don't pixel-copy Synology — own look):
 
 ## Out of scope for MVP (leave TODOs)
 
-HTTPS/TLS termination (document a reverse proxy), 2FA, quota ENFORCEMENT
-(kernel/FS quotas — a soft-limit usage display exists, see Shares), snapshots UI,
-Docker/app store, multi-host. Note these in docs/roadmap.
+Quota ENFORCEMENT (kernel/FS quotas — a soft-limit usage display exists, see
+Shares) and multi-host clustering remain out of scope. (Since first draft, the
+following moved *in* scope and shipped: built-in TLS + reverse-proxy support, TOTP
+2FA, the Docker app + Package Center, and the guest snapshots UI.) Note remaining
+gaps in docs/roadmap.
 
 ---
 
@@ -445,18 +447,20 @@ DSM feel) using the dark palette from docs/ui-conventions.md.
 In-browser noVNC console for a qemu VM or LXC, app key `console` surfaced as the
 **Console** tab in guest detail.
 
-- **WS** `/ws/pve/console?node=&type=&vmid=` (cookie-auth on upgrade, 30s heartbeat).
-  The backend opens a Proxmox `vncproxy` via the **local `:8006` HTTP API** — *not*
-  `pvesh create vncproxy`, which the CLI overrides to run the proxy in the
-  foreground (it blocks and never returns the `{port,ticket}` JSON). It authenticates
-  with a `root@pam` ticket + CSRF token **minted from the cluster authkey** via
-  `PVE::AccessControl` (we run as root; no stored secret, no password). The returned
-  `port` is range-checked 5900–5999 and only `127.0.0.1` is ever dialed.
-- Wire protocol: backend sends ONE JSON text frame `{type:"vnc-ticket", ticket}` (or
-  `{type:"error", message}`), then bridges the socket as a raw binary RFB pipe to the
-  local vncterm. The browser hands the still-open socket to noVNC's `RFB` with
-  `credentials.password = ticket`. `node` rejects `..`; vite build target `es2022`
-  (noVNC's entry uses top-level await).
+- **REST** `POST /api/console/vnc {node,type,vmid}` → `{ticket, token}`. Opens a
+  Proxmox `vncproxy` via the **local `:8006` HTTP API** — *not* `pvesh create vncproxy`,
+  which the CLI overrides to run the proxy in the foreground (it blocks and never
+  returns the `{port,ticket}` JSON). It authenticates with a `root@pam` ticket + CSRF
+  token **minted from the cluster authkey** via `PVE::AccessControl` (we run as root;
+  no stored secret, no password). The returned `port` is range-checked 5900–5999 and
+  only `127.0.0.1` is ever dialed. `ticket` is the VNC password; `token` is single-use
+  (30s TTL) and swapped on the WebSocket.
+- **WS** `/ws/pve/console?token=<token>` (cookie-auth + same-origin check on upgrade,
+  viewers refused, 30s heartbeat). The handler consumes the one-time `token` for the
+  pre-created proxy and bridges the socket as a **raw binary RFB pipe** to the local
+  vncterm — no JSON control frame is sent. The browser hands the still-open socket to
+  noVNC's `RFB` with `credentials.password = ticket`. `node` rejects `..`; vite build
+  target `es2022` (noVNC's entry uses top-level await).
 
 **SPICE (qemu only).** Alongside the embedded VNC, the Console tab shows an **Open
 in SPICE** button for VMs. There is no robust in-browser SPICE client, so — exactly

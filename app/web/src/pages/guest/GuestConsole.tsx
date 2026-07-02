@@ -5,16 +5,18 @@ import type { Guest } from '../../lib/types';
 import { api, errMsg, wsUrl } from '../../api/client';
 import { Badge } from '../../components/Badge';
 import { cx } from '../../lib/format';
+import { downloadBlob } from '../../lib/download';
 
 type Status = 'connecting' | 'connected' | 'disconnected' | 'error';
 
 // In-browser VNC console for a Proxmox guest (qemu VM or LXC).
 //
-// Protocol: open /ws/pve/console?node=&type=&vmid=. The backend sends ONE JSON
-// text control frame { type:"vnc-ticket", ticket } and then switches the socket
-// to a raw binary RFB pipe. We read that first frame, then hand the still-open
-// socket to noVNC's RFB with the ticket as the VNC password — so RFB owns the
-// socket from the very first VNC byte (no race with a separate REST call).
+// Protocol (two-step): POST /console/vnc mints the proxy and returns the VNC
+// password (`ticket`) plus a single-use `token`; we then let noVNC open
+// /ws/pve/console?token=… itself, which swaps the token for the pre-created
+// proxy and bridges raw RFB bytes. noVNC starts the RFB handshake on the
+// socket's `open` event, so it must own the socket from the start — hence the
+// separate REST mint rather than a control frame on the socket.
 export function GuestConsole({ guest }: { guest: Guest }) {
   const screenRef = useRef<HTMLDivElement | null>(null);
   const rfbRef = useRef<RFB | null>(null);
@@ -142,14 +144,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
         node: guest.node,
         vmid: guest.vmid,
       });
-      const url = URL.createObjectURL(new Blob([vv], { type: 'application/x-virt-viewer' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      downloadBlob(vv, filename, 'application/x-virt-viewer');
     } catch (err) {
       setSpiceErr(errMsg(err, 'Failed to start SPICE'));
     } finally {

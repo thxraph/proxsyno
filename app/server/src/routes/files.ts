@@ -4,7 +4,8 @@
  */
 import path from "node:path";
 import { createReadStream } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, rename } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
@@ -37,10 +38,16 @@ export const filesRouter = Router();
 const pathQuerySchema = z.object({ path: pathSchema });
 
 /**
- * Multer disk storage that streams the upload straight into the (validated)
- * jailed directory. The destination callback resolves+jails the query path; the
- * filename callback strips any path components so a client can't traverse via
- * the multipart filename.
+ * Multer disk storage that streams each upload into the (validated) jailed
+ * directory under a random temporary name; the route handler then renames it to
+ * the sanitised client filename. The destination callback resolves+jails the
+ * query path; the filename callback strips any path components so a client can't
+ * traverse via the multipart filename.
+ *
+ * Why a temp name + rename rather than writing straight to the final path: a
+ * pre-planted symlink at the target (e.g. via an SMB share) would otherwise be
+ * followed by createWriteStream and redirect the write OUTSIDE the jail as root.
+ * `rename` replaces the symlink itself instead of writing through it.
  */
 const upload = multer({
   limits: { fileSize: config.maxUploadBytes },
@@ -56,13 +63,14 @@ const upload = multer({
         .catch((err) => cb(err as Error, ""));
     },
     filename(_req, file, cb) {
-      // Only ever the basename; reject empty/relative escapes.
+      // Validate early (reject empty/relative escapes) so a bad name never writes
+      // a temp file. The final name is re-derived from originalname in the handler.
       const base = sanitizeUploadFilename(file.originalname);
       if (!base || base === "." || base === "..") {
         cb(ApiError.badRequest("Invalid upload filename"), "");
         return;
       }
-      cb(null, base);
+      cb(null, `.proxsyno-upload-${randomUUID()}`);
     },
   }),
 });
@@ -109,6 +117,7 @@ filesRouter.get(
       res.end();
       void err;
     });
+    res.on("close", () => stream.destroy()); // don't leak the fd if the client aborts
     stream.pipe(res);
   }),
 );
@@ -142,6 +151,7 @@ filesRouter.get(
         res.end();
         void err;
       });
+      res.on("close", () => stream.destroy()); // don't leak the fd if the client aborts
       stream.pipe(res);
       return;
     }
@@ -173,13 +183,18 @@ filesRouter.post(
     if (files.length === 0) {
       throw ApiError.badRequest("No files provided (expected multipart field 'files')");
     }
-    res.status(201).json({
-      uploaded: files.map((f) => ({
-        name: f.filename,
-        sizeBytes: f.size,
-        path: path.join(f.destination, f.filename),
-      })),
-    });
+    // Rename each temp file to its sanitised name (re-derived from originalname,
+    // already validated by the storage filename callback). `rename` replaces a
+    // symlink at the target rather than writing through it, keeping the write
+    // inside the jail.
+    const uploaded = [];
+    for (const f of files) {
+      const name = sanitizeUploadFilename(f.originalname);
+      const dest = path.join(f.destination, name);
+      await rename(path.join(f.destination, f.filename), dest);
+      uploaded.push({ name, sizeBytes: f.size, path: dest });
+    }
+    res.status(201).json({ uploaded });
   }),
 );
 
@@ -247,9 +262,10 @@ filesRouter.get(
     );
 
     // `-r` recurse dirs, `-y` store symlinks as links (never follow them out of
-    // the jail), `-q` quiet, `-` write the archive to stdout. cwd=baseDir so the
-    // vetted names are relative. No shell — args vector via spawnStream.
-    const child = spawnStream("zip", ["-r", "-y", "-q", "-", ...safe], { cwd: baseDir });
+    // the jail), `-q` quiet, `-` write the archive to stdout. The `--` terminator
+    // ensures a filename can never be parsed as a zip option (argv injection).
+    // cwd=baseDir so the vetted names are relative. No shell — args via spawnStream.
+    const child = spawnStream("zip", ["-r", "-y", "-q", "-", "--", ...safe], { cwd: baseDir });
 
     child.on("error", (err) => {
       if (res.headersSent) {

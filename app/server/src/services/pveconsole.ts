@@ -13,13 +13,13 @@
  * minting a local PVE ticket from the cluster authkey (we run as root, so we can
  * read it) via `PVE::AccessControl` — the same primitive pvedaemon uses.
  *
- * Handshake: on ws connect the caller creates the proxy, sends the VNC `ticket`
- * to the client as ONE JSON text control frame, then hands the socket to
- * `bridgeToVnc`, which turns it into a raw binary pipe. The browser reads that
- * first frame, then attaches noVNC's RFB to the (still-open) socket with
- * `credentials.password = ticket`. Keeping the ticket on the wire (not in a
- * second REST call) lets the SAME proxy be used end-to-end and keeps the ws
- * query params limited to node/type/vmid.
+ * Handshake (two-step): the browser first POSTs `/api/console/vnc` which mints a
+ * proxy and returns `{ ticket, token }` (see registerProxy/consumeProxy below);
+ * it then opens the RFB WebSocket at `/ws/pve/console?token=…`, which swaps the
+ * single-use token for the pre-created proxy and hands the socket to
+ * `bridgeToVnc` as a raw binary pipe — no control frame is sent. noVNC owns the
+ * socket from `open` (it starts the RFB handshake there, so it can't adopt an
+ * already-open one) and authenticates with `credentials.password = ticket`.
  */
 import { randomBytes } from "node:crypto";
 import https from "node:https";

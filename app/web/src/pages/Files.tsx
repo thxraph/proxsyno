@@ -32,6 +32,7 @@ import type {
 import { cx, formatBytes, formatDate } from '../lib/format';
 import { FILES_ROOT, joinPath, parentPath } from '../lib/paths';
 import { renderMarkdown } from '../lib/markdown';
+import { triggerDownload } from '../lib/download';
 import { PageHeader } from '../components/PageHeader';
 import { DataTable, type Column } from '../components/DataTable';
 import { Badge } from '../components/Badge';
@@ -150,13 +151,7 @@ export function Files() {
 
   // Stream a .zip of the current selection via a download link (GET endpoint;
   // the auth cookie rides along). Selection is left intact.
-  const downloadZip = () => {
-    const a = document.createElement('a');
-    a.href = api.zipUrl(path, [...selected]);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
+  const downloadZip = () => triggerDownload(api.zipUrl(path, [...selected]));
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -581,7 +576,8 @@ export function Files() {
       )}
 
       {moving && (
-        <MoveModal
+        <TransferModal
+          op="move"
           basePath={path}
           names={[...selected]}
           onClose={() => setMoving(false)}
@@ -593,7 +589,8 @@ export function Files() {
       )}
 
       {copying && (
-        <CopyModal
+        <TransferModal
+          op="copy"
           basePath={path}
           names={[...selected]}
           onClose={() => setCopying(false)}
@@ -788,17 +785,42 @@ function MkdirModal({ basePath, onClose }: { basePath: string; onClose: () => vo
   );
 }
 
-function MoveModal({
+// Move and Copy differ only by endpoint/labels and one guard, so they share one
+// component. Move forbids the same-dir no-op; Copy allows it (the server refuses
+// to overwrite). Both loop the selection into the base+target folders.
+const TRANSFER = {
+  move: {
+    endpoint: '/files/rename',
+    verb: 'Move',
+    gerund: 'Moving…',
+    failure: 'Failed to move',
+    hint: 'The destination folder must already exist inside the jail.',
+    forbidSameDir: true,
+  },
+  copy: {
+    endpoint: '/files/copy',
+    verb: 'Copy',
+    gerund: 'Copying…',
+    failure: 'Failed to copy',
+    hint: "The destination folder must already exist inside the jail. Existing files won't be overwritten.",
+    forbidSameDir: false,
+  },
+} as const;
+
+function TransferModal({
+  op,
   basePath,
   names,
   onClose,
   onDone,
 }: {
+  op: 'move' | 'copy';
   basePath: string;
   names: string[];
   onClose: () => void;
   onDone: () => void;
 }) {
+  const cfg = TRANSFER[op];
   const qc = useQueryClient();
   const [dest, setDest] = useState(basePath);
   const [error, setError] = useState<string | null>(null);
@@ -806,10 +828,7 @@ function MoveModal({
   const mut = useMutation({
     mutationFn: async (target: string) => {
       for (const n of names) {
-        await api.post<void>('/files/rename', {
-          from: joinPath(basePath, n),
-          to: joinPath(target, n),
-        });
+        await api.post<void>(cfg.endpoint, { from: joinPath(basePath, n), to: joinPath(target, n) });
       }
       return target;
     },
@@ -818,7 +837,7 @@ function MoveModal({
       qc.invalidateQueries({ queryKey: ['files', target] });
       onDone();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to move')),
+    onError: (e) => setError(errMsg(e, cfg.failure)),
   });
 
   const onSubmit = () => {
@@ -828,7 +847,7 @@ function MoveModal({
       setError('Enter an absolute destination path.');
       return;
     }
-    if (target === basePath.replace(/\/+$/, '')) {
+    if (cfg.forbidSameDir && target === basePath.replace(/\/+$/, '')) {
       setError('Choose a different destination folder.');
       return;
     }
@@ -840,14 +859,14 @@ function MoveModal({
       open
       onClose={onClose}
       size="sm"
-      title={`Move ${names.length} item${names.length === 1 ? '' : 's'}`}
+      title={`${cfg.verb} ${names.length} item${names.length === 1 ? '' : 's'}`}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
             Cancel
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Moving…' : 'Move'}
+            {mut.isPending ? cfg.gerund : cfg.verb}
           </button>
         </>
       }
@@ -862,87 +881,7 @@ function MoveModal({
           placeholder="/mnt/…"
         />
       </FormField>
-      <p className="text-xs text-slate-400">
-        The destination folder must already exist inside the jail.
-      </p>
-    </Modal>
-  );
-}
-
-function CopyModal({
-  basePath,
-  names,
-  onClose,
-  onDone,
-}: {
-  basePath: string;
-  names: string[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const qc = useQueryClient();
-  const [dest, setDest] = useState(basePath);
-  const [error, setError] = useState<string | null>(null);
-
-  const mut = useMutation({
-    mutationFn: async (target: string) => {
-      for (const n of names) {
-        await api.post<void>('/files/copy', {
-          from: joinPath(basePath, n),
-          to: joinPath(target, n),
-        });
-      }
-      return target;
-    },
-    onSuccess: (target) => {
-      qc.invalidateQueries({ queryKey: ['files', basePath] });
-      qc.invalidateQueries({ queryKey: ['files', target] });
-      onDone();
-    },
-    onError: (e) => setError(errMsg(e, 'Failed to copy')),
-  });
-
-  const onSubmit = () => {
-    setError(null);
-    const target = dest.trim().replace(/\/+$/, '') || FILES_ROOT;
-    if (!target.startsWith('/')) {
-      setError('Enter an absolute destination path.');
-      return;
-    }
-    mut.mutate(target);
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="sm"
-      title={`Copy ${names.length} item${names.length === 1 ? '' : 's'}`}
-      footer={
-        <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
-          </button>
-          <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Copying…' : 'Copy'}
-          </button>
-        </>
-      }
-    >
-      <FormField label="Destination folder" required error={error ?? undefined}>
-        <input
-          className="input font-mono"
-          value={dest}
-          autoFocus
-          onChange={(e) => setDest(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && !mut.isPending && onSubmit()}
-          placeholder="/mnt/…"
-        />
-      </FormField>
-      <p className="text-xs text-slate-400">
-        The destination folder must already exist inside the jail. Existing files won't be
-        overwritten.
-      </p>
+      <p className="text-xs text-slate-400">{cfg.hint}</p>
     </Modal>
   );
 }

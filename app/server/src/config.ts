@@ -118,6 +118,12 @@ export const config = {
   apcupsdConf: envStr("APCUPSD_CONF", "/etc/apcupsd/apcupsd.conf"),
   // How often the NUT auto-shutdown monitor samples UPS status (seconds).
   upsMonitorIntervalSec: envInt("UPS_MONITOR_INTERVAL_SEC", 20),
+  // A "shut down now" condition (low-battery flag or charge ≤ threshold) must
+  // hold continuously for at least this long before the monitor powers the host
+  // off. Debounces a transient bad reading (a UPS self-test briefly asserting
+  // LB/OB, or a single garbled poll) that would otherwise trigger a spurious
+  // shutdown. Must span ≥1 poll interval so it needs ≥2 consecutive readings.
+  upsShutdownConfirmSec: envInt("UPS_SHUTDOWN_CONFIRM_SEC", 30),
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),
   notificationsStatePath: envStr("NOTIFY_STATE", "/etc/proxsyno/notifications-state.json"),

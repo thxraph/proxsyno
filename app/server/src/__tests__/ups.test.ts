@@ -168,6 +168,7 @@ describe("editApcupsdConf", () => {
 });
 
 describe("evaluateUpsShutdown (NUT enforcement)", () => {
+  const CONFIRM = 30_000; // debounce window used in these tests
   const ON = (over: Partial<UpsStatus> = {}): UpsStatus => ({
     available: true,
     provider: "nut",
@@ -182,47 +183,80 @@ describe("evaluateUpsShutdown (NUT enforcement)", () => {
     minBatteryPct: 20,
     ...over,
   });
+  const fresh = { onBatterySince: null, criticalSince: null };
 
   it("does nothing when the policy is disabled", () => {
-    const d = evaluateUpsShutdown(ON({ lowBattery: true }), policy({ enabled: false }), 1000, 999_999);
+    const d = evaluateUpsShutdown(ON({ lowBattery: true }), policy({ enabled: false }), { onBatterySince: 1000, criticalSince: 1000 }, 999_999, CONFIRM);
     expect(d.shutdown).toBe(false);
     expect(d.onBatterySince).toBeNull();
+    expect(d.criticalSince).toBeNull();
   });
 
   it("ignores apcupsd (it self-enforces) and offline/absent UPS", () => {
-    expect(evaluateUpsShutdown(ON({ provider: "apcupsd", lowBattery: true }), policy(), 0, 10).shutdown).toBe(false);
-    expect(evaluateUpsShutdown({ available: false }, policy(), 0, 10).shutdown).toBe(false);
-    expect(evaluateUpsShutdown(ON({ onBattery: false }), policy(), 0, 10).shutdown).toBe(false);
+    expect(evaluateUpsShutdown(ON({ provider: "apcupsd", lowBattery: true }), policy(), fresh, 10, CONFIRM).shutdown).toBe(false);
+    expect(evaluateUpsShutdown({ available: false }, policy(), fresh, 10, CONFIRM).shutdown).toBe(false);
+    expect(evaluateUpsShutdown(ON({ onBattery: false }), policy(), fresh, 10, CONFIRM).shutdown).toBe(false);
   });
 
   it("starts the on-battery clock and does not fire before the time limit", () => {
-    const d = evaluateUpsShutdown(ON({ batteryPct: 90 }), policy(), null, 1_000_000);
+    const d = evaluateUpsShutdown(ON({ batteryPct: 90 }), policy(), fresh, 1_000_000, CONFIRM);
     expect(d.onBatterySince).toBe(1_000_000);
     expect(d.shutdown).toBe(false);
   });
 
-  it("fires after onBatterySeconds elapsed", () => {
+  it("fires after onBatterySeconds elapsed (time trigger is sustained)", () => {
     const since = 1_000_000;
-    const d = evaluateUpsShutdown(ON({ batteryPct: 90 }), policy({ onBatterySeconds: 300 }), since, since + 300_000);
+    const d = evaluateUpsShutdown(ON({ batteryPct: 90 }), policy({ onBatterySeconds: 300 }), { onBatterySince: since, criticalSince: null }, since + 300_000, CONFIRM);
     expect(d.shutdown).toBe(true);
     expect(d.reason).toMatch(/on battery/);
   });
 
-  it("fires when battery drops to/below the percentage", () => {
-    const d = evaluateUpsShutdown(ON({ batteryPct: 20 }), policy({ minBatteryPct: 20 }), 0, 10);
+  it("does NOT fire on the FIRST critical (low-pct) reading — debounced", () => {
+    // First tick sees battery ≤ threshold: record criticalSince, don't fire yet.
+    const d = evaluateUpsShutdown(ON({ batteryPct: 20 }), policy({ minBatteryPct: 20 }), fresh, 1_000_000, CONFIRM);
+    expect(d.shutdown).toBe(false);
+    expect(d.criticalSince).toBe(1_000_000);
+  });
+
+  it("fires once the low-pct condition has held for the confirm window", () => {
+    const t0 = 1_000_000;
+    const d = evaluateUpsShutdown(ON({ batteryPct: 20 }), policy({ minBatteryPct: 20 }), { onBatterySince: t0, criticalSince: t0 }, t0 + CONFIRM, CONFIRM);
     expect(d.shutdown).toBe(true);
     expect(d.reason).toMatch(/20%/);
   });
 
-  it("fires immediately on the UPS low-battery flag", () => {
-    const d = evaluateUpsShutdown(ON({ batteryPct: 55, lowBattery: true }), policy(), 0, 10);
+  it("does NOT fire on the FIRST low-battery (LB) reading — debounced", () => {
+    const d = evaluateUpsShutdown(ON({ batteryPct: 55, lowBattery: true }), policy(), fresh, 1_000_000, CONFIRM);
+    expect(d.shutdown).toBe(false);
+    expect(d.criticalSince).toBe(1_000_000);
+  });
+
+  it("fires once the LB flag has held for the confirm window", () => {
+    const t0 = 1_000_000;
+    const d = evaluateUpsShutdown(ON({ batteryPct: 55, lowBattery: true }), policy(), { onBatterySince: t0, criticalSince: t0 }, t0 + CONFIRM, CONFIRM);
     expect(d.shutdown).toBe(true);
     expect(d.reason).toMatch(/low battery/);
   });
 
+  it("resets the critical clock when a transient reading clears (self-test blip)", () => {
+    const t0 = 1_000_000;
+    // Tick 1: LB asserted → criticalSince set, no fire.
+    const d1 = evaluateUpsShutdown(ON({ lowBattery: true }), policy(), { onBatterySince: t0, criticalSince: null }, t0, CONFIRM);
+    expect(d1.criticalSince).toBe(t0);
+    expect(d1.shutdown).toBe(false);
+    // Tick 2 (still on battery but LB cleared): criticalSince resets to null.
+    const d2 = evaluateUpsShutdown(ON({ lowBattery: false, batteryPct: 90 }), policy(), d1, t0 + 20_000, CONFIRM);
+    expect(d2.criticalSince).toBeNull();
+    expect(d2.shutdown).toBe(false);
+    // Tick 3: LB re-asserts → clock restarts from now, still no immediate fire.
+    const d3 = evaluateUpsShutdown(ON({ lowBattery: true }), policy(), d2, t0 + 40_000, CONFIRM);
+    expect(d3.criticalSince).toBe(t0 + 40_000);
+    expect(d3.shutdown).toBe(false);
+  });
+
   it("treats a 0 threshold as opting that trigger out", () => {
     // Time trigger off, percent trigger off, still on battery at 5% → no shutdown.
-    const d = evaluateUpsShutdown(ON({ batteryPct: 5 }), policy({ onBatterySeconds: 0, minBatteryPct: 0 }), 0, 999_999_999);
+    const d = evaluateUpsShutdown(ON({ batteryPct: 5 }), policy({ onBatterySeconds: 0, minBatteryPct: 0 }), { onBatterySince: 0, criticalSince: 0 }, 999_999_999, CONFIRM);
     expect(d.shutdown).toBe(false);
   });
 });

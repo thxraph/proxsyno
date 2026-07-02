@@ -170,6 +170,25 @@ describe("WebDAV method handlers", () => {
     expect(get.status).toBe(200);
   });
 
+  it("PUT does not write THROUGH a symlink out of the jail", async () => {
+    // Plant a symlink inside the jail pointing at an external file (as an SMB
+    // user could), then PUT to it. The external file must be untouched and the
+    // link replaced by a regular file (temp+rename, not write-through).
+    const outside = path.join(root, "..", `proxsyno-dav-outside-${Date.now()}`);
+    await fs.writeFile(outside, "ORIGINAL");
+    await fs.symlink(outside, path.join(root, "docs", "evil.txt"));
+    try {
+      const r = await req("PUT", "/webdav/docs/evil.txt", { body: "PWNED" });
+      expect([201, 204]).toContain(r.status);
+      expect(await fs.readFile(outside, "utf8")).toBe("ORIGINAL"); // NOT overwritten
+      const st = await fs.lstat(path.join(root, "docs", "evil.txt"));
+      expect(st.isSymbolicLink()).toBe(false); // link replaced by the real file
+      expect(await fs.readFile(path.join(root, "docs", "evil.txt"), "utf8")).toBe("PWNED");
+    } finally {
+      await fs.rm(outside, { force: true });
+    }
+  });
+
   it("does not escape the jail via a .. destination", async () => {
     const r = await req("MOVE", "/webdav/docs/hello.txt", {
       headers: { Destination: "/webdav/../../etc/evil" },
