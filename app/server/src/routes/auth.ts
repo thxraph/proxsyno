@@ -11,6 +11,7 @@ import {
   signPending2fa,
   verifyPending2fa,
   type SessionUser,
+  type Role,
 } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import { loginKeys, recordFailure, recordSuccess, retryAfterMs } from "../auth/rateLimit.js";
@@ -51,18 +52,33 @@ function cookieOptions() {
   };
 }
 
-/** Resolve a user's groups and whether they may sign in (root or admin group). */
-async function resolveUser(username: string): Promise<{ groups: string[]; isAdmin: boolean }> {
+/**
+ * Resolve a user's groups and role. `role` is null when the account may not sign
+ * in at all: admin = root or admin-group member; viewer = a member of the
+ * (optional) viewer group who is not an admin.
+ */
+async function resolveUser(
+  username: string,
+): Promise<{ groups: string[]; role: Role | null }> {
   const groups = await getUserGroups(username);
   const pw = await getUserPasswdEntry(username);
   const isRoot = pw?.uid === 0;
   const isAdmin = groups.includes(config.adminGroup) || (config.allowRoot && isRoot);
-  return { groups, isAdmin };
+  let role: Role | null = null;
+  if (isAdmin) role = "admin";
+  else if (config.viewerGroup && groups.includes(config.viewerGroup)) role = "viewer";
+  return { groups, role };
 }
 
 /** Register a session, set the cookie, and respond `{ user }`. */
-function issueSession(req: Request, res: Response, username: string, groups: string[]): void {
-  const user: SessionUser = { name: username, groups, isAdmin: true };
+function issueSession(
+  req: Request,
+  res: Response,
+  username: string,
+  groups: string[],
+  role: Role,
+): void {
+  const user: SessionUser = { name: username, groups, role, isAdmin: role === "admin" };
   const iat = Math.floor(Date.now() / 1000);
   const jti = createSession({
     user: username,
@@ -100,14 +116,15 @@ authRouter.post(
       throw ApiError.unauthorized("Invalid username or password");
     }
 
-    const { groups, isAdmin } = await resolveUser(username);
-    if (!isAdmin) {
+    const { groups, role } = await resolveUser(username);
+    if (!role) {
       // Authenticated but unauthorized: still counts toward the lockout so the
       // endpoint can't be probed without limit.
       recordFailure(keys);
-      throw ApiError.forbidden(
-        `Login restricted to root or members of the '${config.adminGroup}' group`,
-      );
+      const allowed = config.viewerGroup
+        ? `root, or members of '${config.adminGroup}' or '${config.viewerGroup}'`
+        : `root or members of the '${config.adminGroup}' group`;
+      throw ApiError.forbidden(`Login restricted to ${allowed}`);
     }
 
     // Password + authorization OK. If the account has 2FA, don't issue a session
@@ -119,7 +136,7 @@ authRouter.post(
     }
 
     recordSuccess(keys);
-    issueSession(req, res, username, groups);
+    issueSession(req, res, username, groups, role);
   }),
 );
 
@@ -149,14 +166,14 @@ authRouter.post(
     }
 
     // Re-check authorization at issue time (group membership may have changed).
-    const { groups, isAdmin } = await resolveUser(username);
-    if (!isAdmin) {
+    const { groups, role } = await resolveUser(username);
+    if (!role) {
       recordFailure(keys);
       throw ApiError.forbidden("Account is not permitted to sign in");
     }
 
     recordSuccess(keys);
-    issueSession(req, res, username, groups);
+    issueSession(req, res, username, groups, role);
   }),
 );
 

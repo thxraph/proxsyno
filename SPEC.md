@@ -80,7 +80,9 @@ Base path `/api`. All responses JSON. Errors: `{ "error": { "code": string, "mes
 with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 
 ### Auth
-- `POST /api/auth/login` `{username, password}` → `200 {user:{name,groups,isAdmin}}` + sets cookie. `401` on bad creds (generic message — never reveals whether the user exists), `403` if authenticated but not in admin group, `429` when rate-limited.
+- `POST /api/auth/login` `{username, password}` → `200 {user:{name,groups,role,isAdmin}}` + sets cookie. `401` on bad creds (generic message — never reveals whether the user exists), `403` if authenticated but not permitted to sign in, `429` when rate-limited.
+
+**Roles.** `role` is `"admin"` or `"viewer"` (`isAdmin` mirrors `role === "admin"`). Admins = root (uid 0, when `ALLOW_ROOT_LOGIN`) or members of `ADMIN_GROUP` (default `sudo`). **Viewers** = members of the optional `VIEWER_GROUP` (default empty = feature off) who are not admins; they may sign in but have **read-only** access. Enforcement is central and method-based: the `requireWriter` guard (mounted right after `requireAuth`) rejects any non-`GET`/`HEAD`/`OPTIONS` request from a viewer with `403 {code:"read_only"}`, and the WebSocket upgrade handler refuses viewers the interactive console/shell sockets (`/ws/proxmox/console`, `/ws/pve/console`, `/ws/host/shell`) while still allowing the read-only `/ws/system` stats stream. Auth self-service on the `/auth` router (logout, own 2FA) stays available to viewers. The role rides in the session JWT.
 - `POST /api/auth/logout` → `204`, clears cookie **and revokes the current session** in the server-side registry.
 - `GET  /api/auth/me` → `200 {user}` or `401`.
 - `GET  /api/auth/sessions` → `{sessions:[{jti, user, ip, userAgent, iat, exp, current}]}` — active sessions, newest first. The session cookie carries a `jti` recorded in a server-side registry; `requireAuth` fails closed if the jti is absent (revoked/expired), so a valid signature alone is not enough.

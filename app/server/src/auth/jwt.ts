@@ -5,9 +5,14 @@
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 
+export type Role = "admin" | "viewer";
+
 export interface SessionUser {
   name: string;
   groups: string[];
+  /** "viewer" is read-only; "admin" has full write access. */
+  role: Role;
+  /** Convenience mirror of `role === "admin"`, kept for existing call sites. */
   isAdmin: boolean;
 }
 
@@ -72,10 +77,22 @@ export function verifySession(token: string): VerifiedSession | null {
     }) as SessionClaims;
     if (typeof decoded.name !== "string" || !Array.isArray(decoded.groups)) return null;
     if (typeof decoded.jti !== "string") return null;
+    // Role is always set at signing time; treat anything other than an explicit
+    // "viewer" as admin only when the legacy isAdmin flag agrees, else viewer
+    // (fail safe — a malformed token never silently gains write access).
+    const role: Role =
+      decoded.role === "viewer"
+        ? "viewer"
+        : decoded.role === "admin"
+          ? "admin"
+          : decoded.isAdmin
+            ? "admin"
+            : "viewer";
     return {
       name: decoded.name,
       groups: decoded.groups,
-      isAdmin: Boolean(decoded.isAdmin),
+      role,
+      isAdmin: role === "admin",
       jti: decoded.jti,
     };
   } catch {

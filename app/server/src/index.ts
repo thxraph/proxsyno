@@ -13,7 +13,7 @@ import cookieParser from "cookie-parser";
 import { WebSocketServer, type WebSocket } from "ws";
 
 import { config } from "./config.js";
-import { requireAuth } from "./auth/middleware.js";
+import { requireAuth, requireWriter } from "./auth/middleware.js";
 import { verifySession } from "./auth/jwt.js";
 import { isActive } from "./services/sessions.js";
 import { authRouter } from "./routes/auth.js";
@@ -85,6 +85,8 @@ api.use("/auth", authRouter);
 api.use(requireAuth);
 // Record mutating actions (after auth so the actor is known).
 api.use(auditMutations);
+// Reject writes from read-only "viewer" sessions (audited above first).
+api.use(requireWriter);
 api.use("/system", systemRouter);
 api.use("/storage", storageRouter);
 api.use("/shares", sharesRouter);
@@ -220,6 +222,14 @@ server.on("upgrade", (req, socket, head) => {
   const verified = token ? verifySession(token) : null;
   if (!verified || !isActive(verified.jti)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  // Read-only viewers get the live-stats stream but never an interactive
+  // console/shell — that would hand them a root terminal and defeat read-only.
+  if (!isSystem && verified.role === "viewer") {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
     socket.destroy();
     return;
   }

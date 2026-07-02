@@ -276,7 +276,15 @@ export function Taskbar({ me }: { me: User }) {
       {/* User + logout */}
       <div className="hidden text-right leading-tight sm:block">
         <p className="text-xs font-medium text-zinc-200">{me.name}</p>
-        <p className="text-[10px] text-zinc-500">{me.isAdmin ? 'Administrator' : 'User'}</p>
+        <p
+          className={
+            me.role === 'viewer'
+              ? 'text-[10px] font-medium text-amber-400'
+              : 'text-[10px] text-zinc-500'
+          }
+        >
+          {me.role === 'viewer' ? 'Viewer · read-only' : 'Administrator'}
+        </p>
       </div>
       <button
         type="button"

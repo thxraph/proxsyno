@@ -5,6 +5,7 @@
 export interface User {
   name: string;
   groups: string[];
+  role: 'admin' | 'viewer';
   isAdmin: boolean;
 }
 

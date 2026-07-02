@@ -88,6 +88,10 @@ export const config = {
   cookieSecure,
 
   adminGroup: envStr("ADMIN_GROUP", "sudo"),
+  // Members of this group (who are NOT admins) may log in with read-only
+  // "viewer" access: they can see everything but every mutating request is
+  // rejected. Empty (default) disables the viewer role entirely.
+  viewerGroup: envStr("VIEWER_GROUP", ""),
   // Allow root (uid 0) to log in even though it is not in adminGroup. Root is
   // the natural NAS admin; set ALLOW_ROOT_LOGIN=false to forbid it.
   allowRoot: envBool("ALLOW_ROOT_LOGIN", true),

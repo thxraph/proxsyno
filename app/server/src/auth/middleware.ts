@@ -34,8 +34,31 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
     next(ApiError.unauthorized("Invalid or expired session"));
     return;
   }
-  req.user = { name: verified.name, groups: verified.groups, isAdmin: verified.isAdmin };
+  req.user = {
+    name: verified.name,
+    groups: verified.groups,
+    role: verified.role,
+    isAdmin: verified.isAdmin,
+  };
   req.sessionId = verified.jti;
+  next();
+}
+
+// GET/HEAD/OPTIONS are read-only; everything else mutates.
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Reject mutating requests from read-only ("viewer") sessions. Mount right after
+ * `requireAuth` so it guards every resource router centrally — the app uses REST
+ * verbs faithfully, so a method check is a sound authorization boundary. Auth
+ * self-service (logout, own 2FA) lives on the `/auth` router mounted *before*
+ * this guard and is intentionally still available to viewers.
+ */
+export function requireWriter(req: Request, _res: Response, next: NextFunction): void {
+  if (req.user?.role === "viewer" && !READ_METHODS.has(req.method.toUpperCase())) {
+    next(new ApiError(403, "read_only", "This account has read-only (viewer) access."));
+    return;
+  }
   next();
 }
 
