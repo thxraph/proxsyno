@@ -44,7 +44,7 @@ interface ManagerState {
 }
 
 type Action =
-  | { type: 'open'; appKey: string; opts: OpenOptions }
+  | { type: 'open'; appKey: string; opts: OpenOptions; vw: number; vh: number }
   | { type: 'close'; id: string }
   | { type: 'focus'; id: string }
   | { type: 'move'; id: string; x: number; y: number }
@@ -56,6 +56,10 @@ type Action =
 const CASCADE_ORIGIN = { x: 72, y: 48 };
 const CASCADE_STEP = 28;
 const CASCADE_WRAP = 6;
+const TASKBAR_H = 48; // matches the h-12 taskbar
+const SCREEN_MARGIN = 16; // breathing room from the screen edges
+const MIN_W = 320;
+const MIN_H = 240;
 
 // Marks `id` focused (and raised) while clearing focus on every other window.
 function focusWindow(state: ManagerState, id: string): ManagerState {
@@ -98,16 +102,31 @@ function reducer(state: ManagerState, action: Action): ManagerState {
         };
         return focusWindow(restored, existing.id);
       }
+      // Fit the app's preferred size to the actual viewport (minus the taskbar
+      // and a margin) so a window never opens larger than the screen, then keep
+      // the cascaded position fully on-screen for the fitted size.
+      const availW = Math.max(MIN_W, action.vw - SCREEN_MARGIN * 2);
+      const availH = Math.max(MIN_H, action.vh - TASKBAR_H - SCREEN_MARGIN * 2);
+      const w = Math.min(action.opts.w, availW);
+      const h = Math.min(action.opts.h, availH);
       const offset = (state.openCount % CASCADE_WRAP) * CASCADE_STEP;
+      const x = Math.max(
+        SCREEN_MARGIN,
+        Math.min(CASCADE_ORIGIN.x + offset, action.vw - SCREEN_MARGIN - w),
+      );
+      const y = Math.max(
+        SCREEN_MARGIN,
+        Math.min(CASCADE_ORIGIN.y + offset, action.vh - TASKBAR_H - SCREEN_MARGIN - h),
+      );
       const z = state.zCounter + 1;
       const win: WindowState = {
         id: action.appKey,
         appKey: action.appKey,
         title: action.opts.title,
-        x: CASCADE_ORIGIN.x + offset,
-        y: CASCADE_ORIGIN.y + offset,
-        w: action.opts.w,
-        h: action.opts.h,
+        x,
+        y,
+        w,
+        h,
         z,
         minimized: false,
         maximized: false,
@@ -197,7 +216,14 @@ export function WindowProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, { windows: [], zCounter: 0, openCount: 0 });
 
   const open = useCallback(
-    (appKey: string, opts: OpenOptions) => dispatch({ type: 'open', appKey, opts }),
+    (appKey: string, opts: OpenOptions) =>
+      dispatch({
+        type: 'open',
+        appKey,
+        opts,
+        vw: typeof window !== 'undefined' ? window.innerWidth : 1280,
+        vh: typeof window !== 'undefined' ? window.innerHeight : 800,
+      }),
     [],
   );
   const close = useCallback((id: string) => dispatch({ type: 'close', id }), []);
