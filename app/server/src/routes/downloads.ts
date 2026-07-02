@@ -12,6 +12,11 @@ import {
   listDownloads,
   removeDownload,
 } from "../services/downloads.js";
+import {
+  actionQbTorrent,
+  addQbTorrent,
+  getQbStatus,
+} from "../services/qbittorrent.js";
 import { asyncHandler } from "../util/errors.js";
 import { pathSchema } from "../util/validate.js";
 
@@ -26,6 +31,11 @@ const urlSchema = z
 const addSchema = z.object({ url: urlSchema, dest: pathSchema });
 const actionSchema = z.enum(["pause", "resume", "cancel"]);
 const idSchema = z.string().uuid();
+
+// qBittorrent v1 info-hashes are 40 hex chars; v2 are 64. Accept either.
+const hashSchema = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i, "invalid torrent hash");
+const qbActionSchema = z.enum(["pause", "resume", "remove"]);
+const qbAddSchema = z.object({ url: urlSchema });
 
 // GET /api/downloads  -> list jobs (frontend polls this)
 downloadsRouter.get(
@@ -69,5 +79,47 @@ downloadsRouter.delete(
     const id = idSchema.parse(req.params.id);
     await removeDownload(id);
     res.status(204).end();
+  }),
+);
+
+// --- qBittorrent backend (second Download Station engine) -------------------
+
+// GET /api/downloads/qbittorrent -> { available, configured, ui, torrents[] }
+// Never throws when qBittorrent is down/unset — degrades to available:false.
+downloadsRouter.get(
+  "/qbittorrent",
+  asyncHandler(async (_req, res) => {
+    res.json(await getQbStatus());
+  }),
+);
+
+// POST /api/downloads/qbittorrent  {url}  (magnet or http(s) .torrent)
+downloadsRouter.post(
+  "/qbittorrent",
+  asyncHandler(async (req, res) => {
+    const { url } = qbAddSchema.parse(req.body);
+    await addQbTorrent(url);
+    res.status(201).json({ ok: true });
+  }),
+);
+
+// POST /api/downloads/qbittorrent/:hash/:action  (pause|resume|remove)
+downloadsRouter.post(
+  "/qbittorrent/:hash/:action",
+  asyncHandler(async (req, res) => {
+    const hash = hashSchema.parse(req.params.hash);
+    const action = qbActionSchema.parse(req.params.action);
+    await actionQbTorrent(hash, action);
+    res.json({ ok: true });
+  }),
+);
+
+// GET /api/downloads/qbittorrent/rss -> RSS auto-download watch rules.
+// Deferred: reading/managing qBittorrent's RSS rules is a larger surface than
+// this MVP needs. Stubbed so the endpoint exists and the UI can note it.
+downloadsRouter.get(
+  "/qbittorrent/rss",
+  asyncHandler(async (_req, res) => {
+    res.json({ deferred: true, rules: [] });
   }),
 );

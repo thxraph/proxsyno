@@ -430,6 +430,21 @@ that touch the filesystem resolve through the `/mnt` realpath jail (`fsbrowse.ts
   `POST /:id/:action` (pause|resume|cancel); `DELETE /:id`. Jobs persisted to
   `${PROXSYNO_DATA_DIR|/var/lib/proxsyno}/downloads.json`; interrupted → `paused` on
   restart. UI polls (`refetchInterval` 1.5s).
+- **qBittorrent backend** (second engine, drives an existing WebUI v2 over HTTP —
+  no shell). Config via env (secrets rule): `QBITTORRENT_URL` (empty = disabled),
+  `QBITTORRENT_USER`, `QBITTORRENT_PASS`. Cookie session (`POST /api/v2/auth/login`
+  → cached `SID`; a 403 re-logins once).
+  - `GET /qbittorrent` → `{available, configured, ui, torrents[], error?}`. Never
+    throws — degrades to `available:false` when unconfigured (`configured:false`) or
+    unreachable (like `/surveillance/status`). Each torrent is normalized to a
+    DownloadJob-compatible shape: `{hash, name, status(queued|active|paused|done|
+    error), bytesTotal, bytesDone, speed, progress, addedAt, state}` (raw qBittorrent
+    `state` kept for reference; `progress≥1` ⇒ `done` even while seeding).
+  - `POST /qbittorrent` `{url}` (magnet or http(s) .torrent) → add.
+  - `POST /qbittorrent/:hash/:action` (pause|resume|remove); `remove` deletes the
+    qBittorrent entry only (`deleteFiles=false`). `:hash` validated as 40- or 64-hex.
+  - `GET /qbittorrent/rss` → `{deferred:true, rules:[]}` — RSS auto-download rules are
+    **deferred** (stub endpoint only).
 
 ## Photos — `/api/photos`
 - Read-only media gallery over the jail. `GET /?path=<dir>` → `{path, hasThumbnailer,

@@ -22,3 +22,27 @@ export interface DownloadCapabilities {
   engine: 'aria2' | 'wget';
   magnet: boolean;
 }
+
+// qBittorrent backend — mirrors services/qbittorrent.ts. A normalized torrent
+// reuses DownloadStatus so the UI can render it in the same table.
+export type QbAction = 'pause' | 'resume' | 'remove';
+
+export interface QbTorrent {
+  hash: string;
+  name: string;
+  status: DownloadStatus;
+  bytesTotal: number;
+  bytesDone: number;
+  speed: number;
+  progress: number;
+  addedAt: number;
+  state: string;
+}
+
+export interface QbStatus {
+  available: boolean;
+  configured: boolean;
+  ui: string;
+  torrents: QbTorrent[];
+  error?: string;
+}
