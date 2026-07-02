@@ -7,7 +7,7 @@ import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
 import { useSystemWs } from '../../hooks/useSystemWs';
 import { cx } from '../../lib/format';
-import { useApps, APP_MAP } from './appRegistry';
+import { useLauncherApps, APP_MAP } from './appRegistry';
 import { useWindows } from './windowManager';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
 import { requestSecurityTab } from '../../pages/security/securityNav';
@@ -33,7 +33,7 @@ const SEVERITY_DOT: Record<Severity, string> = {
 export function Taskbar({ me }: { me: User }) {
   const navigate = useNavigate();
   const logout = useLogout();
-  const apps = useApps();
+  const apps = useLauncherApps();
   const { windows, open, focus, minimize, restore } = useWindows();
   const { sample } = useSystemWs();
   const qc = useQueryClient();

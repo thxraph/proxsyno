@@ -2,6 +2,7 @@ import { lazy, useMemo, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
+  BatteryCharging,
   Building2,
   Cctv,
   Container,
@@ -67,6 +68,9 @@ const Security = lazy(() =>
 const ControlPanel = lazy(() =>
   import('../../pages/controlpanel/ControlPanel').then((m) => ({ default: m.ControlPanel })),
 );
+const UpsSettings = lazy(() =>
+  import('../../pages/controlpanel/UpsSettings').then((m) => ({ default: m.UpsSettings })),
+);
 
 export interface AppDef {
   key: string;
@@ -74,6 +78,9 @@ export interface AppDef {
   icon: LucideIcon;
   component: ComponentType;
   defaultSize: { w: number; h: number };
+  /** Reachable via the Control Panel, so kept out of the desktop/launcher to
+   *  avoid duplicate entry points. Still resolvable through APP_MAP. */
+  hidden?: boolean;
 }
 
 // Every registerable app. The launcher/desktop-icon list is a *filtered* view of
@@ -86,6 +93,7 @@ export const APPS: AppDef[] = [
     icon: LayoutDashboard,
     component: Dashboard,
     defaultSize: { w: 980, h: 680 },
+    hidden: true,
   },
   {
     key: 'controlpanel',
@@ -100,6 +108,7 @@ export const APPS: AppDef[] = [
     icon: HardDrive,
     component: Storage,
     defaultSize: { w: 960, h: 660 },
+    hidden: true,
   },
   {
     key: 'shares',
@@ -107,6 +116,7 @@ export const APPS: AppDef[] = [
     icon: Network,
     component: Shares,
     defaultSize: { w: 900, h: 600 },
+    hidden: true,
   },
   {
     key: 'users',
@@ -114,6 +124,7 @@ export const APPS: AppDef[] = [
     icon: UsersIcon,
     component: Users,
     defaultSize: { w: 880, h: 600 },
+    hidden: true,
   },
   {
     key: 'security',
@@ -121,6 +132,15 @@ export const APPS: AppDef[] = [
     icon: ShieldCheck,
     component: Security,
     defaultSize: { w: 940, h: 640 },
+    hidden: true,
+  },
+  {
+    key: 'ups',
+    title: 'Power & UPS',
+    icon: BatteryCharging,
+    component: UpsSettings,
+    defaultSize: { w: 760, h: 640 },
+    hidden: true,
   },
   {
     key: 'files',
@@ -142,6 +162,7 @@ export const APPS: AppDef[] = [
     icon: Archive,
     component: Backups,
     defaultSize: { w: 900, h: 640 },
+    hidden: true,
   },
   {
     key: 'virtualization',
@@ -156,6 +177,7 @@ export const APPS: AppDef[] = [
     icon: Cpu,
     component: NodeApp,
     defaultSize: { w: 1080, h: 720 },
+    hidden: true,
   },
   {
     key: 'datacenter',
@@ -170,6 +192,7 @@ export const APPS: AppDef[] = [
     icon: Container,
     component: DockerApp,
     defaultSize: { w: 1040, h: 700 },
+    hidden: true,
   },
   {
     key: 'appcenter',
@@ -177,6 +200,7 @@ export const APPS: AppDef[] = [
     icon: Package,
     component: AppCenter,
     defaultSize: { w: 1040, h: 720 },
+    hidden: true,
   },
   {
     key: 'downloads',
@@ -229,4 +253,11 @@ export function useApps(): AppDef[] {
     () => (isProxmox ? APPS : APPS.filter((a) => !PROXMOX_APPS.has(a.key))),
     [isProxmox],
   );
+}
+
+// Apps shown on the desktop and in the launcher/home grid. Excludes apps reached
+// through the Control Panel (hidden) so there's a single entry point for those.
+export function useLauncherApps(): AppDef[] {
+  const apps = useApps();
+  return useMemo(() => apps.filter((a) => !a.hidden), [apps]);
 }

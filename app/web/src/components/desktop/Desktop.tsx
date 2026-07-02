@@ -6,7 +6,7 @@ import type { System, User } from '../../lib/types';
 import { useMe } from '../../hooks/useAuth';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { LoadingState } from '../states';
-import { useApps } from './appRegistry';
+import { useLauncherApps } from './appRegistry';
 import { AppWindow } from './AppWindow';
 import { DesktopIcons } from './DesktopIcons';
 import { MobileShell } from './MobileShell';
@@ -59,7 +59,7 @@ export function Desktop() {
 }
 
 function DesktopShell({ me }: { me: User }) {
-  const apps = useApps();
+  const apps = useLauncherApps();
   const { windows } = useWindows();
 
   return (

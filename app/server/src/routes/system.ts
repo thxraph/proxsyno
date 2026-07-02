@@ -13,6 +13,7 @@ import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
 import { getVersion, getStatus, startUpdate } from "../services/selfupdate.js";
 import { getAptUpgradeStatus, startAptUpgrade } from "../services/hostupdate.js";
 import { getUpsStatus, getUpsPolicy, saveUpsPolicy, type UpsPolicy } from "../services/ups.js";
+import { rebootHost, shutdownHost } from "../services/hostpower.js";
 import {
   streamConfigExport,
   importConfigArchive,
@@ -120,6 +121,25 @@ systemRouter.get(
   "/apt-upgrade/status",
   asyncHandler(async (_req, res) => {
     res.json(await getAptUpgradeStatus());
+  }),
+);
+
+// POST /api/system/power/reboot → reboot the host (scheduled ~3s out so the
+// response flushes first). Writers only (viewers are blocked by requireWriter).
+systemRouter.post(
+  "/power/reboot",
+  asyncHandler(async (_req, res) => {
+    await rebootHost();
+    res.status(202).json({ scheduled: true });
+  }),
+);
+
+// POST /api/system/power/shutdown → power the host off.
+systemRouter.post(
+  "/power/shutdown",
+  asyncHandler(async (_req, res) => {
+    await shutdownHost();
+    res.status(202).json({ scheduled: true });
   }),
 );
 

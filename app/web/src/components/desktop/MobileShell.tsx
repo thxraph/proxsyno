@@ -5,13 +5,13 @@ import type { User } from '../../lib/types';
 import { useLogout } from '../../hooks/useAuth';
 import { useSystemWs } from '../../hooks/useSystemWs';
 import { LoadingState } from '../states';
-import { useApps, APP_MAP } from './appRegistry';
+import { useLauncherApps, APP_MAP } from './appRegistry';
 
 // Full-screen mobile shell: a home launcher (app grid) and one full-screen app at
 // a time with a back-to-home bar. No windows, drag, or resize — those don't work
 // on touch. Reuses the exact same app components as the desktop window bodies.
 export function MobileShell({ me }: { me: User }) {
-  const apps = useApps();
+  const apps = useLauncherApps();
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
   // If the active app gets gated away (e.g. Proxmox availability resolves), fall
@@ -62,7 +62,7 @@ function MobileHome({
   onOpen,
 }: {
   me: User;
-  apps: ReturnType<typeof useApps>;
+  apps: ReturnType<typeof useLauncherApps>;
   onOpen: (key: string) => void;
 }) {
   const navigate = useNavigate();

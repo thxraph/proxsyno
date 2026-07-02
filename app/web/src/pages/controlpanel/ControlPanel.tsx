@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useState } from 'react';
 import {
   Archive,
+  BatteryCharging,
   ChevronLeft,
   Container,
   DownloadCloud,
@@ -56,6 +57,7 @@ const SECTIONS: Section[] = [
       { label: 'Overview', desc: 'System info & UPS', icon: Gauge, app: 'dashboard' },
       { label: 'Storage', desc: 'RAID, disks & SMART', icon: HardDrive, app: 'storage' },
       { label: 'Host', desc: 'Services, updates & disks', icon: Server, app: 'node' },
+      { label: 'Power & UPS', desc: 'UPS status & host power', icon: BatteryCharging, app: 'ups' },
     ],
   },
   {
