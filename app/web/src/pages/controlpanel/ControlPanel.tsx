@@ -118,7 +118,9 @@ export function ControlPanel() {
     const Body = APP_MAP[active.app]?.component;
     return (
       <div className="flex h-full min-h-0 gap-px overflow-hidden rounded-xl bg-zinc-800">
-        <aside className="flex w-52 shrink-0 flex-col overflow-y-auto bg-zinc-900 py-2">
+        {/* Desktop: a persistent category sidebar. Hidden on mobile, where the
+            picker below takes over so the setting gets the full width. */}
+        <aside className="hidden w-52 shrink-0 flex-col overflow-y-auto bg-zinc-900 py-2 sm:flex">
           <button
             type="button"
             onClick={() => setActive(null)}
@@ -155,10 +157,45 @@ export function ControlPanel() {
           ))}
         </aside>
 
-        <div className="min-w-0 flex-1 overflow-y-auto bg-zinc-950 p-4">
-          <Suspense fallback={<LoadingState label="Loading…" />}>
-            {Body ? <Body key={active.app} /> : null}
-          </Suspense>
+        <div className="flex min-w-0 flex-1 flex-col bg-zinc-950">
+          {/* Mobile: the collapsed sidebar as a back button + grouped picker. */}
+          <div className="flex items-center gap-2 border-b border-zinc-800 p-2 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setActive(null)}
+              aria-label="Back to overview"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden />
+            </button>
+            <select
+              className="input flex-1"
+              value={active.label}
+              onChange={(e) => {
+                const t = availableSections
+                  .flatMap((s) => s.tiles)
+                  .find((x) => x.label === e.target.value);
+                if (t) select(t);
+              }}
+              aria-label="Choose a setting"
+            >
+              {availableSections.map((section) => (
+                <optgroup key={section.title} label={section.title}>
+                  {section.tiles.map((t) => (
+                    <option key={t.label} value={t.label}>
+                      {t.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <Suspense fallback={<LoadingState label="Loading…" />}>
+              {Body ? <Body key={active.app} /> : null}
+            </Suspense>
+          </div>
         </div>
       </div>
     );
