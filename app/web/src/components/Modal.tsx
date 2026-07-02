@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cx } from '../lib/format';
 
@@ -50,9 +51,12 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', bus
 
   if (!open) return null;
 
-  return (
+  // Portal to <body> so the fixed overlay is measured against the viewport, not
+  // an ancestor that establishes a containing block for fixed descendants (e.g.
+  // the taskbar's backdrop-filter). z sits above the taskbar (z-index 100000).
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-[100001] flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center"
       onMouseDown={(e) => {
         if (!busy && e.target === e.currentTarget) onClose();
       }}
@@ -79,6 +83,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', bus
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
