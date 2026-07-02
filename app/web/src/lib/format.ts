@@ -42,6 +42,16 @@ export function formatDate(ms: number | undefined | null): string {
   }
 }
 
+// Month + year label for the Photos timeline (e.g. "July 2026").
+export function formatMonth(ms: number | undefined | null): string {
+  if (!ms) return '—';
+  try {
+    return new Date(ms).toLocaleString(undefined, { month: 'long', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+}
+
 // Unix-seconds timestamp (Proxmox task/snapshot/backup times).
 export function formatUnix(sec: number | undefined | null): string {
   if (!sec) return '—';

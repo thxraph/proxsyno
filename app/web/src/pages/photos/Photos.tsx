@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Image as ImageIcon } from 'lucide-react';
+import { CalendarRange, ChevronRight, Image as ImageIcon, LayoutGrid } from 'lucide-react';
 import { api } from '../../api/client';
 import { cx } from '../../lib/format';
 import { FILES_ROOT, parentPath } from '../../lib/paths';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
 import { Breadcrumb, PhotoGrid } from './PhotoGrid';
+import { PhotoTimeline } from './PhotoTimeline';
 import { Lightbox } from './Lightbox';
 import type { MediaItem, MediaKind, MediaListing } from './types';
 
@@ -22,10 +23,17 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'video', label: 'Videos' },
 ];
 
+type View = 'grid' | 'timeline';
+const VIEWS: { key: View; label: string; Icon: typeof LayoutGrid }[] = [
+  { key: 'grid', label: 'Grid', Icon: LayoutGrid },
+  { key: 'timeline', label: 'Timeline', Icon: CalendarRange },
+];
+
 export function Photos() {
   const qc = useQueryClient();
   const [path, setPath] = useState(FILES_ROOT);
   const [filter, setFilter] = useState<Filter>('all');
+  const [view, setView] = useState<View>('grid');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [toDelete, setToDelete] = useState<MediaItem | null>(null);
 
@@ -48,6 +56,14 @@ export function Photos() {
     [listQ.data, filter],
   );
 
+  // Timeline pages by capture date (newest first); grid keeps the name order.
+  // The lightbox indexes into this same array, so its next/prev order matches
+  // whatever is on screen.
+  const orderedItems = useMemo(
+    () => (view === 'timeline' ? [...items].sort((a, b) => b.takenAt - a.takenAt) : items),
+    [items, view],
+  );
+
   const navigate = (p: string) => {
     setPath(p);
     setFilter('all');
@@ -60,21 +76,40 @@ export function Photos() {
         <h1 className="flex items-center gap-2 text-lg font-semibold text-zinc-100">
           <ImageIcon className="h-5 w-5 text-accent-400" aria-hidden /> Photos
         </h1>
-        <div className="flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key}
-              onClick={() => setFilter(f.key)}
-              className={cx(
-                'rounded-md px-3 py-1 text-sm transition-colors',
-                filter === f.key
-                  ? 'bg-accent-500 font-medium text-white'
-                  : 'text-zinc-400 hover:text-zinc-100',
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
+            {VIEWS.map((v) => (
+              <button
+                key={v.key}
+                onClick={() => setView(v.key)}
+                className={cx(
+                  'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-sm transition-colors',
+                  view === v.key
+                    ? 'bg-accent-500 font-medium text-white'
+                    : 'text-zinc-400 hover:text-zinc-100',
+                )}
+                title={`${v.label} view`}
+              >
+                <v.Icon className="h-4 w-4" aria-hidden /> {v.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setFilter(f.key)}
+                className={cx(
+                  'rounded-md px-3 py-1 text-sm transition-colors',
+                  filter === f.key
+                    ? 'bg-accent-500 font-medium text-white'
+                    : 'text-zinc-400 hover:text-zinc-100',
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -94,10 +129,20 @@ export function Photos() {
         <LoadingState label="Loading gallery…" />
       ) : listQ.isError ? (
         <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
+      ) : view === 'timeline' ? (
+        <PhotoTimeline
+          folders={listQ.data?.folders ?? []}
+          items={orderedItems}
+          hasThumbnailer={listQ.data?.hasThumbnailer ?? false}
+          thumbUrl={thumbUrl}
+          onOpenFolder={navigate}
+          onOpenItem={setLightboxIndex}
+          onDelete={setToDelete}
+        />
       ) : (
         <PhotoGrid
           folders={listQ.data?.folders ?? []}
-          items={items}
+          items={orderedItems}
           hasThumbnailer={listQ.data?.hasThumbnailer ?? false}
           thumbUrl={thumbUrl}
           onOpenFolder={navigate}
@@ -106,9 +151,9 @@ export function Photos() {
         />
       )}
 
-      {lightboxIndex !== null && items[lightboxIndex] && (
+      {lightboxIndex !== null && orderedItems[lightboxIndex] && (
         <Lightbox
-          items={items}
+          items={orderedItems}
           index={lightboxIndex}
           rawUrl={rawUrl}
           onIndex={setLightboxIndex}

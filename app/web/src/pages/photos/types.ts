@@ -8,6 +8,7 @@ export interface MediaItem {
   path: string; // absolute path inside the jail
   sizeBytes: number;
   mtimeMs: number;
+  takenAt: number; // capture time (epoch ms): EXIF DateTimeOriginal, else mtime
   kind: MediaKind;
 }
 
