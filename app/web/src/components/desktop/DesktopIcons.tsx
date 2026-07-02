@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -27,14 +28,6 @@ type PosMap = Record<string, Pos>;
 // Server-persisted, per-user preferences. Only the icon layout is used here.
 interface Prefs {
   'desktop-icons'?: PosMap;
-}
-
-// Default auto-flow slot for an icon: fill a column top-to-bottom, then wrap.
-function defaultPos(index: number, containerH: number): Pos {
-  const rows = Math.max(1, Math.floor((containerH - ORIGIN * 2) / CELL_H));
-  const col = Math.floor(index / rows);
-  const row = index % rows;
-  return { x: ORIGIN + col * CELL_W, y: ORIGIN + row * CELL_H };
 }
 
 // Placement reasons in integer (col,row) cells — positions are stored in px but
@@ -81,6 +74,44 @@ function nearestFreeCell(
   return { col, row }; // grid full — accept overlap rather than drop the icon
 }
 
+// Resolve the full on-screen layout: pin every icon the user has explicitly
+// placed (healing any legacy overlaps), then flow the rest into the remaining
+// free cells column-major. This is what prevents load-time stacking — auto-flow
+// slots are chosen around occupied cells, not by raw array index.
+function computeLayout(apps: AppDef[], custom: PosMap, w: number, h: number): PosMap {
+  const { maxCol, maxRow } = gridCaps(w, h);
+  const rows = maxRow + 1;
+  const key = (c: number, r: number) => `${c},${r}`;
+  const occupied = new Set<string>();
+  const out: PosMap = {};
+
+  for (const app of apps) {
+    const p = custom[app.key];
+    if (!p) continue;
+    const c0 = cellFromPos(p, maxCol, maxRow);
+    const c = occupied.has(key(c0.col, c0.row))
+      ? nearestFreeCell(c0.col, c0.row, occupied, maxCol, maxRow)
+      : c0;
+    occupied.add(key(c.col, c.row));
+    out[app.key] = posFromCell(c.col, c.row);
+  }
+
+  let scan = 0;
+  for (const app of apps) {
+    if (out[app.key]) continue;
+    let col = 0;
+    let row = 0;
+    do {
+      col = Math.floor(scan / rows);
+      row = scan % rows;
+      scan++;
+    } while (occupied.has(key(col, row)));
+    occupied.add(key(col, row));
+    out[app.key] = posFromCell(col, row);
+  }
+  return out;
+}
+
 // Draggable desktop icons. Icons auto-arrange into as many columns as fit the
 // desktop height; a drag repositions one and persists it to localStorage. Only
 // user-moved icons are stored — the rest keep flowing responsively.
@@ -89,7 +120,9 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [positions, setPositions] = useState<PosMap>({});
-  const [dragKey, setDragKey] = useState<string | null>(null);
+  // Transient px position of the icon under an active drag; rendered raw on top.
+  // Kept separate from `positions` so dragging never reflows the other icons.
+  const [dragPos, setDragPos] = useState<{ key: string; x: number; y: number } | null>(null);
 
   // positionsRef mirrors `positions` synchronously so a drag can compute the
   // full next map (to persist) without waiting for a state flush.
@@ -117,6 +150,12 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
     mutationFn: (next: PosMap) => api.put('/prefs/desktop-icons', next),
   });
 
+  // Full non-overlapping layout for every icon (drag is layered on top of this).
+  const layout = useMemo(
+    () => computeLayout(apps, positions, size.w, size.h),
+    [apps, positions, size.w, size.h],
+  );
+
   const drag = useRef<{
     key: string;
     startX: number;
@@ -140,9 +179,6 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
     return () => ro.disconnect();
   }, []);
 
-  const posFor = (app: AppDef, index: number): Pos =>
-    positions[app.key] ?? defaultPos(index, size.h);
-
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>, pos: Pos, key: string) => {
     if (e.button !== 0) return; // primary button only
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -162,11 +198,8 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
     if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-    if (!d.moved) {
-      d.moved = true;
-      setDragKey(d.key);
-    }
-    setPos({ ...positionsRef.current, [d.key]: { x: d.baseX + dx, y: d.baseY + dy } });
+    d.moved = true;
+    setDragPos({ key: d.key, x: d.baseX + dx, y: d.baseY + dy });
   };
 
   const endDrag = (e: ReactPointerEvent<HTMLButtonElement>, cancelled: boolean) => {
@@ -178,27 +211,28 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
     } catch {
       /* pointer already released */
     }
+    setDragPos(null);
     if (!d.moved) return; // a plain click; onClick will open the app
     // A click event follows pointerup but not pointercancel — only arm the
     // click suppressor when one is actually coming, or the next click stalls.
     if (!cancelled) justDragged.current = true;
-    setDragKey(null);
-    const p = positionsRef.current[d.key];
-    if (!p) return;
+    const droppedX = d.baseX + (e.clientX - d.startX);
+    const droppedY = d.baseY + (e.clientY - d.startY);
     const { maxCol, maxRow } = gridCaps(size.w, size.h);
-    // Cells taken by every OTHER icon (its custom pos, else its auto-flow slot).
+    // Cells taken by every OTHER icon (from the resolved layout).
     const occupied = new Set<string>();
-    apps.forEach((a, idx) => {
-      if (a.key === d.key) return;
-      const ep = positionsRef.current[a.key] ?? defaultPos(idx, size.h);
-      const c = cellFromPos(ep, maxCol, maxRow);
+    for (const a of apps) {
+      if (a.key === d.key) continue;
+      const lp = layout[a.key];
+      if (!lp) continue;
+      const c = cellFromPos(lp, maxCol, maxRow);
       occupied.add(`${c.col},${c.row}`);
-    });
-    const desired = cellFromPos(p, maxCol, maxRow);
+    }
+    const desired = cellFromPos({ x: droppedX, y: droppedY }, maxCol, maxRow);
     const free = nearestFreeCell(desired.col, desired.row, occupied, maxCol, maxRow);
     const next = { ...positionsRef.current, [d.key]: posFromCell(free.col, free.row) };
     setPos(next);
-    saveMut.mutate(next); // persist the whole layout server-side (per-user)
+    saveMut.mutate(next); // persist the moved icons server-side (per-user)
   };
 
   const onPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => endDrag(e, false);
@@ -206,9 +240,12 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
 
   return (
     <div ref={containerRef} className="absolute inset-0">
-      {apps.map((app, i) => {
+      {apps.map((app) => {
         const Icon = app.icon;
-        const pos = posFor(app, i);
+        const dragging = dragPos?.key === app.key;
+        const pos = dragging
+          ? { x: dragPos.x, y: dragPos.y }
+          : (layout[app.key] ?? { x: ORIGIN, y: ORIGIN });
         return (
           <button
             key={app.key}
@@ -224,10 +261,10 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
               }
               open(app.key, { title: app.title, ...app.defaultSize });
             }}
-            style={{ left: pos.x, top: pos.y, width: CELL_W, zIndex: dragKey === app.key ? 10 : undefined }}
+            style={{ left: pos.x, top: pos.y, width: CELL_W, zIndex: dragging ? 10 : undefined }}
             className={cx(
               'group absolute flex select-none flex-col items-center gap-1 rounded-lg p-2 text-center transition-colors hover:bg-white/5 focus:outline-none focus-visible:ring-1 focus-visible:ring-orange-500',
-              dragKey === app.key ? 'cursor-grabbing' : 'cursor-grab',
+              dragging ? 'cursor-grabbing' : 'cursor-grab',
             )}
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-900/80 text-zinc-300 ring-1 ring-zinc-800 transition-colors group-hover:text-orange-400">
