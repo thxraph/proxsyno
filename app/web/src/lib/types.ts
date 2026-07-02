@@ -53,6 +53,22 @@ export interface HealthResponse {
   version: string;
 }
 
+// ---- Self-update ----
+export interface VersionInfo {
+  version: string;
+  commit: string | null;
+  branch: string | null;
+  dirty: boolean;
+  checked: boolean;
+  behind: number | null;
+  updateAvailable: boolean;
+}
+
+export interface SelfUpdateStatus {
+  running: boolean;
+  log: string;
+}
+
 export interface SystemCpu {
   model: string;
   cores: number;
