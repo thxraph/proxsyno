@@ -157,13 +157,16 @@ install_node
 command -v npm >/dev/null 2>&1 || die "npm not found after Node install."
 
 # ----------------------------------------------------------------------------
-# 3. copy repo to /opt/proxsyno (exclude node_modules and VCS noise)
+# 3. copy repo to /opt/proxsyno (exclude node_modules; KEEP .git)
 # ----------------------------------------------------------------------------
+# .git is deliberately preserved: the deployed tree must be a real checkout so
+# the version check (git fetch + rev-list HEAD..@{u}) and the in-app self-update
+# (git pull --ff-only, see deploy/self-update.sh) can work. The origin is the
+# public repo, so fetch/pull need no credentials on the appliance.
 log "Copying source to ${DEST}…"
 mkdir -p "$DEST"
 if command -v rsync >/dev/null 2>&1; then
   rsync -a --delete \
-    --exclude '.git' \
     --exclude 'node_modules' \
     --exclude '*.tmp' \
     --exclude 'tmp/' \
@@ -171,7 +174,6 @@ if command -v rsync >/dev/null 2>&1; then
 else
   warn "rsync not found; using cp (will not prune removed files)."
   cp -a "${SRC_DIR}/." "${DEST}/"
-  rm -rf "${DEST}/.git"
   find "${DEST}" -type d -name node_modules -prune -exec rm -rf {} + 2>/dev/null || true
 fi
 ok "Source copied."
