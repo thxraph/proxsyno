@@ -24,7 +24,7 @@ const principalSchema = z
   .string()
   .regex(/^@?[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$/, "invalid user or @group");
 
-const smbBodySchema = z.object({
+export const smbBodySchema = z.object({
   name: nameSchema,
   path: pathSchema,
   comment: z
@@ -43,7 +43,7 @@ const smbBodySchema = z.object({
 });
 
 // Body for PUT does not include the name (taken from the URL param).
-const smbUpdateSchema = smbBodySchema.omit({ name: true });
+export const smbUpdateSchema = smbBodySchema.omit({ name: true });
 
 const nfsClientSchema = z.object({
   // Host can be an IP, CIDR, hostname, or wildcard like *.example.com.

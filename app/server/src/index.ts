@@ -18,6 +18,7 @@ import { verifySession } from "./auth/jwt.js";
 import { isActive } from "./services/sessions.js";
 import { authRouter } from "./routes/auth.js";
 import { systemRouter } from "./routes/system.js";
+import { buildOpenApiDocument } from "./openapi/document.js";
 import { storageRouter } from "./routes/storage.js";
 import { sharesRouter } from "./routes/shares.js";
 import { usersRouter, groupsRouter } from "./routes/users.js";
@@ -77,6 +78,11 @@ const api = express.Router();
 api.use(verifyOrigin);
 api.get("/health", (_req, res) => {
   res.json({ status: "ok", version: config.version });
+});
+// Machine-readable API contract, generated from the route zod schemas. Public
+// (describes shapes only, no secrets), like the OpenAPI convention.
+api.get("/openapi.json", (_req, res) => {
+  res.json(buildOpenApiDocument());
 });
 api.use("/auth", authRouter);
 

@@ -4,6 +4,13 @@ This is the **single source of truth** every component is built against. Backend
 frontend, and packaging agents all conform to this file. If something here is
 ambiguous, prefer the simplest secure option and leave a `// TODO(spec):` note.
 
+> **Machine-readable contract:** `GET /api/openapi.json` serves an OpenAPI 3 spec
+> generated from the route **zod** schemas (`app/server/src/openapi/`), so request
+> shapes can't drift from what the routes validate. Coverage is being filled in
+> router-by-router (auth, system, shares so far); add a `registry.registerPath({…})`
+> block in `openapi/paths.ts` when you add or change an endpoint. This prose file
+> stays the human-facing reference.
+
 ## Goal
 
 A self-hosted, Synology-DSM-style web app that manages a Linux/Proxmox host's

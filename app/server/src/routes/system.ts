@@ -160,7 +160,7 @@ systemRouter.get(
 );
 
 // PUT /api/system/ups/policy { enabled, onBatterySeconds, minBatteryPct }
-const upsPolicySchema = z.object({
+export const upsPolicySchema = z.object({
   enabled: z.boolean(),
   onBatterySeconds: z.number().int().min(0).max(86400),
   minBatteryPct: z.number().int().min(0).max(100),

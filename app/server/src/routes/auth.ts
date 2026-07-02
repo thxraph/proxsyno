@@ -28,7 +28,7 @@ import { ApiError, asyncHandler } from "../util/errors.js";
 
 export const authRouter = Router();
 
-const loginSchema = z.object({
+export const loginSchema = z.object({
   // Constrain to a real Unix-username shape: first char alnum/underscore (so a
   // value can never be read as a `-flag` by the id/getent argv calls), no
   // whitespace or control chars. PAM would reject anything odd anyway; this is
@@ -140,7 +140,7 @@ authRouter.post(
   }),
 );
 
-const totpLoginSchema = z.object({
+export const totpLoginSchema = z.object({
   pendingToken: z.string().min(1),
   code: z.string().min(1).max(32),
 });

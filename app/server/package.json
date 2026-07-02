@@ -16,6 +16,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^7.3.4",
     "authenticate-pam": "^1.0.4",
     "cookie-parser": "^1.4.6",
     "dotenv": "^16.4.5",
