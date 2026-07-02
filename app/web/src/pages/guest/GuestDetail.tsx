@@ -7,6 +7,7 @@ import {
   Cpu,
   Gauge,
   HardDrive,
+  LineChart,
   ListChecks,
   MemoryStick,
   MonitorPlay,
@@ -17,13 +18,14 @@ import {
   Square,
   TerminalSquare,
 } from 'lucide-react';
-import { pve } from '../../api/client';
-import type { Guest, GuestAction, PveStatusCurrent } from '../../lib/types';
+import { api, pve } from '../../api/client';
+import type { Guest, GuestAction, PveStatusCurrent, RrdPoint, RrdTimeframe } from '../../lib/types';
 import { Badge } from '../../components/Badge';
 import { ProgressBar } from '../../components/ProgressBar';
+import { Sparkline } from '../../components/Sparkline';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
-import { capitalize, cx, formatBytes, formatUptime } from '../../lib/format';
+import { capitalize, cx, formatBitrate, formatBytes, formatUptime } from '../../lib/format';
 import { guestBase, guestKey } from './util';
 import { HardwareTab, OptionsTab } from './GuestConfigTabs';
 import { GuestSnapshotsTab } from './GuestSnapshotsTab';
@@ -31,7 +33,15 @@ import { GuestBackupTab } from './GuestBackupTab';
 import { GuestTasksTab } from './GuestTasksTab';
 import { GuestConsole } from './GuestConsole';
 
-export type TabId = 'summary' | 'hardware' | 'options' | 'snapshots' | 'backup' | 'tasks' | 'console';
+export type TabId =
+  | 'summary'
+  | 'metrics'
+  | 'hardware'
+  | 'options'
+  | 'snapshots'
+  | 'backup'
+  | 'tasks'
+  | 'console';
 
 const CONFIRM_ACTIONS: GuestAction[] = ['stop', 'reboot', 'shutdown'];
 
@@ -41,6 +51,7 @@ export function GuestDetail({ guest, initialTab = 'summary' }: { guest: Guest; i
 
   const tabs: { id: TabId; label: string; icon: typeof Gauge }[] = [
     { id: 'summary', label: 'Summary', icon: Gauge },
+    { id: 'metrics', label: 'Metrics', icon: LineChart },
     { id: 'hardware', label: isQemu ? 'Hardware' : 'Resources', icon: isQemu ? Cpu : Container },
     { id: 'options', label: 'Options', icon: Sliders },
     { id: 'snapshots', label: 'Snapshots', icon: Camera },
@@ -58,6 +69,7 @@ export function GuestDetail({ guest, initialTab = 'summary' }: { guest: Guest; i
       </div>
 
       {tab === 'summary' && <SummaryTab guest={guest} />}
+      {tab === 'metrics' && <MetricsTab guest={guest} />}
       {tab === 'hardware' && <HardwareTab guest={guest} />}
       {tab === 'options' && <OptionsTab guest={guest} />}
       {tab === 'snapshots' && <GuestSnapshotsTab guest={guest} />}
@@ -238,6 +250,117 @@ function MetricCard({
         <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{detail}</span>
       </div>
       {children}
+    </div>
+  );
+}
+
+/* -------------------------------- metrics -------------------------------- */
+
+const TIMEFRAMES: { key: RrdTimeframe; label: string }[] = [
+  { key: 'hour', label: 'Hour' },
+  { key: 'day', label: 'Day' },
+  { key: 'week', label: 'Week' },
+];
+
+function MetricsTab({ guest }: { guest: Guest }) {
+  const [timeframe, setTimeframe] = useState<RrdTimeframe>('hour');
+  const rrdQ = useQuery({
+    queryKey: guestKey(guest, 'rrddata', timeframe),
+    queryFn: () =>
+      api.get<RrdPoint[]>(
+        `/proxmox/${guest.node}/${guest.type}/${guest.vmid}/rrddata?timeframe=${timeframe}`,
+      ),
+    refetchInterval: 60_000,
+  });
+
+  const points = rrdQ.data ?? [];
+  const cpu = points.map((p) => p.cpuPct);
+  const mem = points.map((p) => p.memUsed);
+  const net = points.map((p) => p.netinBps + p.netoutBps);
+  const memTotal = points.reduce((m, p) => Math.max(m, p.memTotal), 0);
+  const peakCpu = cpu.length ? Math.max(...cpu) : 0;
+  const peakMem = mem.length ? Math.max(...mem) : 0;
+  const peakNet = net.length ? Math.max(...net) : 0;
+
+  return (
+    <div className="card p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
+          <LineChart className="h-4 w-4 text-slate-400" /> Metrics history
+        </h2>
+        <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+          {TIMEFRAMES.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTimeframe(t.key)}
+              className={cx(
+                'px-3 py-1 text-xs font-medium transition-colors',
+                timeframe === t.key
+                  ? 'bg-accent-500 text-white'
+                  : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800',
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {rrdQ.isLoading ? (
+        <LoadingState label="Loading metrics…" />
+      ) : rrdQ.isError ? (
+        <ErrorState error={rrdQ.error} onRetry={() => rrdQ.refetch()} />
+      ) : points.length < 2 ? (
+        <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          No metrics available. Proxmox collects RRD data only while the guest is running.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+          <HistoryChart
+            label="CPU"
+            values={cpu}
+            color="text-accent-500"
+            caption={`peak ${peakCpu.toFixed(0)}%`}
+          />
+          <HistoryChart
+            label="Memory"
+            values={mem}
+            color="text-violet-500"
+            caption={`peak ${formatBytes(peakMem)}${memTotal ? ` / ${formatBytes(memTotal)}` : ''}`}
+          />
+          <HistoryChart
+            label="Network (in + out)"
+            values={net}
+            color="text-emerald-500"
+            caption={`peak ${formatBitrate(peakNet)}`}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HistoryChart({
+  label,
+  values,
+  color,
+  caption,
+}: {
+  label: string;
+  values: number[];
+  color: string;
+  caption: string;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between">
+        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</span>
+        <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{caption}</span>
+      </div>
+      <div className={color}>
+        <Sparkline values={values} />
+      </div>
     </div>
   );
 }

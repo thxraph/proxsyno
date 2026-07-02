@@ -468,6 +468,20 @@ export interface GuestRef {
 // A guest config (qemu/lxc) — dynamic key/value map from `.../config`.
 export type PveConfig = Record<string, unknown>;
 
+// Guest metrics history (GET /api/proxmox/:node/:type/:vmid/rrddata)
+export type RrdTimeframe = 'hour' | 'day' | 'week';
+
+export interface RrdPoint {
+  time: number; // epoch seconds
+  cpuPct: number; // 0..100
+  memUsed: number; // bytes
+  memTotal: number; // bytes
+  netinBps: number; // bytes/sec
+  netoutBps: number; // bytes/sec
+  diskread: number; // bytes/sec
+  diskwrite: number; // bytes/sec
+}
+
 // `.../status/current`
 export interface PveStatusCurrent {
   status?: string;

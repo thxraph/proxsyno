@@ -14,6 +14,7 @@
 import os from "node:os";
 import { createRequire } from "node:module";
 import { run, CommandNotFoundError } from "../util/exec.js";
+import { pveRequest } from "./pve.js";
 import { ApiError } from "../util/errors.js";
 
 // ---------------------------------------------------------------------------
@@ -250,6 +251,85 @@ export async function guestAction(type: GuestType, vmid: number, action: GuestAc
     }
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Guest metrics history (RRD)
+// ---------------------------------------------------------------------------
+
+export type RrdTimeframe = "hour" | "day" | "week";
+
+/** Raw PVE rrddata sample (fields are often absent for idle periods). */
+interface RrdSample {
+  time?: number;
+  cpu?: number; // 0..1
+  mem?: number;
+  maxmem?: number;
+  disk?: number;
+  maxdisk?: number;
+  netin?: number; // bytes/sec
+  netout?: number; // bytes/sec
+  diskread?: number; // bytes/sec
+  diskwrite?: number; // bytes/sec
+}
+
+/** Normalised metrics point for the guest history charts. */
+export interface RrdPoint {
+  time: number; // epoch seconds
+  cpuPct: number; // 0..100
+  memUsed: number; // bytes
+  memTotal: number; // bytes
+  netinBps: number; // bytes/sec
+  netoutBps: number; // bytes/sec
+  diskread: number; // bytes/sec
+  diskwrite: number; // bytes/sec
+}
+
+function num(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/**
+ * Normalise a PVE rrddata array into `RrdPoint[]`. Pure + unit-tested: PVE gives
+ * `cpu` as a 0..1 fraction (→ percent) and may omit fields on idle samples. Rows
+ * without a usable `time` are dropped.
+ */
+export function normalizeRrd(rows: unknown): RrdPoint[] {
+  if (!Array.isArray(rows)) return [];
+  const out: RrdPoint[] = [];
+  for (const row of rows as RrdSample[]) {
+    if (!row || typeof row.time !== "number") continue;
+    out.push({
+      time: row.time,
+      cpuPct: num(row.cpu) * 100,
+      memUsed: num(row.mem),
+      memTotal: num(row.maxmem),
+      netinBps: num(row.netin),
+      netoutBps: num(row.netout),
+      diskread: num(row.diskread),
+      diskwrite: num(row.diskwrite),
+    });
+  }
+  return out;
+}
+
+/**
+ * Guest CPU/mem/net/disk history from
+ * `pvesh get /nodes/<node>/<type>/<vmid>/rrddata --timeframe <tf> --cf AVERAGE`.
+ * node/type/vmid are pre-validated by the route.
+ */
+export async function getGuestRrd(
+  node: string,
+  type: GuestType,
+  vmid: number,
+  timeframe: RrdTimeframe,
+): Promise<RrdPoint[]> {
+  const res = await pveRequest("get", `/nodes/${node}/${type}/${vmid}/rrddata`, {
+    timeframe,
+    cf: "AVERAGE",
+  });
+  if (!res.ok) throw new ApiError(res.status, "pve_error", res.error ?? "Proxmox API error");
+  return normalizeRrd(res.data);
 }
 
 // ---------------------------------------------------------------------------

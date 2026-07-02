@@ -238,6 +238,7 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
 - `GET  /available` → `{ isProxmox:boolean, node:string, pveVersion?:string }`
 - `GET  /guests` → `Guest[]`  (from `pvesh get /cluster/resources --type vm --output-format json`)
 - `POST /guests/:type/:vmid/:action` — `type∈{qemu,lxc}`, `action∈{start,stop,shutdown,reboot}` → `202 {ok:true}` (`qm <action> <vmid>` / `pct <action> <vmid>`). Validate vmid is int, enums strict.
+- `GET  /:node/:type/:vmid/rrddata?timeframe=hour|day|week` — `type∈{qemu,lxc}`, `node` a bare hostname token, `vmid` int, `timeframe` strict enum (default `hour`) → `RrdPoint[]` where `RrdPoint = { time (epoch s), cpuPct (0..100), memUsed, memTotal, netinBps, netoutBps, diskread, diskwrite }` (all bytes / bytes-per-sec). Proxies `pvesh get /nodes/<node>/<type>/<vmid>/rrddata --timeframe <tf> --cf AVERAGE` and normalises (`cpu` 0..1 → percent; absent idle-sample fields → 0).
 - `GET  /options` → form data: `{ node, nextId:number, storages:[{name,type,content:string[],availBytes,totalBytes}], isos:[{volid,storage,sizeBytes}], templates:[{volid,storage,name}], bridges:[{name}], osTypes:string[] }`
   (`pvesh get /cluster/nextid`; `pvesm status`; `pvesm list <storage> --content iso`; `pveam available`+`pveam list <storage>`; bridges from `ip -j link` where name matches `^vmbr\d+`)
 - `POST /vm` body `{ name, cores, memoryMB, diskGB, storage, isoVolid?, bridge, ostype?, ciuser?, sshkeys?, ipconfig0? }` →

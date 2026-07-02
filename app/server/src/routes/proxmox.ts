@@ -13,6 +13,7 @@ import {
   createLxc,
   createVm,
   getAvailable,
+  getGuestRrd,
   getOptions,
   getScripts,
   guestAction,
@@ -28,6 +29,10 @@ export const proxmoxRouter = Router();
 const typeParam = z.enum(["qemu", "lxc"]);
 const actionParam = z.enum(["start", "stop", "shutdown", "reboot"]);
 const vmidParam = z.coerce.number().int().positive();
+// PVE node id (the host's short hostname). Constrained so it can only be a bare
+// hostname token before it reaches the pvesh path.
+const nodeParam = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}$/, "invalid node name");
+const timeframeParam = z.enum(["hour", "day", "week"]);
 
 // Storage names, bridges, and volids are interpolated into single argv tokens
 // (e.g. "<storage>:<diskGB>"); they never reach a shell, but we still constrain
@@ -103,6 +108,18 @@ proxmoxRouter.post(
     const action = actionParam.parse(req.params.action);
     await guestAction(type, vmid, action);
     res.status(202).json({ ok: true });
+  }),
+);
+
+// GET /api/proxmox/:node/:type/:vmid/rrddata?timeframe=hour|day|week
+proxmoxRouter.get(
+  "/:node/:type/:vmid/rrddata",
+  asyncHandler(async (req, res) => {
+    const node = nodeParam.parse(req.params.node);
+    const type = typeParam.parse(req.params.type);
+    const vmid = vmidParam.parse(req.params.vmid);
+    const timeframe = timeframeParam.parse(req.query.timeframe ?? "hour");
+    res.json(await getGuestRrd(node, type, vmid, timeframe));
   }),
 );
 
