@@ -15,6 +15,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { config } from "./config.js";
 import { requireAuth } from "./auth/middleware.js";
 import { verifySession } from "./auth/jwt.js";
+import { isActive } from "./services/sessions.js";
 import { authRouter } from "./routes/auth.js";
 import { systemRouter } from "./routes/system.js";
 import { storageRouter } from "./routes/storage.js";
@@ -30,6 +31,7 @@ import { notesRouter } from "./routes/notes.js";
 import { surveillanceRouter } from "./routes/surveillance.js";
 import { prefsRouter } from "./routes/prefs.js";
 import { notificationsRouter } from "./routes/notifications.js";
+import { auditRouter, auditMutations } from "./routes/audit.js";
 import { startNotificationEvaluator } from "./services/notifications.js";
 import { consoleRouter } from "./routes/console.js";
 import { SystemSampler } from "./services/system.js";
@@ -76,6 +78,8 @@ api.use("/auth", authRouter);
 // --- Authenticated routes ---
 // Everything mounted after this guard requires a valid session cookie.
 api.use(requireAuth);
+// Record mutating actions (after auth so the actor is known).
+api.use(auditMutations);
 api.use("/system", systemRouter);
 api.use("/storage", storageRouter);
 api.use("/shares", sharesRouter);
@@ -91,6 +95,7 @@ api.use("/notes", notesRouter);
 api.use("/surveillance", surveillanceRouter);
 api.use("/prefs", prefsRouter);
 api.use("/notifications", notificationsRouter);
+api.use("/audit", auditRouter);
 api.use("/console", consoleRouter);
 
 // Unknown /api/* path → JSON 404 (before the SPA fallback).
@@ -204,8 +209,8 @@ server.on("upgrade", (req, socket, head) => {
   // Authenticate via the session cookie before completing the upgrade.
   const cookies = parseCookieHeader(req.headers.cookie);
   const token = cookies[config.cookieName];
-  const user = token ? verifySession(token) : null;
-  if (!user) {
+  const verified = token ? verifySession(token) : null;
+  if (!verified || !isActive(verified.jti)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     socket.destroy();
     return;

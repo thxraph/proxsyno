@@ -5,9 +5,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
 import { getUserGroups, getUserPasswdEntry, pamLogin } from "../auth/pam.js";
-import { signSession, type SessionUser } from "../auth/jwt.js";
+import { signSession, verifySession, type SessionUser } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import { loginKeys, recordFailure, recordSuccess, retryAfterMs } from "../auth/rateLimit.js";
+import { createSession, listSessions, revoke } from "../services/sessions.js";
 import { ApiError, asyncHandler } from "../util/errors.js";
 
 export const authRouter = Router();
@@ -75,19 +76,56 @@ authRouter.post(
 
     recordSuccess(keys);
     const user: SessionUser = { name: username, groups, isAdmin };
-    const token = signSession(user);
+    const iat = Math.floor(Date.now() / 1000);
+    const jti = createSession({
+      user: username,
+      ip: req.ip ?? "unknown",
+      userAgent: String(req.headers["user-agent"] ?? "").slice(0, 256),
+      iat,
+      exp: iat + config.sessionTtlSec,
+    });
+    const token = signSession(user, jti);
     res.cookie(config.cookieName, token, cookieOptions());
     res.status(200).json({ user });
   }),
 );
 
 // POST /api/auth/logout
-authRouter.post("/logout", (_req, res) => {
+authRouter.post("/logout", (req, res) => {
+  // Revoke the current session so a leaked token can't be replayed before exp.
+  const token = req.cookies?.[config.cookieName] as string | undefined;
+  const verified = token ? verifySession(token) : null;
+  if (verified) revoke(verified.jti);
   // clearCookie must use matching attributes to actually remove it.
   const opts = cookieOptions();
   res.clearCookie(config.cookieName, { httpOnly: opts.httpOnly, sameSite: opts.sameSite, secure: opts.secure, path: opts.path });
   res.status(204).end();
 });
+
+// GET /api/auth/sessions → active sessions, current one flagged
+authRouter.get("/sessions", requireAuth, (req, res) => {
+  const sessions = listSessions().map((s) => ({
+    jti: s.jti,
+    user: s.user,
+    ip: s.ip,
+    userAgent: s.userAgent,
+    iat: s.iat,
+    exp: s.exp,
+    current: s.jti === req.sessionId,
+  }));
+  res.status(200).json({ sessions });
+});
+
+// DELETE /api/auth/sessions/:jti → revoke a session
+authRouter.delete(
+  "/sessions/:jti",
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const jti = z.string().uuid().parse(req.params.jti);
+    if (!revoke(jti)) throw ApiError.notFound("Session not found");
+    res.status(204).end();
+  }),
+);
 
 // GET /api/auth/me
 authRouter.get(

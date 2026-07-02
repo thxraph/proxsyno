@@ -81,8 +81,13 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 
 ### Auth
 - `POST /api/auth/login` `{username, password}` → `200 {user:{name,groups,isAdmin}}` + sets cookie. `401` on bad creds (generic message — never reveals whether the user exists), `403` if authenticated but not in admin group, `429` when rate-limited.
-- `POST /api/auth/logout` → `204`, clears cookie.
+- `POST /api/auth/logout` → `204`, clears cookie **and revokes the current session** in the server-side registry.
 - `GET  /api/auth/me` → `200 {user}` or `401`.
+- `GET  /api/auth/sessions` → `{sessions:[{jti, user, ip, userAgent, iat, exp, current}]}` — active sessions, newest first. The session cookie carries a `jti` recorded in a server-side registry; `requireAuth` fails closed if the jti is absent (revoked/expired), so a valid signature alone is not enough.
+- `DELETE /api/auth/sessions/:jti` → `204` (revokes) or `404`. Changing a user's password (`PUT /api/users/:name` with `password`) revokes that user's sessions.
+
+### Audit
+- `GET /api/audit?limit=200` → `{entries:[{ts, user, ip, method, path, status}]}` — newest-first append-only log of every mutating (non-GET) authenticated request. Bodies are never logged (they can carry secrets); only method, path (query stripped) and status.
 
 **Hardening (all enforced server-side):**
 - **JWT**: HS256 pinned (no `none`/alg-downgrade), issuer checked, payload shape validated. Secret from env, **≥32 chars required in production**.

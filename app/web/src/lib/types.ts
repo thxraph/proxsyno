@@ -12,6 +12,25 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface SessionInfo {
+  jti: string;
+  user: string;
+  ip: string;
+  userAgent: string;
+  iat: number;
+  exp: number;
+  current: boolean;
+}
+
+export interface AuditEntry {
+  ts: number;
+  user: string;
+  ip: string;
+  method: string;
+  path: string;
+  status: number;
+}
+
 // ---- System / health ----
 export interface HealthResponse {
   status: string;

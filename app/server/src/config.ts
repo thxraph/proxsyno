@@ -105,6 +105,10 @@ export const config = {
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),
   notificationsStatePath: envStr("NOTIFY_STATE", "/etc/proxsyno/notifications-state.json"),
+  // Append-only audit log of mutating admin actions (JSON lines).
+  auditLogPath: envStr("AUDIT_LOG", "/etc/proxsyno/audit.jsonl"),
+  // Server-side registry of issued sessions (enables listing + revocation).
+  sessionsStatePath: envStr("SESSIONS_STATE", "/etc/proxsyno/sessions.json"),
   // How often the health evaluator runs (seconds). Kept modest so SMART reads
   // don't wake spun-down drives too often.
   notifyIntervalSec: envInt("NOTIFY_INTERVAL_SEC", 300),

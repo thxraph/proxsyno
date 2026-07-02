@@ -14,6 +14,7 @@ import {
 } from "../services/identities.js";
 import { asyncHandler } from "../util/errors.js";
 import { nameSchema } from "../util/validate.js";
+import { revokeUser } from "../services/sessions.js";
 
 export const usersRouter = Router();
 
@@ -65,6 +66,8 @@ usersRouter.put(
     await assertHumanUser(name);
     const body = updateSchema.parse(req.body);
     const user = await updateUser(name, body);
+    // Rotate: a password change invalidates that user's existing sessions.
+    if (body.password) revokeUser(name);
     res.status(200).json(user);
   }),
 );

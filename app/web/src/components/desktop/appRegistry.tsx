@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   Network,
   Server,
+  ShieldCheck,
   StickyNote,
   Trash2,
   Users as UsersIcon,
@@ -50,6 +51,9 @@ const NoteStation = lazy(() =>
 );
 const Surveillance = lazy(() =>
   import('../../pages/surveillance/Surveillance').then((m) => ({ default: m.Surveillance })),
+);
+const Security = lazy(() =>
+  import('../../pages/security/Security').then((m) => ({ default: m.Security })),
 );
 
 export interface AppDef {
@@ -91,6 +95,13 @@ export const APPS: AppDef[] = [
     icon: UsersIcon,
     component: Users,
     defaultSize: { w: 880, h: 600 },
+  },
+  {
+    key: 'security',
+    title: 'Security',
+    icon: ShieldCheck,
+    component: Security,
+    defaultSize: { w: 940, h: 640 },
   },
   {
     key: 'files',
