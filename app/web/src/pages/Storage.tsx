@@ -13,12 +13,14 @@ import {
   ShieldCheck,
   Square,
   Thermometer,
+  Wrench,
   X,
 } from 'lucide-react';
 import { api, errMsg } from '../api/client';
 import type {
   Disk,
   RaidArray,
+  RaidMember,
   ScrubFrequency,
   ScrubSchedule,
   ScrubStatus,
@@ -327,6 +329,12 @@ export function Storage() {
           <span className="text-xs text-emerald-600 dark:text-emerald-400">In sync</span>
         ),
     },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (r) => <ReplaceDiskButton array={r} />,
+    },
   ];
 
   const zfsColumns: Column<ZfsPool>[] = [
@@ -602,6 +610,340 @@ function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => vo
         The device is added to {name} as a hot spare via <span className="font-mono">mdadm --add</span>.
         Make sure it is not in use — its contents will be overwritten if the array degrades.
       </p>
+    </Modal>
+  );
+}
+
+// Filesystems that mean a disk is already in use and must not be handed to mdadm.
+const IN_USE_FSTYPES = new Set(['LVM2_member', 'zfs_member', 'swap', 'crypto_LUKS']);
+
+function diskInUse(d: Disk): boolean {
+  const nodes: Disk[] = [];
+  const walk = (n: Disk) => {
+    nodes.push(n);
+    n.children?.forEach(walk);
+  };
+  walk(d);
+  return nodes.some((n) => n.mountpoint || (n.fstype && IN_USE_FSTYPES.has(n.fstype)));
+}
+
+function memberTone(m: RaidMember): Parameters<typeof Badge>[0]['tone'] {
+  if (m.faulty) return 'danger';
+  if (m.state === 'removed') return 'warning';
+  if (/spare/i.test(m.state)) return 'neutral';
+  return 'success';
+}
+
+function ReplaceDiskButton({ array }: { array: RaidArray }) {
+  const [open, setOpen] = useState(false);
+  const name = array.device.replace(/^\/dev\//, '');
+  return (
+    <>
+      <button type="button" className="btn-secondary" onClick={() => setOpen(true)}>
+        <Wrench className="h-4 w-4" aria-hidden /> Replace disk
+      </button>
+      {open && <ReplaceDiskModal arrayName={name} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+type ReplaceStep = 'select' | 'offline' | 'add' | 'rebuild';
+
+const REPLACE_STEPS: { key: ReplaceStep; label: string }[] = [
+  { key: 'select', label: 'Select' },
+  { key: 'offline', label: 'Take offline' },
+  { key: 'add', label: 'Add replacement' },
+  { key: 'rebuild', label: 'Rebuild' },
+];
+
+// Guided fail → remove → add. Reads live array state (polled) and confirms each
+// destructive step by typing the exact device name.
+function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const raidQ = useQuery({
+    queryKey: ['storage', 'raid'],
+    queryFn: () => api.get<RaidArray[]>('/storage/raid'),
+    refetchInterval: 3000,
+  });
+  const disksQ = useQuery({
+    queryKey: ['storage', 'disks'],
+    queryFn: () => api.get<Disk[]>('/storage/disks'),
+  });
+
+  const array = (raidQ.data ?? []).find((a) => a.device === `/dev/${arrayName}`);
+  const [step, setStep] = useState<ReplaceStep>('select');
+  const [target, setTarget] = useState('');
+  const [newDevice, setNewDevice] = useState('');
+  const [confirmText, setConfirmText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['storage', 'raid'] });
+    qc.invalidateQueries({ queryKey: ['storage', 'disks'] });
+  };
+
+  const targetMember = array?.members.find((m) => m.device === target);
+
+  const offlineMut = useMutation({
+    mutationFn: async () => {
+      // Fail an active member first; a faulty/removed one goes straight to remove.
+      if (targetMember && !targetMember.faulty && targetMember.state !== 'removed') {
+        await api.post(`/storage/raid/${arrayName}/fail`, { device: target });
+      }
+      await api.post(`/storage/raid/${arrayName}/remove`, { device: target });
+    },
+    onSuccess: () => {
+      invalidate();
+      setConfirmText('');
+      setError(null);
+      setStep('add');
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+
+  const addMut = useMutation({
+    mutationFn: () =>
+      api.post(`/storage/raid/${arrayName}/replace`, { device: newDevice, confirm: true }),
+    onSuccess: () => {
+      invalidate();
+      setConfirmText('');
+      setError(null);
+      setStep('rebuild');
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+
+  const busy = offlineMut.isPending || addMut.isPending;
+  const redundant = array ? /raid(1|4|5|6|10)\b/i.test(array.level) : false;
+  const rebuilding = typeof array?.syncPct === 'number';
+  const inSync = !!array && array.active === array.total && !array.members.some((m) => m.faulty);
+
+  // Candidate replacement disks: whole disks, not members/spares, not in use, big enough.
+  const memberNames = new Set((array?.members ?? []).flatMap((m) => (m.device ? [m.device] : [])));
+  const spareNames = new Set(array?.spares ?? []);
+  const candidates = (disksQ.data ?? []).filter(
+    (d) =>
+      d.type === 'disk' &&
+      !memberNames.has(d.name) &&
+      !spareNames.has(d.name) &&
+      !diskInUse(d) &&
+      d.sizeBytes >= (array?.usedDevSizeBytes ?? 0),
+  );
+
+  const currentStepIdx = REPLACE_STEPS.findIndex((s) => s.key === step);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      title={
+        <span className="flex items-center gap-2">
+          <Wrench className="h-4 w-4" aria-hidden /> Replace disk · {arrayName}
+        </span>
+      }
+      footer={
+        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
+          {step === 'rebuild' ? 'Close' : 'Cancel'}
+        </button>
+      }
+    >
+      {/* Step indicator */}
+      <div className="mb-4 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide">
+        {REPLACE_STEPS.map((s, i) => (
+          <span
+            key={s.key}
+            className={cx(
+              'rounded px-2 py-1',
+              i === currentStepIdx
+                ? 'bg-accent-500 text-white'
+                : i < currentStepIdx
+                  ? 'bg-emerald-500/15 text-emerald-500'
+                  : 'bg-slate-100 text-slate-400 dark:bg-slate-800',
+            )}
+          >
+            {s.label}
+          </span>
+        ))}
+      </div>
+
+      {error && <SubmitError message={error} />}
+
+      {!array ? (
+        <p className="text-sm text-slate-500 dark:text-slate-400">Array not found.</p>
+      ) : !redundant ? (
+        <p className="text-sm text-rose-500 dark:text-rose-400">
+          {array.level} has no redundancy, so a failed member means data loss — guided replacement
+          is not available for this array.
+        </p>
+      ) : step === 'select' ? (
+        <div className="space-y-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Choose the member disk to replace. A <span className="text-rose-500">faulty</span> or{' '}
+            <span className="text-amber-500">removed</span> disk is the usual case; you can also
+            proactively replace a healthy one.
+          </p>
+          <div className="flex flex-col gap-px">
+            {array.members
+              .filter((m) => m.device || m.state === 'removed')
+              .map((m) => {
+                const disabled = !m.device; // an empty removed slot has nothing to fail/remove
+                const selected = target === m.device;
+                return (
+                  <button
+                    key={`${m.slot}:${m.device ?? 'removed'}`}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => m.device && setTarget(m.device)}
+                    className={cx(
+                      'card flex items-center justify-between p-3 text-left',
+                      selected && 'ring-2 ring-accent-500',
+                      disabled && 'opacity-50',
+                    )}
+                  >
+                    <span className="flex items-center gap-2 font-medium">
+                      <HardDrive className="h-4 w-4 text-slate-400" aria-hidden />
+                      {m.device ?? `slot ${m.slot}`}
+                    </span>
+                    <Badge tone={memberTone(m)}>{m.state}</Badge>
+                  </button>
+                );
+              })}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={!target}
+              onClick={() => {
+                setError(null);
+                setStep('offline');
+              }}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      ) : step === 'offline' ? (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {targetMember && !targetMember.faulty && targetMember.state !== 'removed' ? (
+              <>
+                <span className="font-mono">{target}</span> will be marked{' '}
+                <span className="text-rose-500">failed</span> and removed from {arrayName}. The array
+                will run <span className="font-semibold">degraded with no redundancy</span> until a
+                replacement finishes rebuilding — a second disk failure during that window loses
+                data.
+              </>
+            ) : (
+              <>
+                <span className="font-mono">{target}</span> is already failed. It will be detached
+                from {arrayName} with <span className="font-mono">mdadm --remove</span>.
+              </>
+            )}
+          </p>
+          <FormField label={`Type "${target}" to confirm`}>
+            <input
+              className="input font-mono"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder={target}
+              autoFocus
+            />
+          </FormField>
+          <div className="flex justify-between">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setStep('select')}
+              disabled={busy}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busy || confirmText !== target}
+              onClick={() => offlineMut.mutate()}
+            >
+              <Wrench className="h-4 w-4" aria-hidden />
+              {busy ? 'Working…' : 'Fail & remove'}
+            </button>
+          </div>
+        </div>
+      ) : step === 'add' ? (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Pick the new disk to rebuild into {arrayName}. It will be{' '}
+            <span className="font-semibold text-rose-500">erased</span> and resynced.
+          </p>
+          <FormField label="Replacement disk">
+            <select
+              className="input"
+              value={newDevice}
+              onChange={(e) => {
+                setNewDevice(e.target.value);
+                setConfirmText('');
+              }}
+            >
+              <option value="">Select a disk…</option>
+              {candidates.map((d) => (
+                <option key={d.name} value={d.name}>
+                  {d.name}
+                  {d.model ? ` · ${d.model}` : ''} · {formatBytes(d.sizeBytes)}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          {candidates.length === 0 && (
+            <p className="text-xs text-amber-500">
+              No eligible disks — a replacement must be an unused whole disk at least as large as one
+              array component.
+            </p>
+          )}
+          {newDevice && (
+            <FormField label={`Type "${newDevice}" to confirm erasing it`}>
+              <input
+                className="input font-mono"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder={newDevice}
+                autoFocus
+              />
+            </FormField>
+          )}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busy || !newDevice || confirmText !== newDevice}
+              onClick={() => addMut.mutate()}
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              {busy ? 'Adding…' : 'Erase & add'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {rebuilding ? (
+            <>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Rebuilding {arrayName}. This can take hours; you can close this and check back on the
+                RAID table.
+              </p>
+              <ProgressBar value={array.syncPct ?? 0} tone="warning" showLabel />
+            </>
+          ) : inSync ? (
+            <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
+              <ShieldCheck className="h-4 w-4" aria-hidden /> {arrayName} is rebuilt and back in
+              sync.
+            </p>
+          ) : (
+            <p className="text-sm text-slate-500 dark:text-slate-400">Waiting for rebuild to start…</p>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

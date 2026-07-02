@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { parseMdadmDetail } from "../services/storage.js";
+import {
+  assessReplacementDevice,
+  levelHasRedundancy,
+  parseMdadmDetail,
+  type BlockDevice,
+} from "../services/storage.js";
 
 // Captured `mdadm --detail /dev/md0` output for a raid1 with two active
 // members and one hot spare.
@@ -62,5 +67,89 @@ describe("parseMdadmDetail", () => {
     const d = parseMdadmDetail("not mdadm output");
     expect(d.spares).toEqual([]);
     expect(d.sizeBytes).toBeUndefined();
+    expect(d.members).toEqual([]);
+  });
+
+  it("parses the full member table and used dev size", () => {
+    const d = parseMdadmDetail(DETAIL);
+    expect(d.usedDevSizeBytes).toBe(976630464 * 1024);
+    expect(d.members).toEqual([
+      { slot: 0, state: "active sync", faulty: false, device: "sda1" },
+      { slot: 1, state: "active sync", faulty: false, device: "sdb1" },
+      { slot: -1, state: "spare", faulty: false, device: "sdc1" },
+    ]);
+  });
+
+  it("parses faulty and removed members of a degraded array", () => {
+    const degraded = `/dev/md0:
+        Raid Level : raid5
+        Array Size : 5860270080 (5588.79 GiB 6000.92 GB)
+     Used Dev Size : 2930135040 (2794.39 GiB 3000.46 GB)
+             State : clean, degraded
+
+    Number   Major   Minor   RaidDevice State
+       0       8       32        0      active sync   /dev/sdc
+       -       0        0        1      removed
+       3       8       80        2      faulty   /dev/sdf
+`;
+    const d = parseMdadmDetail(degraded);
+    expect(d.members).toEqual([
+      { slot: 0, state: "active sync", faulty: false, device: "sdc" },
+      { slot: 1, state: "removed", faulty: false },
+      { slot: 2, state: "faulty", faulty: true, device: "sdf" },
+    ]);
+  });
+});
+
+describe("levelHasRedundancy", () => {
+  it("is true for mirrored/parity levels", () => {
+    for (const l of ["raid1", "raid4", "raid5", "raid6", "raid10"]) {
+      expect(levelHasRedundancy(l)).toBe(true);
+    }
+  });
+  it("is false for striped/linear levels", () => {
+    for (const l of ["raid0", "linear", "unknown"]) {
+      expect(levelHasRedundancy(l)).toBe(false);
+    }
+  });
+});
+
+describe("assessReplacementDevice", () => {
+  const bigEnough = 2_930_135_040 * 1024;
+
+  it("accepts a clean, large-enough whole disk", () => {
+    const dev: BlockDevice = { name: "sdx", sizeBytes: bigEnough, type: "disk" };
+    expect(assessReplacementDevice(dev, bigEnough)).toEqual({ safe: true });
+  });
+
+  it("rejects a mounted disk (or a disk with a mounted partition)", () => {
+    const dev: BlockDevice = {
+      name: "sda",
+      sizeBytes: bigEnough,
+      type: "disk",
+      children: [{ name: "sda1", sizeBytes: bigEnough, type: "part", mountpoint: "/mnt/backup" }],
+    };
+    const r = assessReplacementDevice(dev, bigEnough);
+    expect(r.safe).toBe(false);
+    expect(r.reason).toMatch(/mounted at \/mnt\/backup/);
+  });
+
+  it("rejects a disk backing LVM/ZFS/swap", () => {
+    const dev: BlockDevice = {
+      name: "sdb",
+      sizeBytes: bigEnough,
+      type: "disk",
+      children: [{ name: "sdb1", sizeBytes: bigEnough, type: "part", fstype: "zfs_member" }],
+    };
+    const r = assessReplacementDevice(dev, bigEnough);
+    expect(r.safe).toBe(false);
+    expect(r.reason).toMatch(/zfs_member/);
+  });
+
+  it("rejects a disk smaller than one component", () => {
+    const dev: BlockDevice = { name: "sdx", sizeBytes: 500 * 1024 ** 3, type: "disk" };
+    const r = assessReplacementDevice(dev, bigEnough);
+    expect(r.safe).toBe(false);
+    expect(r.reason).toMatch(/too small/);
   });
 });

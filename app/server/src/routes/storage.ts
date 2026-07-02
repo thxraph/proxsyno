@@ -4,11 +4,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  addReplacement,
   addSpare,
+  failMember,
   getSmart,
   listBlockDevices,
   listRaidArrays,
   listZfsPools,
+  removeMember,
   removeSpare,
 } from "../services/storage.js";
 import { getSmartHistory } from "../services/smarthistory.js";
@@ -91,6 +94,39 @@ storageRouter.delete(
     const device = diskParam.parse(req.params.device);
     await removeSpare(array, device);
     res.status(204).end();
+  }),
+);
+
+// --- Disk replacement wizard (fail → remove → add) ------------------------
+
+// POST /api/storage/raid/:array/fail — mark an active member faulty.
+storageRouter.post(
+  "/raid/:array/fail",
+  asyncHandler(async (req, res) => {
+    const array = arrayParam.parse(req.params.array);
+    const { device } = spareBodySchema.parse(req.body);
+    res.json(await failMember(array, device));
+  }),
+);
+
+// POST /api/storage/raid/:array/remove — remove a faulty/detached member.
+storageRouter.post(
+  "/raid/:array/remove",
+  asyncHandler(async (req, res) => {
+    const array = arrayParam.parse(req.params.array);
+    const { device } = spareBodySchema.parse(req.body);
+    res.json(await removeMember(array, device));
+  }),
+);
+
+// POST /api/storage/raid/:array/replace — add a replacement disk (erases it).
+const replaceBodySchema = z.object({ device: diskParam, confirm: z.literal(true) });
+storageRouter.post(
+  "/raid/:array/replace",
+  asyncHandler(async (req, res) => {
+    const array = arrayParam.parse(req.params.array);
+    const { device } = replaceBodySchema.parse(req.body);
+    res.json(await addReplacement(array, device));
   }),
 );
 

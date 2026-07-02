@@ -69,6 +69,17 @@ export async function listBlockDevices(): Promise<BlockDevice[]> {
 // md RAID
 // ---------------------------------------------------------------------------
 
+/** One row of the mdadm member table. */
+export interface RaidMember {
+  /** Bare device name (e.g. "sdc"); absent for an empty "removed" slot. */
+  device?: string;
+  /** RaidDevice slot index, or -1 for a spare / detached row. */
+  slot: number;
+  /** Raw state text, e.g. "active sync", "faulty", "spare", "removed". */
+  state: string;
+  faulty: boolean;
+}
+
 export interface RaidArray {
   device: string;
   level: string;
@@ -79,13 +90,19 @@ export interface RaidArray {
   syncPct?: number;
   /** Bare device names of hot spares (e.g. "sdd"). */
   spares: string[];
+  /** Full member table (active/faulty/removed/spare) for the replacement wizard. */
+  members: RaidMember[];
+  /** Per-component ("Used Dev Size") in bytes — the minimum size of a replacement. */
+  usedDevSizeBytes?: number;
 }
 
 export interface MdadmDetail {
   sizeBytes?: number;
+  usedDevSizeBytes?: number;
   state?: string;
   level?: string;
   spares: string[];
+  members: RaidMember[];
 }
 
 /**
@@ -94,10 +111,12 @@ export interface MdadmDetail {
  * "spare" state; we return their bare device names (e.g. "sdd").
  */
 export function parseMdadmDetail(stdout: string): MdadmDetail {
-  const detail: MdadmDetail = { spares: [] };
+  const detail: MdadmDetail = { spares: [], members: [] };
 
   const arraySize = stdout.match(/Array Size\s*:\s*(\d+)/);
   if (arraySize) detail.sizeBytes = Number.parseInt(arraySize[1]!, 10) * 1024; // KiB → bytes
+  const usedDev = stdout.match(/Used Dev Size\s*:\s*(\d+)/);
+  if (usedDev) detail.usedDevSizeBytes = Number.parseInt(usedDev[1]!, 10) * 1024; // KiB → bytes
   const state = stdout.match(/State\s*:\s*(.+)/);
   if (state) detail.state = state[1]!.trim();
   const level = stdout.match(/Raid Level\s*:\s*(\S+)/);
@@ -109,7 +128,89 @@ export function parseMdadmDetail(stdout: string): MdadmDetail {
     const dev = line.match(/\/dev\/(\S+)\s*$/);
     if (dev) detail.spares.push(dev[1]!);
   }
+
+  // Parse the full member table (the last section of `mdadm --detail`), one row
+  // per member: "<Number> <Major> <Minor> <RaidDevice> <State...> [/dev/xxx]".
+  detail.members = parseMemberTable(stdout);
   return detail;
+}
+
+/** Pure member-table parser, split out for readability. */
+function parseMemberTable(stdout: string): RaidMember[] {
+  const members: RaidMember[] = [];
+  const lines = stdout.split("\n");
+  const start = lines.findIndex((l) => /Number\s+Major\s+Minor\s+RaidDevice\s+State/.test(l));
+  if (start === -1) return members;
+
+  for (let i = start + 1; i < lines.length; i++) {
+    // Rows begin with the Number column (an int, or "-" for a detached slot).
+    const m = lines[i]!.match(/^\s*(?:\d+|-)\s+\d+\s+\d+\s+(\d+|-)\s+(.+?)\s*$/);
+    if (!m) continue;
+    let rest = m[2]!;
+    let device: string | undefined;
+    const dev = rest.match(/\/dev\/(\S+)\s*$/);
+    if (dev) {
+      device = dev[1]!;
+      rest = rest.slice(0, dev.index).trim();
+    }
+    const state = rest.trim();
+    members.push({
+      slot: m[1] === "-" ? -1 : Number.parseInt(m[1]!, 10),
+      state,
+      faulty: /faulty/i.test(state),
+      ...(device ? { device } : {}),
+    });
+  }
+  return members;
+}
+
+/** raid0/linear have no redundancy; raid1/4/5/6/10 survive at least one failure. */
+export function levelHasRedundancy(level: string): boolean {
+  return /raid(1|4|5|6|10)\b/i.test(level);
+}
+
+/** Recursively find a block device by bare name in an lsblk tree. */
+export function findBlockDevice(devices: BlockDevice[], name: string): BlockDevice | undefined {
+  for (const d of devices) {
+    if (d.name === name) return d;
+    if (d.children) {
+      const hit = findBlockDevice(d.children, name);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
+// Filesystems that mean the disk is in active use by another subsystem.
+const IN_USE_FSTYPES = new Set(["LVM2_member", "zfs_member", "swap", "crypto_LUKS"]);
+
+/**
+ * Decide whether a whole disk (with its partition children) is safe to hand to
+ * `mdadm --add` — i.e. it isn't mounted, isn't backing LVM/ZFS/swap, and is at
+ * least as large as one array component. Pure so it can be unit-tested.
+ */
+export function assessReplacementDevice(
+  dev: BlockDevice,
+  usedDevSizeBytes?: number,
+): { safe: boolean; reason?: string } {
+  const nodes: BlockDevice[] = [];
+  const walk = (d: BlockDevice) => {
+    nodes.push(d);
+    d.children?.forEach(walk);
+  };
+  walk(dev);
+
+  for (const n of nodes) {
+    if (n.mountpoint) return { safe: false, reason: `in use — mounted at ${n.mountpoint}` };
+  }
+  for (const n of nodes) {
+    if (n.fstype && IN_USE_FSTYPES.has(n.fstype))
+      return { safe: false, reason: `in use — holds a ${n.fstype} filesystem` };
+  }
+  if (usedDevSizeBytes !== undefined && dev.sizeBytes < usedDevSizeBytes) {
+    return { safe: false, reason: "too small to replace an array component" };
+  }
+  return { safe: true };
 }
 
 /** Parse /proc/mdstat for active arrays, then enrich each with mdadm --detail. */
@@ -146,6 +247,7 @@ export async function listRaidArrays(): Promise<RaidArray[]> {
       active,
       total,
       spares: [],
+      members: [],
     };
     if (sync) arr.syncPct = Number.parseFloat(sync[1]!);
 
@@ -159,9 +261,11 @@ export async function listRaidArrays(): Promise<RaidArray[]> {
         const { stdout } = await run("mdadm", ["--detail", arr.device]);
         const detail = parseMdadmDetail(stdout);
         if (detail.sizeBytes !== undefined) arr.sizeBytes = detail.sizeBytes;
+        if (detail.usedDevSizeBytes !== undefined) arr.usedDevSizeBytes = detail.usedDevSizeBytes;
         if (detail.state) arr.state = detail.state;
         if (detail.level) arr.level = detail.level;
         arr.spares = detail.spares;
+        arr.members = detail.members;
       } catch {
         /* mdadm missing or array not detailed — keep mdstat-derived values */
       }
@@ -198,6 +302,85 @@ export async function removeSpare(array: string, device: string): Promise<void> 
   await assertKnownArray(array);
   if (!DEVICE_RE.test(device)) throw ApiError.badRequest(`Invalid device name: ${device}`);
   await run("mdadm", ["--remove", `/dev/${array}`, `/dev/${device}`]);
+}
+
+// ---------------------------------------------------------------------------
+// Disk replacement wizard: guided fail → remove → add. Each step re-reads live
+// array state and refuses anything that would drop the array below redundancy
+// or overwrite a disk that is still in use.
+// ---------------------------------------------------------------------------
+
+async function requireArray(array: string): Promise<RaidArray> {
+  await assertKnownArray(array);
+  const arr = (await listRaidArrays()).find((a) => a.device === `/dev/${array}`);
+  if (!arr) throw ApiError.notFound(`RAID array not found: ${array}`);
+  return arr;
+}
+
+/**
+ * `mdadm --fail` an active member — only when the array is currently optimal,
+ * redundant, and idle, so failing exactly one member cannot lose data.
+ */
+export async function failMember(array: string, device: string): Promise<RaidArray> {
+  if (!DEVICE_RE.test(device)) throw ApiError.badRequest(`Invalid device name: ${device}`);
+  const arr = await requireArray(array);
+
+  if (!levelHasRedundancy(arr.level))
+    throw ApiError.badRequest(`${arr.level} has no redundancy — failing a member would lose data.`);
+  if (arr.syncPct !== undefined)
+    throw ApiError.badRequest("A sync/rebuild is in progress; wait for it to finish.");
+  const degraded =
+    arr.active < arr.total || arr.members.some((m) => m.faulty || m.state === "removed");
+  if (degraded)
+    throw ApiError.badRequest("Array is already degraded — refusing to fail another member.");
+
+  const member = arr.members.find((m) => m.device === device);
+  if (!member) throw ApiError.badRequest(`${device} is not a member of ${array}.`);
+  if (member.faulty) throw ApiError.badRequest(`${device} is already marked faulty.`);
+
+  await run("mdadm", ["--fail", `/dev/${array}`, `/dev/${device}`]);
+  return requireArray(array);
+}
+
+/** `mdadm --remove` a faulty/detached member (must be failed first). */
+export async function removeMember(array: string, device: string): Promise<RaidArray> {
+  if (!DEVICE_RE.test(device)) throw ApiError.badRequest(`Invalid device name: ${device}`);
+  const arr = await requireArray(array);
+
+  const member = arr.members.find((m) => m.device === device);
+  if (!member) throw ApiError.badRequest(`${device} is not a member of ${array}.`);
+  if (!member.faulty && member.state !== "removed")
+    throw ApiError.badRequest(`${device} is still active — mark it failed before removing.`);
+
+  await run("mdadm", ["--remove", `/dev/${array}`, `/dev/${device}`]);
+  return requireArray(array);
+}
+
+/**
+ * `mdadm --add` a replacement disk. On a degraded array this starts the rebuild;
+ * the disk is overwritten, so it must not be mounted, backing LVM/ZFS/swap, a
+ * member of any array, or smaller than one component.
+ */
+export async function addReplacement(array: string, device: string): Promise<RaidArray> {
+  if (!DEVICE_RE.test(device)) throw ApiError.badRequest(`Invalid device name: ${device}`);
+  const arrays = await listRaidArrays();
+  const arr = arrays.find((a) => a.device === `/dev/${array}`);
+  if (!arr) throw ApiError.notFound(`RAID array not found: ${array}`);
+
+  const inUse = new Set<string>();
+  for (const a of arrays) for (const m of a.members) if (m.device) inUse.add(m.device);
+  if (inUse.has(device))
+    throw ApiError.badRequest(`${device} is currently a member of a RAID array.`);
+
+  const dev = findBlockDevice(await listBlockDevices(), device);
+  if (!dev) throw ApiError.badRequest(`Block device ${device} not found.`);
+  const check = assessReplacementDevice(dev, arr.usedDevSizeBytes);
+  if (!check.safe) throw ApiError.badRequest(`Cannot use ${device}: ${check.reason}.`);
+
+  await run("mdadm", ["--add", `/dev/${array}`, `/dev/${device}`]);
+  const updated = (await listRaidArrays()).find((a) => a.device === `/dev/${array}`);
+  if (!updated) throw ApiError.internal(`Array ${array} vanished after adding replacement.`);
+  return updated;
 }
 
 // ---------------------------------------------------------------------------

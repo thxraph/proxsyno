@@ -192,6 +192,13 @@ export interface Disk {
   children?: Disk[];
 }
 
+export interface RaidMember {
+  device?: string;
+  slot: number;
+  state: string;
+  faulty: boolean;
+}
+
 export interface RaidArray {
   device: string;
   level: string;
@@ -201,6 +208,8 @@ export interface RaidArray {
   total: number;
   syncPct?: number;
   spares: string[];
+  members: RaidMember[];
+  usedDevSizeBytes?: number;
 }
 
 export interface ZfsPool {
