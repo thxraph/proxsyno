@@ -2,7 +2,18 @@
  * Shared zod helpers. The name regex is mandated verbatim by the SPEC
  * (security rule #5) and reused for usernames, group names, and share names.
  */
+import path from "node:path";
 import { z } from "zod";
+
+/**
+ * Sanitize a client-supplied multipart filename down to a safe basename:
+ * drop any path components and strip spaces, slashes and backslashes so a
+ * caller can never traverse out of an upload directory via the filename. May
+ * return "" / "." / ".." — callers must reject those.
+ */
+export function sanitizeUploadFilename(originalName: string): string {
+  return path.basename(originalName).replace(/[ /\\]/g, "");
+}
 
 /** `^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$` — 1..32 chars, safe for shell/argv. */
 export const NAME_REGEX = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$/;

@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   StickyNote,
+  Tag,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { cx, formatDate } from '../../lib/format';
@@ -23,6 +24,7 @@ export function NoteStation() {
   const isMobile = useIsMobile();
   const [search, setSearch] = useState('');
   const [notebook, setNotebook] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Debounce the search so we don't fire one request per keystroke.
@@ -60,9 +62,25 @@ export function NoteStation() {
   const notebooks = indexQ.data?.notebooks ?? [];
   const allNotes = indexQ.data?.notes ?? [];
   const notes = useMemo(
-    () => (notebook === null ? allNotes : allNotes.filter((n) => n.notebook === notebook)),
-    [allNotes, notebook],
+    () =>
+      allNotes.filter(
+        (n) =>
+          (notebook === null || n.notebook === notebook) &&
+          (tagFilter === null || n.tags.includes(tagFilter)),
+      ),
+    [allNotes, notebook, tagFilter],
   );
+
+  // Distinct tags across the notebook-scoped notes, for the filter row.
+  const tags = useMemo(() => {
+    const scoped = notebook === null ? allNotes : allNotes.filter((n) => n.notebook === notebook);
+    return [...new Set(scoped.flatMap((n) => n.tags))].sort((a, b) => a.localeCompare(b));
+  }, [allNotes, notebook]);
+
+  // Drop a stale tag filter when it no longer exists in the current scope.
+  useEffect(() => {
+    if (tagFilter !== null && !tags.includes(tagFilter)) setTagFilter(null);
+  }, [tags, tagFilter]);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -153,6 +171,28 @@ export function NoteStation() {
           </div>
         )}
 
+        {/* Tag filter row */}
+        {tags.length > 0 && (
+          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-800 p-2">
+            <Tag className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden />
+            {tags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTagFilter(tagFilter === t ? null : t)}
+                className={cx(
+                  'shrink-0 rounded-full px-2.5 py-0.5 text-xs transition-colors',
+                  tagFilter === t
+                    ? 'bg-orange-500/15 text-orange-300 ring-1 ring-orange-500/40'
+                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700',
+                )}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto">
           {indexQ.isLoading ? (
             <LoadingState label="Loading notes…" />
@@ -161,7 +201,7 @@ export function NoteStation() {
           ) : notes.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center text-zinc-500">
               <FileText className="h-6 w-6" aria-hidden />
-              <p className="text-xs">{q ? 'No matching notes.' : 'No notes yet.'}</p>
+              <p className="text-xs">{q || tagFilter ? 'No matching notes.' : 'No notes yet.'}</p>
             </div>
           ) : (
             <ul className="flex flex-col gap-px p-1.5">

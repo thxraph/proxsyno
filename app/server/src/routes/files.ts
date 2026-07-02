@@ -18,7 +18,7 @@ import {
   searchDir,
 } from "../services/fsbrowse.js";
 import { ApiError, asyncHandler } from "../util/errors.js";
-import { pathSchema } from "../util/validate.js";
+import { pathSchema, sanitizeUploadFilename } from "../util/validate.js";
 
 export const filesRouter = Router();
 
@@ -45,7 +45,7 @@ const upload = multer({
     },
     filename(_req, file, cb) {
       // Only ever the basename; reject empty/relative escapes.
-      const base = path.basename(file.originalname).replace(/[ /\\]/g, "");
+      const base = sanitizeUploadFilename(file.originalname);
       if (!base || base === "." || base === "..") {
         cb(ApiError.badRequest("Invalid upload filename"), "");
         return;

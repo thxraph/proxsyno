@@ -4,17 +4,26 @@
  * JSON db — never in a shell or a filesystem path — so they take a permissive
  * "no control characters" schema rather than the strict NAME_REGEX.
  */
+import { createReadStream } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
+import { config } from "../config.js";
 import {
+  addAttachment,
   createNote,
+  deleteAttachment,
   deleteNote,
   getNote,
   listNotebooks,
   listNotes,
+  resolveAttachmentForDownload,
+  resolveAttachmentUploadDir,
   updateNote,
 } from "../services/notes.js";
-import { asyncHandler } from "../util/errors.js";
+import { ApiError, asyncHandler } from "../util/errors.js";
+import { sanitizeUploadFilename } from "../util/validate.js";
 
 export const notesRouter = Router();
 
@@ -44,14 +53,41 @@ const updateSchema = z
   })
   .refine((b) => Object.keys(b).length > 0, { message: "no fields to update" });
 
-const listQuerySchema = z.object({ q: z.string().max(200).optional() });
+const listQuerySchema = z.object({
+  q: z.string().max(200).optional(),
+  tag: z.string().trim().min(1).max(50).regex(NO_CTRL, "no control characters").optional(),
+});
 
-// GET /api/notes?q=  → { notebooks, notes } (notes are body-less summaries)
+/**
+ * Multer disk storage for note attachments. The destination resolves the note's
+ * jailed attachment dir (404s if the note is absent); the on-disk filename is a
+ * fresh server UUID — the client-supplied name is never used to build a path.
+ */
+const attachmentUpload = multer({
+  limits: { fileSize: config.maxUploadBytes },
+  storage: multer.diskStorage({
+    destination(req, _file, cb) {
+      const parsed = idSchema.safeParse(req.params.id);
+      if (!parsed.success) {
+        cb(ApiError.badRequest("invalid note id"), "");
+        return;
+      }
+      resolveAttachmentUploadDir(parsed.data)
+        .then((dir) => cb(null, dir))
+        .catch((err) => cb(err as Error, ""));
+    },
+    filename(_req, _file, cb) {
+      cb(null, randomUUID());
+    },
+  }),
+});
+
+// GET /api/notes?q=&tag=  → { notebooks, notes } (notes are body-less summaries)
 notesRouter.get(
   "/",
   asyncHandler(async (req, res) => {
-    const { q } = listQuerySchema.parse(req.query);
-    const [notebooks, notes] = await Promise.all([listNotebooks(), listNotes(q)]);
+    const { q, tag } = listQuerySchema.parse(req.query);
+    const [notebooks, notes] = await Promise.all([listNotebooks(), listNotes(q, tag)]);
     res.json({ notebooks, notes });
   }),
 );
@@ -90,6 +126,61 @@ notesRouter.delete(
   asyncHandler(async (req, res) => {
     const id = idSchema.parse(req.params.id);
     await deleteNote(id);
+    res.status(204).end();
+  }),
+);
+
+// POST /api/notes/:id/attachments  (multipart field "files", 1+ files)
+notesRouter.post(
+  "/:id/attachments",
+  attachmentUpload.array("files"),
+  asyncHandler(async (req, res) => {
+    const id = idSchema.parse(req.params.id);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (files.length === 0) {
+      throw ApiError.badRequest("No files provided (expected multipart field 'files')");
+    }
+    const attachments = [];
+    for (const f of files) {
+      const filename = sanitizeUploadFilename(f.originalname) || "attachment";
+      attachments.push(
+        await addAttachment(id, { storedName: f.filename, filename, sizeBytes: f.size }),
+      );
+    }
+    res.status(201).json({ attachments });
+  }),
+);
+
+// GET /api/notes/:id/attachments/:attId  → streams the file
+notesRouter.get(
+  "/:id/attachments/:attId",
+  asyncHandler(async (req, res) => {
+    const id = idSchema.parse(req.params.id);
+    const attId = idSchema.parse(req.params.attId);
+    const { absPath, filename } = await resolveAttachmentForDownload(id, attId);
+
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename.replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    );
+    const stream = createReadStream(absPath);
+    stream.on("error", (err) => {
+      if (!res.headersSent) res.status(500);
+      res.end();
+      void err;
+    });
+    stream.pipe(res);
+  }),
+);
+
+// DELETE /api/notes/:id/attachments/:attId  → 204
+notesRouter.delete(
+  "/:id/attachments/:attId",
+  asyncHandler(async (req, res) => {
+    const id = idSchema.parse(req.params.id);
+    const attId = idSchema.parse(req.params.attId);
+    await deleteAttachment(id, attId);
     res.status(204).end();
   }),
 );
