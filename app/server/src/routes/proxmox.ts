@@ -42,6 +42,13 @@ const cores = z.number().int().min(1).max(512);
 const memoryMB = z.number().int().min(16).max(4 * 1024 * 1024);
 const diskGB = z.number().int().min(1).max(65536);
 
+// Optional cloud-init (QEMU only). All bounded; values become single argv
+// tokens for `qm` (no shell). sshkeys is URL-encoded downstream, so the raw key
+// text is validated loosely but length-capped.
+const ciuser = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/, "invalid cloud-init user");
+const sshkeys = z.string().max(4096).regex(/^[A-Za-z0-9+/=@:. _\r\n-]+$/, "invalid SSH public key");
+const ipconfig0 = z.string().max(128).regex(/^[A-Za-z0-9=,.:/_-]+$/, "invalid ipconfig");
+
 const vmBodySchema = z.object({
   name: hostName,
   cores,
@@ -51,6 +58,9 @@ const vmBodySchema = z.object({
   isoVolid: volid.optional(),
   bridge: bridgeName,
   ostype: z.enum(OS_TYPES).optional(),
+  ciuser: ciuser.optional(),
+  sshkeys: sshkeys.optional(),
+  ipconfig0: ipconfig0.optional(),
 });
 
 const lxcBodySchema = z.object({
