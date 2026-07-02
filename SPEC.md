@@ -240,8 +240,9 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
 - `POST /guests/:type/:vmid/:action` — `type∈{qemu,lxc}`, `action∈{start,stop,shutdown,reboot}` → `202 {ok:true}` (`qm <action> <vmid>` / `pct <action> <vmid>`). Validate vmid is int, enums strict.
 - `GET  /options` → form data: `{ node, nextId:number, storages:[{name,type,content:string[],availBytes,totalBytes}], isos:[{volid,storage,sizeBytes}], templates:[{volid,storage,name}], bridges:[{name}], osTypes:string[] }`
   (`pvesh get /cluster/nextid`; `pvesm status`; `pvesm list <storage> --content iso`; `pveam available`+`pveam list <storage>`; bridges from `ip -j link` where name matches `^vmbr\d+`)
-- `POST /vm` body `{ name, cores, memoryMB, diskGB, storage, isoVolid?, bridge, ostype? }` →
-  `qm create <nextid> --name … --cores … --memory … --net0 virtio,bridge=<bridge> --scsihw virtio-scsi-pci --scsi0 <storage>:<diskGB> [--ide2 <isoVolid>,media=cdrom] [--ostype …] --boot order=scsi0;ide2` → `201 {vmid}`
+- `POST /vm` body `{ name, cores, memoryMB, diskGB, storage, isoVolid?, bridge, ostype?, ciuser?, sshkeys?, ipconfig0? }` →
+  `qm create <nextid> --name … --cores … --memory … --net0 virtio,bridge=<bridge> --scsihw virtio-scsi-pci --scsi0 <storage>:<diskGB> [--ide2 <isoVolid>,media=cdrom] [--ostype …] [--ciuser …] [--sshkeys <url-encoded key(s)>] [--ipconfig0 …] --boot order=scsi0;ide2` → `201 {vmid}`
+  (Cloud-init fields are optional and QEMU-only; empty → omitted. `sshkeys` is URL-encoded as Proxmox expects; `ipconfig0` e.g. `ip=dhcp` or `ip=192.168.1.50/24,gw=192.168.1.1`. Do not log secrets.)
 - `POST /lxc` body `{ hostname, templateVolid, cores, memoryMB, diskGB, storage, bridge, password, unprivileged?=true, startOnCreate?=false }` →
   `pct create <nextid> <templateVolid> --hostname … --cores … --memory … --rootfs <storage>:<diskGB> --net0 name=eth0,bridge=<bridge>,ip=dhcp --password <pw> [--unprivileged 1]`, then optional `pct start`. → `201 {vmid}`.
   (NOTE the password is on argv — visible only to root via /proc; acceptable for MVP, leave a `// TODO(security)` to switch to a no-leak method.)
@@ -267,7 +268,7 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
 - Add **Virtualization** to the sidebar (hide if `GET /available` → `isProxmox:false`).
 - **Guests table:** name, type badge (VM/LXC), vmid, status badge, cpu%/mem bars, uptime; row actions Start/Stop/Reboot/Shutdown (confirm on stop/reboot) → `POST /guests/...`, then refetch (react-query invalidate).
 - **+ Create** opens a wizard/modal with three tabs:
-  - *Virtual Machine* — name, cores, RAM (MB), disk (GB), storage (select from `/options`), ISO (select), bridge (select), ostype. → `POST /vm`.
+  - *Virtual Machine* — name, cores, RAM (MB), disk (GB), storage (select from `/options`), ISO (select), bridge (select), ostype, plus an optional collapsible **Cloud-Init** section (user, SSH public key, IP config). → `POST /vm`.
   - *LXC Container* — hostname, template (select), cores, RAM, disk, storage, bridge, root password, unprivileged toggle, start-after-create toggle. → `POST /lxc`.
   - *Community Script* — searchable list from `/scripts` (name + description + category); on select show a **confirm panel** with the source URL and a "⚠ runs as root on the host" warning; on confirm open a **terminal view**.
 - **Terminal view:** `@xterm/xterm` + `@xterm/addon-fit`, connected to `/ws/proxmox/console?script=<slug>`; send input/resize, write output; show exit code; offer Close. Dark terminal theme.

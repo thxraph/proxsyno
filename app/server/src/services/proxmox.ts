@@ -92,6 +92,10 @@ export interface CreateVmInput {
   isoVolid?: string;
   bridge: string;
   ostype?: string;
+  // Optional cloud-init (QEMU only). Empty/undefined → omitted.
+  ciuser?: string;
+  sshkeys?: string;
+  ipconfig0?: string;
 }
 
 export interface CreateLxcInput {
@@ -415,8 +419,12 @@ export async function getOptions(): Promise<ProxmoxOptions> {
 // Create VM / LXC
 // ---------------------------------------------------------------------------
 
-export async function createVm(input: CreateVmInput): Promise<number> {
-  const vmid = await readNextId();
+/**
+ * Build the `qm create` argv for a VM. Pure (no I/O) so it can be unit-tested.
+ * Cloud-init fields are optional and QEMU-only; `sshkeys` is URL-encoded the way
+ * Proxmox expects, the rest are passed verbatim as single argv tokens (no shell).
+ */
+export function buildVmCreateArgs(vmid: number, input: CreateVmInput): string[] {
   const args: string[] = [
     "create",
     String(vmid),
@@ -439,7 +447,22 @@ export async function createVm(input: CreateVmInput): Promise<number> {
   if (input.ostype) {
     args.push("--ostype", input.ostype);
   }
+  if (input.ciuser) {
+    args.push("--ciuser", input.ciuser);
+  }
+  if (input.sshkeys) {
+    args.push("--sshkeys", encodeURIComponent(input.sshkeys));
+  }
+  if (input.ipconfig0) {
+    args.push("--ipconfig0", input.ipconfig0);
+  }
   args.push("--boot", input.isoVolid ? "order=scsi0;ide2" : "order=scsi0");
+  return args;
+}
+
+export async function createVm(input: CreateVmInput): Promise<number> {
+  const vmid = await readNextId();
+  const args = buildVmCreateArgs(vmid, input);
 
   try {
     await run("qm", args, { timeoutMs: 120_000 });

@@ -430,6 +430,10 @@ export interface VmCreateInput {
   isoVolid?: string;
   bridge: string;
   ostype?: string;
+  // Optional cloud-init (QEMU only).
+  ciuser?: string;
+  sshkeys?: string;
+  ipconfig0?: string;
 }
 
 export interface LxcCreateInput {

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Boxes,
+  ChevronDown,
   ChevronLeft,
   Container,
   MonitorPlay,
@@ -550,6 +551,11 @@ function GuestForm({
   // VM-only
   const [isoVolid, setIsoVolid] = useState('');
   const [ostype, setOstype] = useState('');
+  // VM-only cloud-init (optional; collapsed by default)
+  const [ciOpen, setCiOpen] = useState(false);
+  const [ciuser, setCiuser] = useState('');
+  const [sshkeys, setSshkeys] = useState('');
+  const [ipconfig0, setIpconfig0] = useState('');
   // LXC-only
   const [templateVolid, setTemplateVolid] = useState(options.templates[0]?.volid ?? '');
   const [password, setPassword] = useState('');
@@ -626,6 +632,9 @@ function GuestForm({
       };
       if (isoVolid) payload.isoVolid = isoVolid;
       if (ostype) payload.ostype = ostype;
+      if (ciuser.trim()) payload.ciuser = ciuser.trim();
+      if (sshkeys.trim()) payload.sshkeys = sshkeys.trim();
+      if (ipconfig0.trim()) payload.ipconfig0 = ipconfig0.trim();
       mut.mutate(payload);
     } else {
       mut.mutate({
@@ -707,6 +716,40 @@ function GuestForm({
                 ))}
               </select>
             </FormField>
+          </div>
+
+          <div className="mt-1 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setCiOpen((v) => !v)}
+              className="flex w-full items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300"
+            >
+              <ChevronDown className={cx('h-4 w-4 transition-transform', ciOpen ? '' : '-rotate-90')} />
+              Cloud-Init
+              <span className="text-xs font-normal text-slate-400">optional</span>
+            </button>
+
+            {ciOpen && (
+              <div className="mt-3">
+                <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+                  <FormField label="User" hint="Cloud-init default user (ciuser).">
+                    <input className="input" value={ciuser} onChange={(e) => setCiuser(e.target.value)} placeholder="ubuntu" />
+                  </FormField>
+                  <FormField label="IP config" hint="ipconfig0 — e.g. ip=192.168.1.50/24,gw=192.168.1.1">
+                    <input className="input" value={ipconfig0} onChange={(e) => setIpconfig0(e.target.value)} placeholder="ip=dhcp" />
+                  </FormField>
+                </div>
+                <FormField label="SSH public key" hint="One or more authorized keys, one per line (sshkeys).">
+                  <textarea
+                    className="input"
+                    rows={3}
+                    value={sshkeys}
+                    onChange={(e) => setSshkeys(e.target.value)}
+                    placeholder="ssh-ed25519 AAAA…"
+                  />
+                </FormField>
+              </div>
+            )}
           </div>
         </>
       ) : (
