@@ -41,7 +41,7 @@ export function DatacenterApp() {
         <h1 className="text-xl font-semibold text-zinc-100">Datacenter</h1>
       </div>
 
-      <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-zinc-800">
+      <nav className="mb-6 flex flex-wrap gap-1 border-b border-zinc-800">
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
@@ -51,7 +51,7 @@ export function DatacenterApp() {
               type="button"
               onClick={() => setTab(t.id)}
               className={cx(
-                '-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
+                '-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
                 active
                   ? 'border-accent-500 text-accent-400'
                   : 'border-transparent text-zinc-400 hover:text-zinc-200',
