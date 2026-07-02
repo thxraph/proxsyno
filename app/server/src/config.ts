@@ -128,6 +128,10 @@ export const config = {
   // history in append-only JSONL under guestBackupRunsDir.
   guestBackupsStatePath: envStr("GUEST_BACKUPS_STATE", "/etc/proxsyno/guest-backups.json"),
   guestBackupRunsDir: envStr("GUEST_BACKUP_RUNS_DIR", "/etc/proxsyno/guest-backup-runs"),
+  // Scheduled health-summary report: config in one server-only JSON. A systemd
+  // timer (proxsyno-report.{service,timer}) runs report-run.js on OnCalendar and
+  // dispatches the composed summary through the configured notification sinks.
+  reportConfigPath: envStr("REPORT_CONFIG", "/etc/proxsyno/report.json"),
   // Per-disk SMART temperature / reallocated-sector history (persisted ring).
   // Sampled infrequently — smartctl wakes drives — and kept for 30 days.
   smartHistoryStatePath: envStr("SMART_HISTORY_STATE", "/etc/proxsyno/smart-history.json"),
