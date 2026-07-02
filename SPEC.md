@@ -102,6 +102,8 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 - `GET /api/health` → `{status:"ok",version}` (no auth).
 - `GET /api/system` → `{hostname, os, kernel, uptimeSec, cpu:{model,cores,loadAvg:[1,5,15]}, mem:{totalKb,usedKb,freeKb}, isProxmox:boolean, pveVersion?:string}`.
 - `WS  /ws/system` → pushes `{tsMs, cpuPct, mem:{usedKb,totalKb}, net:[{iface,rxBps,txBps}], load:[..]}` ~every 2s.
+- `GET /api/system/services/watchdog` → `{units:[...]}` — base unit names with a proxsyno "restart on failure" drop-in.
+- `PUT /api/system/services/:unit/watchdog` `{enabled, restartSec?}` → `{unit, enabled}`. Writes/removes `<unit>.service.d/proxsyno-restart.conf` (`Restart=on-failure`) and runs `systemctl daemon-reload`. Unit name is charset-validated (no path escape).
 
 ### Storage (read-only in MVP)
 - `GET /api/storage/disks` → `[{name, sizeBytes, model?, type:"disk"|"part"|"raid"|"lvm"|"crypt", fstype?, mountpoint?, children?:[...]}]` (from `lsblk -J -b -O`).

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, RefreshCw, RotateCcw, Square, Wrench } from 'lucide-react';
-import { pve } from '../../api/client';
+import { api, pve } from '../../api/client';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge } from '../../components/Badge';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
 import { IconBtn } from '../../components/IconBtn';
-import { capitalize } from '../../lib/format';
+import { capitalize, cx } from '../../lib/format';
 import { str, type PveObj } from './util';
 
 type ServiceAction = 'start' | 'stop' | 'restart';
@@ -28,6 +28,19 @@ export function ServicesTab({ node }: { node: string }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ['node', 'services', node] }),
   });
 
+  // Proxsyno-managed "restart on failure" drop-ins (host systemd), independent
+  // of Proxmox's service API.
+  const watchdogQ = useQuery({
+    queryKey: ['node', 'watchdog'],
+    queryFn: () => api.get<{ units: string[] }>('/system/services/watchdog'),
+  });
+  const watchdogOn = new Set(watchdogQ.data?.units ?? []);
+  const watchdogMut = useMutation({
+    mutationFn: ({ service, enabled }: { service: string; enabled: boolean }) =>
+      api.put(`/system/services/${service}/watchdog`, { enabled }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['node', 'watchdog'] }),
+  });
+
   const run = (service: string, action: ServiceAction) => {
     if (CONFIRM_ACTIONS.includes(action)) setPending({ service, action });
     else mut.mutate({ service, action });
@@ -46,6 +59,35 @@ export function ServicesTab({ node }: { node: string }) {
       render: (s) => {
         const state = str(s, 'state');
         return <Badge tone={state === 'running' ? 'success' : state === 'dead' ? 'neutral' : 'warning'}>{state || '—'}</Badge>;
+      },
+    },
+    {
+      key: 'watchdog',
+      header: 'Auto-restart',
+      render: (s) => {
+        const service = str(s, 'service') || str(s, 'name');
+        const on = watchdogOn.has(service);
+        return (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            disabled={watchdogMut.isPending}
+            onClick={() => watchdogMut.mutate({ service, enabled: !on })}
+            title={`Restart on failure: ${on ? 'on' : 'off'}`}
+            className={cx(
+              'relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50',
+              on ? 'bg-orange-500' : 'bg-zinc-700',
+            )}
+          >
+            <span
+              className={cx(
+                'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
+                on ? 'translate-x-4' : 'translate-x-0.5',
+              )}
+            />
+          </button>
+        );
       },
     },
     {

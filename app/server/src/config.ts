@@ -109,6 +109,8 @@ export const config = {
   auditLogPath: envStr("AUDIT_LOG", "/etc/proxsyno/audit.jsonl"),
   // Server-side registry of issued sessions (enables listing + revocation).
   sessionsStatePath: envStr("SESSIONS_STATE", "/etc/proxsyno/sessions.json"),
+  // Where systemd drop-ins are written (service watchdog toggles).
+  systemdDir: envStr("SYSTEMD_DIR", "/etc/systemd/system"),
   // How often the health evaluator runs (seconds). Kept modest so SMART reads
   // don't wake spun-down drives too often.
   notifyIntervalSec: envInt("NOTIFY_INTERVAL_SEC", 300),
