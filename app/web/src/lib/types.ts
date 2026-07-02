@@ -237,6 +237,17 @@ export interface FileListResponse {
   entries: FileEntry[];
 }
 
+export interface FileSearchHit extends FileEntry {
+  path: string;
+}
+
+export interface FileSearchResponse {
+  path: string;
+  query: string;
+  hits: FileSearchHit[];
+  truncated: boolean;
+}
+
 // ---- Virtualization (Proxmox) ----
 export type GuestType = 'qemu' | 'lxc';
 export type GuestStatus = 'running' | 'stopped' | 'paused' | 'unknown';

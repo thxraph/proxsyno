@@ -1,20 +1,23 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
   Download,
   File as FileIcon,
   Folder,
+  FolderOpen,
   FolderPlus,
   HardDrive,
   Link2,
   Loader2,
   Pencil,
+  Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { api, errMsg } from '../api/client';
-import type { FileEntry, FileListResponse } from '../lib/types';
+import type { FileEntry, FileListResponse, FileSearchHit, FileSearchResponse } from '../lib/types';
 import { cx, formatBytes, formatDate } from '../lib/format';
 import { FILES_ROOT, joinPath, parentPath } from '../lib/paths';
 import { PageHeader } from '../components/PageHeader';
@@ -33,11 +36,32 @@ export function Files() {
 
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileEntry | null>(null);
-  const [toDelete, setToDelete] = useState<FileEntry | null>(null);
+  const [toDelete, setToDelete] = useState<{ name: string; isDir: boolean; path: string } | null>(
+    null,
+  );
+
+  // Search is debounced and scoped to the current folder. A non-empty query
+  // swaps the directory listing for a recursive result view.
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const searching = query.length > 0;
 
   const listQ = useQuery({
     queryKey: ['files', path],
     queryFn: () => api.get<FileListResponse>(`/files/list?path=${encodeURIComponent(path)}`),
+  });
+
+  const searchQ = useQuery({
+    queryKey: ['files-search', path, query],
+    queryFn: () =>
+      api.get<FileSearchResponse>(
+        `/files/search?path=${encodeURIComponent(path)}&q=${encodeURIComponent(query)}`,
+      ),
+    enabled: searching,
   });
 
   // Invalidate the directory the mutation actually touched (from its variables),
@@ -50,9 +74,19 @@ export function Files() {
 
   const deleteMut = useMutation({
     mutationFn: (target: string) => api.post<void>('/files/delete', { path: target }),
-    onSuccess: (_data, target) =>
-      qc.invalidateQueries({ queryKey: ['files', parentPath(target)] }),
+    onSuccess: (_data, target) => {
+      qc.invalidateQueries({ queryKey: ['files', parentPath(target)] });
+      qc.invalidateQueries({ queryKey: ['files-search'] });
+    },
   });
+
+  // Navigate to a search hit: into the folder itself, or the folder holding a
+  // file. Either way we leave search mode so the normal listing shows.
+  const openHit = (hit: FileSearchHit) => {
+    setSearch('');
+    setQuery('');
+    setPath(hit.type === 'dir' ? hit.path : parentPath(hit.path));
+  };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -135,7 +169,72 @@ export function Files() {
           </button>
           <button
             className="btn-ghost h-8 w-8 p-0 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
-            onClick={() => setToDelete(e)}
+            onClick={() => setToDelete({ name: e.name, isDir: e.type === 'dir', path: joinPath(path, e.name) })}
+            title="Delete"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  const searchColumns: Column<FileSearchHit>[] = [
+    {
+      key: 'name',
+      header: 'Name',
+      render: (h) => {
+        const Icon = h.type === 'dir' ? FolderOpen : h.type === 'symlink' ? Link2 : FileIcon;
+        return (
+          <button
+            className="flex items-center gap-2 text-left text-slate-800 hover:text-accent-600 dark:text-slate-100"
+            onClick={() => openHit(h)}
+            title={h.type === 'dir' ? 'Open folder' : 'Open containing folder'}
+          >
+            <Icon
+              className={cx('h-4 w-4 shrink-0', h.type === 'dir' ? 'text-accent-500' : 'text-slate-400')}
+            />
+            <span className="truncate">{h.name}</span>
+          </button>
+        );
+      },
+    },
+    {
+      key: 'location',
+      header: 'Location',
+      render: (h) => (
+        <span className="block truncate font-mono text-xs text-slate-500" title={parentPath(h.path)}>
+          {parentPath(h.path)}
+        </span>
+      ),
+    },
+    {
+      key: 'size',
+      header: 'Size',
+      align: 'right',
+      render: (h) => (
+        <span className="tabular-nums">{h.type === 'dir' ? '—' : formatBytes(h.sizeBytes)}</span>
+      ),
+    },
+    {
+      key: 'mtime',
+      header: 'Modified',
+      render: (h) => <span className="text-xs text-slate-500">{formatDate(h.mtimeMs)}</span>,
+    },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (h) => (
+        <div className="flex justify-end gap-1">
+          {h.type === 'file' && (
+            <a className="btn-ghost h-8 w-8 p-0" href={api.downloadUrl(h.path)} title="Download">
+              <Download className="h-4 w-4" />
+            </a>
+          )}
+          <button
+            className="btn-ghost h-8 w-8 p-0 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
+            onClick={() => setToDelete({ name: h.name, isDir: h.type === 'dir', path: h.path })}
             title="Delete"
           >
             <Trash2 className="h-4 w-4" />
@@ -213,6 +312,27 @@ export function Files() {
         })}
       </nav>
 
+      {/* Search within the current folder (recursive) */}
+      <div className="relative mb-3 max-w-sm">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          className="input pl-9 pr-9"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={`Search in ${path}…`}
+          aria-label="Search files"
+        />
+        {search && (
+          <button
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            onClick={() => setSearch('')}
+            title="Clear search"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
       {uploadMut.isError && (
         <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">
           Upload failed:{' '}
@@ -239,26 +359,50 @@ export function Files() {
           </div>
         )}
 
-        {path !== FILES_ROOT && (
-          <button
-            className="mb-3 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-accent-600 dark:text-slate-400"
-            onClick={() => setPath(parentPath(path))}
-          >
-            <ChevronRight className="h-4 w-4 rotate-180" /> Up one level
-          </button>
-        )}
-
-        {listQ.isLoading ? (
-          <LoadingState label="Listing directory…" />
-        ) : listQ.isError ? (
-          <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
+        {searching ? (
+          searchQ.isLoading ? (
+            <LoadingState label={`Searching for “${query}”…`} />
+          ) : searchQ.isError ? (
+            <ErrorState error={searchQ.error} onRetry={() => searchQ.refetch()} />
+          ) : (
+            <>
+              <div className="mb-2 text-sm text-slate-500 dark:text-slate-400">
+                {searchQ.data?.hits.length ?? 0} match
+                {(searchQ.data?.hits.length ?? 0) === 1 ? '' : 'es'} for “{query}”
+                {searchQ.data?.truncated && ' (showing first 500 — refine your query)'}
+              </div>
+              <DataTable
+                columns={searchColumns}
+                rows={searchQ.data?.hits ?? []}
+                rowKey={(h) => h.path}
+                emptyMessage="No files or folders match your search."
+              />
+            </>
+          )
         ) : (
-          <DataTable
-            columns={columns}
-            rows={listQ.data?.entries ?? []}
-            rowKey={(e) => e.name}
-            emptyMessage="This folder is empty. Drag files here or use Upload."
-          />
+          <>
+            {path !== FILES_ROOT && (
+              <button
+                className="mb-3 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-accent-600 dark:text-slate-400"
+                onClick={() => setPath(parentPath(path))}
+              >
+                <ChevronRight className="h-4 w-4 rotate-180" /> Up one level
+              </button>
+            )}
+
+            {listQ.isLoading ? (
+              <LoadingState label="Listing directory…" />
+            ) : listQ.isError ? (
+              <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
+            ) : (
+              <DataTable
+                columns={columns}
+                rows={listQ.data?.entries ?? []}
+                rowKey={(e) => e.name}
+                emptyMessage="This folder is empty. Drag files here or use Upload."
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -276,7 +420,7 @@ export function Files() {
         message={
           <>
             Delete <strong>{toDelete?.name}</strong>
-            {toDelete?.type === 'dir' ? ' and all of its contents' : ''}? This cannot be undone.
+            {toDelete?.isDir ? ' and all of its contents' : ''}? This cannot be undone.
           </>
         }
         confirmLabel="Delete"
@@ -284,7 +428,7 @@ export function Files() {
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
           if (!toDelete) return;
-          await deleteMut.mutateAsync(joinPath(path, toDelete.name));
+          await deleteMut.mutateAsync(toDelete.path);
           setToDelete(null);
         }}
       />

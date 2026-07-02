@@ -142,6 +142,7 @@ A server-side evaluator runs every `NOTIFY_INTERVAL_SEC` (default 300s) and edge
 
 ### Files (jailed browser, root configurable, default `/mnt`)
 - `GET  /api/files/list?path=/mnt/raid` → `{path, entries:[{name, type:"file"|"dir"|"symlink", sizeBytes, mtimeMs, mode}]}`.
+- `GET  /api/files/search?path=/mnt&q=report` → `{path, query, hits:[{…entry, path}], truncated}`. Recursive case-insensitive name search under the jail; never follows symlinks; capped (500 hits / 50k entries scanned → `truncated:true`).
 - `GET  /api/files/download?path=...` → streams file (`Content-Disposition`).
 - `POST /api/files/upload?path=...` (multipart) → `201`.
 - `POST /api/files/mkdir` `{path}` → `201`.

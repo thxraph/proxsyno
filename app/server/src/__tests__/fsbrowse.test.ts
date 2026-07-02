@@ -16,6 +16,12 @@ beforeAll(async () => {
   // A symlink inside the jail that points OUT of it (to /etc).
   await fs.symlink("/etc", path.join(root, "escape-link"));
 
+  // A small nested tree for search tests.
+  await fs.mkdir(path.join(root, "inside", "sub"), { recursive: true });
+  await fs.writeFile(path.join(root, "inside", "Report.txt"), "x");
+  await fs.writeFile(path.join(root, "inside", "sub", "report-2.log"), "x");
+  await fs.writeFile(path.join(root, "inside", "notes.md"), "x");
+
   process.env.FILES_ROOT = root;
   vi.resetModules();
   fsb = await import("../services/fsbrowse.js");
@@ -59,5 +65,36 @@ describe("resolveExistingInsideJail (realpath / symlink check)", () => {
 
   it("rejects a symlink inside the jail that points outside (symlink escape)", async () => {
     await expect(fsb.resolveExistingInsideJail("escape-link")).rejects.toThrow();
+  });
+});
+
+describe("searchDir", () => {
+  it("finds nested matches by case-insensitive substring", async () => {
+    const res = await fsb.searchDir(".", "report");
+    const names = res.hits.map((h) => h.name).sort();
+    expect(names).toEqual(["Report.txt", "report-2.log"]);
+    expect(res.truncated).toBe(false);
+    // Hit paths are absolute and inside the jail.
+    for (const h of res.hits) expect(h.path.startsWith(root)).toBe(true);
+  });
+
+  it("also matches directory names", async () => {
+    const res = await fsb.searchDir(".", "sub");
+    expect(res.hits.some((h) => h.name === "sub" && h.type === "dir")).toBe(true);
+  });
+
+  it("returns no hits when nothing matches", async () => {
+    const res = await fsb.searchDir(".", "no-such-token");
+    expect(res.hits).toEqual([]);
+  });
+
+  it("does NOT descend a symlink that escapes the jail", async () => {
+    // /etc has a `passwd`; if the walk followed escape-link it would appear.
+    const res = await fsb.searchDir(".", "passwd");
+    expect(res.hits).toEqual([]);
+  });
+
+  it("rejects a search path outside the jail", async () => {
+    await expect(fsb.searchDir("/etc", "passwd")).rejects.toThrow();
   });
 });

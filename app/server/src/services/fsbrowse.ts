@@ -23,6 +23,25 @@ export interface DirListing {
   entries: DirEntry[];
 }
 
+export interface SearchHit extends DirEntry {
+  /** Absolute path of the hit inside the jail. */
+  path: string;
+}
+
+export interface SearchResult {
+  path: string;
+  query: string;
+  hits: SearchHit[];
+  /** True when the walk hit a result/scan cap before finishing. */
+  truncated: boolean;
+}
+
+// Caps keep a search over a huge tree bounded: stop after this many hits, and
+// never scan more than this many entries total (protects against pathological
+// deep trees). Both surface as `truncated`.
+const MAX_HITS = 500;
+const MAX_SCANNED = 50_000;
+
 /** True if `child` is the same as or nested under `parent`. */
 function isInside(parent: string, child: string): boolean {
   if (child === parent) return true;
@@ -146,6 +165,71 @@ export async function listDir(clientPath: string): Promise<DirListing> {
   });
 
   return { path: dir, entries };
+}
+
+/**
+ * Recursively search under `clientPath` for entries whose name contains `query`
+ * (case-insensitive substring). Symlinks are never followed — a symlinked
+ * directory could point out of the jail or form a cycle — so the walk stays
+ * jailed by construction and cannot loop. Bounded by MAX_HITS / MAX_SCANNED.
+ */
+export async function searchDir(clientPath: string, query: string): Promise<SearchResult> {
+  const base = await resolveExistingInsideJail(clientPath);
+  const st = await fs.stat(base);
+  if (!st.isDirectory()) {
+    throw ApiError.badRequest("Search path is not a directory");
+  }
+
+  const needle = query.toLowerCase();
+  const hits: SearchHit[] = [];
+  let scanned = 0;
+  let truncated = false;
+
+  // Iterative BFS over a queue of directories to avoid deep recursion.
+  const queue: string[] = [base];
+  while (queue.length > 0) {
+    if (hits.length >= MAX_HITS || scanned >= MAX_SCANNED) {
+      truncated = true;
+      break;
+    }
+    const dir = queue.shift()!;
+    let dirents: import("node:fs").Dirent[];
+    try {
+      dirents = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue; // unreadable dir (permission/race) — skip it
+    }
+    for (const d of dirents) {
+      scanned++;
+      const full = path.join(dir, d.name);
+      let s: import("node:fs").Stats;
+      try {
+        s = await fs.lstat(full);
+      } catch {
+        continue;
+      }
+      const type = classify(s);
+      if (d.name.toLowerCase().includes(needle)) {
+        hits.push({
+          name: d.name,
+          type,
+          sizeBytes: s.size,
+          mtimeMs: Math.round(s.mtimeMs),
+          mode: s.mode & 0o7777,
+          path: full,
+        });
+        if (hits.length >= MAX_HITS) {
+          truncated = true;
+          break;
+        }
+      }
+      // Descend into real subdirectories only (never symlinks).
+      if (type === "dir") queue.push(full);
+    }
+  }
+
+  hits.sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: "base" }));
+  return { path: base, query, hits, truncated };
 }
 
 /** Resolve a file for download, returning its absolute path + basename. */
