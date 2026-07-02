@@ -15,6 +15,7 @@ import {
   Package,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   StickyNote,
   Trash2,
   Users as UsersIcon,
@@ -63,6 +64,9 @@ const Backups = lazy(() =>
 const Security = lazy(() =>
   import('../../pages/security/Security').then((m) => ({ default: m.Security })),
 );
+const ControlPanel = lazy(() =>
+  import('../../pages/controlpanel/ControlPanel').then((m) => ({ default: m.ControlPanel })),
+);
 
 export interface AppDef {
   key: string;
@@ -82,6 +86,13 @@ export const APPS: AppDef[] = [
     icon: LayoutDashboard,
     component: Dashboard,
     defaultSize: { w: 980, h: 680 },
+  },
+  {
+    key: 'controlpanel',
+    title: 'Control Panel',
+    icon: SlidersHorizontal,
+    component: ControlPanel,
+    defaultSize: { w: 900, h: 640 },
   },
   {
     key: 'storage',
