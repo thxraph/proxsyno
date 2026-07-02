@@ -18,10 +18,16 @@ interface UseConsoleSocketResult {
   close: () => void;
 }
 
-// Connects to /ws/proxmox/console?script=<slug> and speaks the SPEC JSON
-// protocol. Unlike the system socket this does NOT auto-reconnect — a community
-// script process runs once; reconnecting would re-run it.
-export function useConsoleSocket(slug: string, handlers: ConsoleHandlers): UseConsoleSocketResult {
+// Connects to a PTY WebSocket (`path`, e.g. /ws/proxmox/console?script=<slug>
+// or /ws/host/shell) and speaks the SPEC JSON protocol. Unlike the system
+// socket this does NOT auto-reconnect on close — a community-script process runs
+// once, and reconnecting would re-run it. Bump `reconnectKey` to force a fresh
+// connection (the host shell's Reconnect button).
+export function useConsoleSocket(
+  path: string,
+  handlers: ConsoleHandlers,
+  reconnectKey?: number,
+): UseConsoleSocketResult {
   const [status, setStatus] = useState<ConsoleStatus>('connecting');
   const wsRef = useRef<WebSocket | null>(null);
   // Keep handlers in a ref so changing identities don't re-open the socket.
@@ -32,7 +38,7 @@ export function useConsoleSocket(slug: string, handlers: ConsoleHandlers): UseCo
     setStatus('connecting');
     let ws: WebSocket;
     try {
-      ws = new WebSocket(wsUrl(`/ws/proxmox/console?script=${encodeURIComponent(slug)}`));
+      ws = new WebSocket(wsUrl(path));
     } catch {
       setStatus('closed');
       handlersRef.current.onError?.('Failed to open console socket');
@@ -82,7 +88,7 @@ export function useConsoleSocket(slug: string, handlers: ConsoleHandlers): UseCo
       ws.close();
       wsRef.current = null;
     };
-  }, [slug]);
+  }, [path, reconnectKey]);
 
   const send = (msg: ConsoleClientMessage) => {
     const ws = wsRef.current;

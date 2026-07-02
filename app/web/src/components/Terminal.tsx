@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Terminal as XTerm } from '@xterm/xterm';
-import { FitAddon } from '@xterm/addon-fit';
-import '@xterm/xterm/css/xterm.css';
+import { useState } from 'react';
 import { TerminalSquare, X } from 'lucide-react';
 import { cx } from '../lib/format';
 import { XTERM_THEME } from '../lib/xtermTheme';
 import { Badge } from './Badge';
-import { useConsoleSocket, type ConsoleStatus } from '../hooks/useConsoleSocket';
+import { useXtermConsole } from '../hooks/useXtermConsole';
+import type { ConsoleStatus } from '../hooks/useConsoleSocket';
 
 interface TerminalProps {
   slug: string;
@@ -22,80 +20,15 @@ const STATUS_LABEL: Record<ConsoleStatus, string> = {
 };
 
 export function Terminal({ slug, name, onClose }: TerminalProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const termRef = useRef<XTerm | null>(null);
-  const fitRef = useRef<FitAddon | null>(null);
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // The socket hook is given stable-enough handlers; it stores them in a ref.
-  const socket = useConsoleSocket(slug, {
-    onOpen: () => {
-      const fit = fitRef.current;
-      if (fit && termRef.current) {
-        fit.fit();
-        socketRef.current?.sendResize(termRef.current.cols, termRef.current.rows);
-      }
-    },
-    onOutput: (data) => termRef.current?.write(data),
-    onExit: (code) => {
-      setExitCode(code);
-      termRef.current?.write(`\r\n\x1b[90m[process exited with code ${code}]\x1b[0m\r\n`);
-    },
-    onError: (message) => {
-      setErrorMsg(message);
-      termRef.current?.write(`\r\n\x1b[31m[error] ${message}\x1b[0m\r\n`);
-    },
+  const { containerRef, status, close } = useXtermConsole({
+    path: `/ws/proxmox/console?script=${encodeURIComponent(slug)}`,
+    exitMessage: (code) => `process exited with code ${code}`,
+    onExit: setExitCode,
+    onError: setErrorMsg,
   });
-
-  // Keep a ref to the latest socket so the onOpen handler (created above before
-  // `socket` is assigned) can reach the live sender without stale closures.
-  const socketRef = useRef(socket);
-  socketRef.current = socket;
-
-  // Create the xterm instance once and wire it to the socket.
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const term = new XTerm({
-      cursorBlink: true,
-      fontSize: 13,
-      fontFamily:
-        'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
-      theme: XTERM_THEME,
-      convertEol: true,
-    });
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    term.open(containerRef.current);
-    fit.fit();
-    term.focus();
-
-    termRef.current = term;
-    fitRef.current = fit;
-
-    const dataDisposable = term.onData((data: string) => socketRef.current?.sendInput(data));
-
-    const onResize = () => {
-      try {
-        fit.fit();
-      } catch {
-        // container not measurable yet; ignore
-      }
-      socketRef.current?.sendResize(term.cols, term.rows);
-    };
-    const observer = new ResizeObserver(onResize);
-    observer.observe(containerRef.current);
-    window.addEventListener('resize', onResize);
-
-    return () => {
-      window.removeEventListener('resize', onResize);
-      observer.disconnect();
-      dataDisposable.dispose();
-      term.dispose();
-      termRef.current = null;
-      fitRef.current = null;
-    };
-  }, []);
 
   return (
     <div className="card flex h-[32rem] flex-col overflow-hidden">
@@ -111,21 +44,17 @@ export function Terminal({ slug, name, onClose }: TerminalProps) {
           ) : (
             <Badge
               tone={
-                socket.status === 'open'
-                  ? 'success'
-                  : socket.status === 'connecting'
-                    ? 'info'
-                    : 'neutral'
+                status === 'open' ? 'success' : status === 'connecting' ? 'info' : 'neutral'
               }
             >
-              {STATUS_LABEL[socket.status]}
+              {STATUS_LABEL[status]}
             </Badge>
           )}
           <button
             type="button"
             className="btn-ghost h-8 w-8 rounded-lg p-0"
             onClick={() => {
-              socket.close();
+              close();
               onClose();
             }}
             title="Close terminal"
