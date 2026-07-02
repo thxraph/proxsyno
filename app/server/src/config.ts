@@ -101,6 +101,9 @@ export const config = {
 
   smbConfPath: envStr("SMB_CONF", "/etc/samba/smb.conf"),
   nfsExportsPath: envStr("NFS_EXPORTS", "/etc/exports"),
+  // Root directory holding ALL proxsyno-managed state (the JSON stores below,
+  // the secrets env, TLS certs). Backed up wholesale by config export/import.
+  configDir: path.resolve(envStr("PROXSYNO_CONFIG_DIR", "/etc/proxsyno")),
   scrubStatePath: envStr("SCRUB_STATE", "/etc/proxsyno/scrub.json"),
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),

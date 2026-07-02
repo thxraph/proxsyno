@@ -69,6 +69,13 @@ export interface SelfUpdateStatus {
   log: string;
 }
 
+// ---- Config backup (export/import) ----
+export interface ConfigImportResult {
+  /** Absolute paths that were restored from the archive. */
+  restored: string[];
+  restartRequired: true;
+}
+
 export interface SystemCpu {
   model: string;
   cores: number;
