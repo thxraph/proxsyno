@@ -186,6 +186,7 @@ Mirrors the rsync backup jobs above, but each job runs `vzdump <vmid> --storage 
 - `GET  /api/files/list?path=/mnt/raid` → `{path, entries:[{name, type:"file"|"dir"|"symlink", sizeBytes, mtimeMs, mode}]}`.
 - `GET  /api/files/search?path=/mnt&q=report` → `{path, query, hits:[{…entry, path}], truncated}`. Recursive case-insensitive name search under the jail; never follows symlinks; capped (500 hits / 50k entries scanned → `truncated:true`).
 - `GET  /api/files/download?path=...` → streams file (`Content-Disposition`).
+- `GET  /api/files/preview?path=...` → inline preview (jailed like download). Text/markdown (by extension) return `{kind:"text"|"markdown", content, truncated}` bounded to the first 512 KiB; binary content is refused. PDFs stream inline (`Content-Type: application/pdf`); PDFs over 25 MiB and other types are refused with `400`.
 - `POST /api/files/upload?path=...` (multipart) → `201`.
 - `POST /api/files/mkdir` `{path}` → `201`.
 - `POST /api/files/delete` `{path}` → `204` (recursive for dirs, still inside jail).
@@ -206,7 +207,7 @@ DSM-like but clean and modern (don't pixel-copy Synology — own look):
   failed tests surfaced on the Dashboard.
 - **Shares:** tabbed SMB / NFS; table + create/edit modal (zod-validated forms).
 - **Users:** table; create/edit modal with group multiselect + "enable SMB" toggle.
-- **Files:** breadcrumb + table; upload (drag-drop), download, mkdir, rename, delete.
+- **Files:** breadcrumb + table; upload (drag-drop), download, preview (text/markdown/pdf in a modal), mkdir, rename, delete.
 - States: every page handles loading / empty / error. Use react-query.
 - Theme: Tailwind, slate/zinc neutrals + one accent, light+dark, rounded-xl cards.
 

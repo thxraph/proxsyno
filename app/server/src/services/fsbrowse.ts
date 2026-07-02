@@ -244,6 +244,22 @@ export async function resolveFileForDownload(
   return { absPath: abs, filename: path.basename(abs) };
 }
 
+/**
+ * Resolve a file for preview: like download, but also returns the on-disk size so
+ * the route can enforce per-kind caps (text truncation / PDF refusal) without a
+ * second stat. Jail + symlink checks are identical to download's.
+ */
+export async function resolveFileForPreview(
+  clientPath: string,
+): Promise<{ absPath: string; filename: string; sizeBytes: number }> {
+  const abs = await resolveExistingInsideJail(clientPath);
+  const st = await fs.stat(abs);
+  if (st.isDirectory()) {
+    throw ApiError.badRequest("Cannot preview a directory");
+  }
+  return { absPath: abs, filename: path.basename(abs), sizeBytes: st.size };
+}
+
 /** Resolve a directory the client wants to upload INTO (must exist). */
 export async function resolveUploadDir(clientPath: string): Promise<string> {
   const dir = await resolveExistingInsideJail(clientPath);

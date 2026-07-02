@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
   Download,
+  Eye,
   File as FileIcon,
+  FileWarning,
   Folder,
   FolderInput,
   FolderOpen,
@@ -18,9 +20,16 @@ import {
   X,
 } from 'lucide-react';
 import { api, errMsg } from '../api/client';
-import type { FileEntry, FileListResponse, FileSearchHit, FileSearchResponse } from '../lib/types';
+import type {
+  FileEntry,
+  FileListResponse,
+  FilePreviewResponse,
+  FileSearchHit,
+  FileSearchResponse,
+} from '../lib/types';
 import { cx, formatBytes, formatDate } from '../lib/format';
 import { FILES_ROOT, joinPath, parentPath } from '../lib/paths';
+import { renderMarkdown } from '../lib/markdown';
 import { PageHeader } from '../components/PageHeader';
 import { DataTable, type Column } from '../components/DataTable';
 import { Badge } from '../components/Badge';
@@ -28,6 +37,15 @@ import { Modal } from '../components/Modal';
 import { FormField } from '../components/FormField';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../components/states';
+
+// Extensions the preview endpoint can render (pdf + text/markdown family). Kept
+// loosely in sync with the server's preview.ts; a miss just hides the button.
+const PREVIEWABLE =
+  /(\.(pdf|md|markdown|mdown|mkd|txt|text|log|csv|tsv|json|ndjson|ya?ml|toml|ini|conf|cfg|env|xml|html?|css|svg|[mc]?jsx?|tsx?|py|rb|go|rs|java|c|h|cpp|hpp|cc|sh|bash|zsh|fish|ps1|sql|php|pl|lua|r)|^\.(env|gitignore|dockerignore|editorconfig))$/i;
+
+function isPreviewable(name: string): boolean {
+  return PREVIEWABLE.test(name);
+}
 
 export function Files() {
   const qc = useQueryClient();
@@ -42,6 +60,7 @@ export function Files() {
   const [bulkDelete, setBulkDelete] = useState(false);
 
   const [mkdirOpen, setMkdirOpen] = useState(false);
+  const [previewing, setPreviewing] = useState<{ name: string; path: string } | null>(null);
   const [renaming, setRenaming] = useState<FileEntry | null>(null);
   const [toDelete, setToDelete] = useState<{ name: string; isDir: boolean; path: string } | null>(
     null,
@@ -218,6 +237,15 @@ export function Files() {
       align: 'right',
       render: (e) => (
         <div className="flex justify-end gap-1">
+          {e.type === 'file' && isPreviewable(e.name) && (
+            <button
+              className="btn-ghost h-8 w-8 p-0"
+              onClick={() => setPreviewing({ name: e.name, path: joinPath(path, e.name) })}
+              title="Preview"
+            >
+              <Eye className="h-4 w-4" />
+            </button>
+          )}
           {e.type === 'file' && (
             <a
               className="btn-ghost h-8 w-8 p-0"
@@ -290,6 +318,15 @@ export function Files() {
       align: 'right',
       render: (h) => (
         <div className="flex justify-end gap-1">
+          {h.type === 'file' && isPreviewable(h.name) && (
+            <button
+              className="btn-ghost h-8 w-8 p-0"
+              onClick={() => setPreviewing({ name: h.name, path: h.path })}
+              title="Preview"
+            >
+              <Eye className="h-4 w-4" />
+            </button>
+          )}
           {h.type === 'file' && (
             <a className="btn-ghost h-8 w-8 p-0" href={api.downloadUrl(h.path)} title="Download">
               <Download className="h-4 w-4" />
@@ -508,6 +545,14 @@ export function Files() {
         )}
       </div>
 
+      {previewing && (
+        <PreviewModal
+          name={previewing.name}
+          filePath={previewing.path}
+          onClose={() => setPreviewing(null)}
+        />
+      )}
+
       {mkdirOpen && (
         <MkdirModal basePath={path} onClose={() => setMkdirOpen(false)} />
       )}
@@ -561,6 +606,94 @@ export function Files() {
           setToDelete(null);
         }}
       />
+    </div>
+  );
+}
+
+function PreviewModal({
+  name,
+  filePath,
+  onClose,
+}: {
+  name: string;
+  filePath: string;
+  onClose: () => void;
+}) {
+  const isPdf = /\.pdf$/i.test(name);
+
+  // Text/markdown come back as JSON; PDFs are streamed and embedded directly.
+  const q = useQuery({
+    queryKey: ['file-preview', filePath],
+    queryFn: () => api.get<FilePreviewResponse>(`/files/preview?path=${encodeURIComponent(filePath)}`),
+    enabled: !isPdf,
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  const truncatedNote = q.data?.truncated && (
+    <div className="mb-2 rounded-md bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
+      Showing the first 512 KiB — download the file for the full contents.
+    </div>
+  );
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={
+        <span className="flex items-center gap-2">
+          <Eye className="h-4 w-4 text-accent-500" aria-hidden />
+          <span className="truncate">{name}</span>
+        </span>
+      }
+      footer={
+        <a className="btn-secondary" href={api.downloadUrl(filePath)}>
+          <Download className="h-4 w-4" /> Download
+        </a>
+      }
+    >
+      {isPdf ? (
+        <object
+          data={api.previewUrl(filePath)}
+          type="application/pdf"
+          className="h-[70vh] w-full rounded-lg bg-zinc-950"
+          aria-label={`Preview of ${name}`}
+        >
+          <PreviewUnavailable
+            filePath={filePath}
+            message="Your browser can't display this PDF inline. Download it to view."
+          />
+        </object>
+      ) : q.isLoading ? (
+        <LoadingState label="Loading preview…" />
+      ) : q.isError ? (
+        <PreviewUnavailable filePath={filePath} message={errMsg(q.error, "This file can't be previewed.")} />
+      ) : q.data?.kind === 'markdown' ? (
+        <div className="max-h-[70vh] overflow-auto">
+          {truncatedNote}
+          {renderMarkdown(q.data.content)}
+        </div>
+      ) : (
+        <div className="max-h-[70vh] overflow-auto">
+          {truncatedNote}
+          <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-zinc-950 p-3 font-mono text-xs text-zinc-200">
+            {q.data?.content}
+          </pre>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function PreviewUnavailable({ filePath, message }: { filePath: string; message: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+      <FileWarning className="h-8 w-8 text-zinc-500" aria-hidden />
+      <p className="max-w-sm text-sm text-zinc-400">{message}</p>
+      <a className="btn-secondary" href={api.downloadUrl(filePath)}>
+        <Download className="h-4 w-4" /> Download instead
+      </a>
     </div>
   );
 }

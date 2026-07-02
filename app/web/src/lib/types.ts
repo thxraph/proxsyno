@@ -404,6 +404,13 @@ export interface FileSearchResponse {
   truncated: boolean;
 }
 
+// GET /api/files/preview — text/markdown responses (pdf is streamed, not JSON).
+export interface FilePreviewResponse {
+  kind: 'text' | 'markdown';
+  content: string;
+  truncated: boolean;
+}
+
 // ---- Virtualization (Proxmox) ----
 export type GuestType = 'qemu' | 'lxc';
 export type GuestStatus = 'running' | 'stopped' | 'paused' | 'unknown';

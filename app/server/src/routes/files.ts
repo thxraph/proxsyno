@@ -4,6 +4,7 @@
  */
 import path from "node:path";
 import { createReadStream } from "node:fs";
+import { open } from "node:fs/promises";
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
@@ -14,9 +15,17 @@ import {
   makeDir,
   renamePath,
   resolveFileForDownload,
+  resolveFileForPreview,
   resolveUploadDir,
   searchDir,
 } from "../services/fsbrowse.js";
+import {
+  PDF_PREVIEW_MAX_BYTES,
+  TEXT_PREVIEW_BYTES,
+  decodeTextPreview,
+  looksBinary,
+  previewKindForName,
+} from "../services/preview.js";
 import { ApiError, asyncHandler } from "../util/errors.js";
 import { pathSchema } from "../util/validate.js";
 
@@ -98,6 +107,57 @@ filesRouter.get(
       void err;
     });
     stream.pipe(res);
+  }),
+);
+
+// GET /api/files/preview?path=...
+// text/markdown → JSON { kind, content, truncated } (bounded to TEXT_PREVIEW_BYTES);
+// pdf → streamed inline with application/pdf. Reuses the download jail resolution.
+filesRouter.get(
+  "/preview",
+  asyncHandler(async (req, res) => {
+    const { path: p } = pathQuerySchema.parse(req.query);
+    const { absPath, filename, sizeBytes } = await resolveFileForPreview(p);
+
+    const kind = previewKindForName(filename);
+    if (!kind) {
+      throw ApiError.badRequest("This file type can't be previewed");
+    }
+
+    if (kind === "pdf") {
+      if (sizeBytes > PDF_PREVIEW_MAX_BYTES) {
+        throw ApiError.badRequest("PDF is too large to preview");
+      }
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `inline; filename="${filename.replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      );
+      const stream = createReadStream(absPath);
+      stream.on("error", (err) => {
+        if (!res.headersSent) res.status(500);
+        res.end();
+        void err;
+      });
+      stream.pipe(res);
+      return;
+    }
+
+    // text/markdown: read only the first TEXT_PREVIEW_BYTES so a huge file can't
+    // blow up memory; `truncated` tells the client the rest was cut.
+    const fh = await open(absPath, "r");
+    try {
+      const buf = Buffer.alloc(Math.min(sizeBytes, TEXT_PREVIEW_BYTES));
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+      const sample = buf.subarray(0, bytesRead);
+      if (looksBinary(sample)) {
+        throw ApiError.badRequest("This file looks binary and can't be previewed as text");
+      }
+      const { content, truncated } = decodeTextPreview(sample, sizeBytes);
+      res.json({ kind, content, truncated });
+    } finally {
+      await fh.close();
+    }
   }),
 );
 
