@@ -8,6 +8,7 @@ import { getSystemInfo } from "../services/system.js";
 import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
 import { getVersion, getStatus, startUpdate } from "../services/selfupdate.js";
+import { getUpsStatus, getUpsPolicy, saveUpsPolicy, type UpsPolicy } from "../services/ups.js";
 import { asyncHandler } from "../util/errors.js";
 
 export const systemRouter = Router();
@@ -79,5 +80,35 @@ systemRouter.get(
   "/self-update/status",
   asyncHandler(async (_req, res) => {
     res.json(await getStatus());
+  }),
+);
+
+// GET /api/system/ups → live UPS status ({available:false} when no UPS/NUT).
+systemRouter.get(
+  "/ups",
+  asyncHandler(async (_req, res) => {
+    res.json(await getUpsStatus());
+  }),
+);
+
+// GET /api/system/ups/policy → persisted shutdown policy.
+systemRouter.get(
+  "/ups/policy",
+  asyncHandler(async (_req, res) => {
+    res.json(await getUpsPolicy());
+  }),
+);
+
+// PUT /api/system/ups/policy { enabled, onBatterySeconds, minBatteryPct }
+const upsPolicySchema = z.object({
+  enabled: z.boolean(),
+  onBatterySeconds: z.number().int().min(0).max(86400),
+  minBatteryPct: z.number().int().min(0).max(100),
+});
+systemRouter.put(
+  "/ups/policy",
+  asyncHandler(async (req, res) => {
+    const body: UpsPolicy = upsPolicySchema.parse(req.body);
+    res.json(await saveUpsPolicy(body));
   }),
 );

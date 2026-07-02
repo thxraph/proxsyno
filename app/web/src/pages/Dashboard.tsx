@@ -1,26 +1,33 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWindows } from '../components/desktop/windowManager';
 import {
   Activity,
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
+  BatteryCharging,
   Clock,
   Cpu,
   Database,
+  Gauge,
   HardDrive,
   LineChart,
   MemoryStick,
   Network,
+  Plug,
+  Settings,
+  Timer,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, errMsg } from '../api/client';
 import type {
   BackupJob,
   MetricsHistory,
   MetricsRange,
   SmartTestStatus,
   System,
+  UpsPolicy,
+  UpsStatus,
   ZfsPool,
 } from '../lib/types';
 import { useSystemWs } from '../hooks/useSystemWs';
@@ -33,9 +40,12 @@ import {
 } from '../lib/format';
 import { PageHeader } from '../components/PageHeader';
 import { StatCard } from '../components/StatCard';
-import { Badge } from '../components/Badge';
+import { Badge, type BadgeTone } from '../components/Badge';
 import { ProgressBar } from '../components/ProgressBar';
 import { Sparkline } from '../components/Sparkline';
+import { Modal } from '../components/Modal';
+import { FormField } from '../components/FormField';
+import { SubmitError } from '../components/SubmitError';
 import { ErrorState, LoadingState } from '../components/states';
 
 export function Dashboard() {
@@ -182,6 +192,9 @@ export function Dashboard() {
           subtitle={`${system?.cpu.cores ?? '—'} cores · 1m / 5m / 15m`}
         />
       </div>
+
+      {/* UPS (hidden when no UPS / NUT is present) */}
+      <UpsCard />
 
       {/* SMART self-test failures */}
       {failedSelfTests.length > 0 && (
@@ -395,5 +408,204 @@ function QuickLink({
       <Icon className="h-4 w-4 text-zinc-400" />
       {label}
     </button>
+  );
+}
+
+function upsBadge(ups: UpsStatus): { tone: BadgeTone; label: string } {
+  if (ups.lowBattery) return { tone: 'danger', label: 'Low battery' };
+  if (ups.onBattery) return { tone: 'warning', label: 'On battery' };
+  if (ups.online) return { tone: 'success', label: 'Online' };
+  return { tone: 'neutral', label: ups.status ?? 'Unknown' };
+}
+
+function UpsMetric({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  icon: typeof HardDrive;
+}) {
+  return (
+    <div>
+      <p className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+        <Icon className="h-3 w-3" aria-hidden /> {label}
+      </p>
+      <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function UpsCard() {
+  const [editing, setEditing] = useState(false);
+  const upsQ = useQuery({
+    queryKey: ['system', 'ups'],
+    queryFn: () => api.get<UpsStatus>('/system/ups'),
+    refetchInterval: 10_000,
+  });
+
+  const ups = upsQ.data;
+  // Hidden entirely when there is no UPS / NUT is not installed.
+  if (!ups?.available) return null;
+
+  const badge = upsBadge(ups);
+
+  return (
+    <div className="card mt-6 p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
+          <BatteryCharging className="h-4 w-4 text-slate-400" /> UPS
+          {ups.model && (
+            <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+              · {ups.model}
+            </span>
+          )}
+        </h2>
+        <div className="flex items-center gap-2">
+          <Badge tone={badge.tone}>{badge.label}</Badge>
+          <button
+            type="button"
+            className="btn-ghost h-8 gap-1.5 px-2 text-sm"
+            onClick={() => setEditing(true)}
+          >
+            <Settings className="h-4 w-4" aria-hidden /> Shutdown policy
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-4">
+        <UpsMetric
+          label="Battery"
+          icon={BatteryCharging}
+          value={ups.batteryPct !== undefined ? `${ups.batteryPct}%` : '—'}
+        />
+        <UpsMetric
+          label="Load"
+          icon={Gauge}
+          value={ups.loadPct !== undefined ? `${ups.loadPct}%` : '—'}
+        />
+        <UpsMetric
+          label="Runtime"
+          icon={Timer}
+          value={ups.runtimeSec !== undefined ? formatUptime(ups.runtimeSec) : '—'}
+        />
+      </div>
+
+      {ups.batteryPct !== undefined && (
+        <div className="mt-4">
+          <ProgressBar value={ups.batteryPct} autoTone />
+        </div>
+      )}
+
+      {editing && <UpsPolicyModal onClose={() => setEditing(false)} />}
+    </div>
+  );
+}
+
+function UpsPolicyModal({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const policyQ = useQuery({
+    queryKey: ['system', 'ups', 'policy'],
+    queryFn: () => api.get<UpsPolicy>('/system/ups/policy'),
+  });
+
+  const [enabled, setEnabled] = useState(false);
+  const [onBatterySeconds, setOnBatterySeconds] = useState(300);
+  const [minBatteryPct, setMinBatteryPct] = useState(20);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Seed the form once from the fetched policy.
+  if (policyQ.data && !loaded) {
+    setEnabled(policyQ.data.enabled);
+    setOnBatterySeconds(policyQ.data.onBatterySeconds);
+    setMinBatteryPct(policyQ.data.minBatteryPct);
+    setLoaded(true);
+  }
+
+  const mut = useMutation({
+    mutationFn: () =>
+      api.put<UpsPolicy>('/system/ups/policy', {
+        enabled,
+        onBatterySeconds,
+        minBatteryPct,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['system', 'ups', 'policy'] });
+      onClose();
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={mut.isPending}
+      title={
+        <span className="flex items-center gap-2">
+          <Plug className="h-4 w-4" aria-hidden /> UPS shutdown policy
+        </span>
+      }
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setError(null);
+              mut.mutate();
+            }}
+            disabled={mut.isPending || !loaded}
+          >
+            <Settings className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save policy'}
+          </button>
+        </>
+      }
+    >
+      {error && <SubmitError message={error} />}
+
+      <label className="mb-4 flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+          className="h-4 w-4 rounded border-slate-300 text-accent-600 focus:ring-accent-500"
+        />
+        Enable automatic host shutdown
+      </label>
+
+      <FormField label="Shut down after seconds on battery">
+        <input
+          type="number"
+          min={0}
+          max={86400}
+          className="input"
+          value={onBatterySeconds}
+          onChange={(e) => setOnBatterySeconds(e.target.valueAsNumber || 0)}
+        />
+      </FormField>
+
+      <FormField label="Or when battery drops below (%)">
+        <input
+          type="number"
+          min={0}
+          max={100}
+          className="input"
+          value={minBatteryPct}
+          onChange={(e) => setMinBatteryPct(e.target.valueAsNumber || 0)}
+        />
+      </FormField>
+
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+        The policy is saved now; automatic shutdown enforcement is not yet active.
+      </p>
+    </Modal>
   );
 }
