@@ -153,6 +153,13 @@ export const config = {
   serviceName: envStr("SERVICE_NAME", "proxsyno.service"),
   selfUpdateLogPath: envStr("SELF_UPDATE_LOG", "/etc/proxsyno/self-update.log"),
 
+  // qBittorrent WebUI (API v2) — a second Download Station backend driven over
+  // HTTP. Empty QBITTORRENT_URL disables the integration (UI shows a setup note).
+  // Per the secrets rule, credentials come from the env, never hardcoded.
+  qbittorrentUrl: envStr("QBITTORRENT_URL", ""),
+  qbittorrentUser: envStr("QBITTORRENT_USER", ""),
+  qbittorrentPass: envStr("QBITTORRENT_PASS", ""),
+
   // Base URL of the Frigate NVR (LXC 100). Proxied by /api/surveillance/*; the
   // browser never talks to Frigate directly. Defaults to loopback — override
   // with FRIGATE_URL once the Frigate LXC has a reachable IP.

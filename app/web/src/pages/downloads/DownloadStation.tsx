@@ -21,6 +21,7 @@ import { ProgressBar } from '../../components/ProgressBar';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
 import { AddDownloadModal } from './AddDownloadModal';
+import { QbittorrentPanel } from './QbittorrentPanel';
 import type { DownloadCapabilities, DownloadJob, DownloadStatus } from './types';
 
 const REFETCH_MS = 1500; // while something is downloading/queued
@@ -178,6 +179,17 @@ export function DownloadStation() {
         }
       />
 
+      <div className="flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-3">
+        <Download className="h-4 w-4 text-accent-400" aria-hidden />
+        <h2 className="text-sm font-semibold text-zinc-100">Built-in fetcher</h2>
+        <Badge tone="accent">backend</Badge>
+        {capsQ.data && (
+          <span className="text-[11px] uppercase tracking-wide text-zinc-500">
+            {capsQ.data.engine}
+          </span>
+        )}
+      </div>
+
       {capsQ.data && !capsQ.data.magnet && (
         <div className="flex items-start gap-2 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden />
@@ -201,6 +213,8 @@ export function DownloadStation() {
           emptyMessage="No downloads yet. Add one to get started."
         />
       )}
+
+      <QbittorrentPanel />
 
       {adding && (
         <AddDownloadModal capabilities={capsQ.data} onClose={() => setAdding(false)} />
