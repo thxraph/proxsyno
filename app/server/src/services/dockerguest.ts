@@ -85,6 +85,26 @@ export interface RunContainerInput {
   command: string[];
 }
 
+export interface ComposeProject {
+  project: string;
+  status: string;
+  configFiles?: string[];
+  services?: number;
+}
+
+export interface ComposeUpdateResult {
+  pull: string;
+  up: string;
+}
+
+export interface ImageUpdate {
+  image: string;
+  localDigest: string | null;
+  remoteDigest: string | null;
+  /** true = a newer registry digest exists, false = up to date, null = unknown. */
+  updateAvailable: boolean | null;
+}
+
 // ---------------------------------------------------------------------------
 // Exec transport
 // ---------------------------------------------------------------------------
@@ -415,4 +435,218 @@ export async function runContainer(type: GuestType, vmid: number, input: RunCont
   const r = await docker(type, vmid, args, 120_000);
   assertDockerOk(r, "Failed to create container.");
   return r.stdout.trim();
+}
+
+// ---------------------------------------------------------------------------
+// Compose projects
+// ---------------------------------------------------------------------------
+
+interface ComposeLsLine {
+  Name?: string;
+  Status?: string;
+  ConfigFiles?: string;
+}
+
+/** Split the comma-separated ConfigFiles field docker reports into paths. */
+function splitConfigFiles(s: string | undefined): string[] {
+  if (!s) return [];
+  return s
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean);
+}
+
+/** `docker compose ls` reports status like "running(2)" — pull out the count. */
+function serviceCountFromStatus(status: string | undefined): number | undefined {
+  const m = (status ?? "").match(/\((\d+)\)/);
+  return m ? Number.parseInt(m[1]!, 10) : undefined;
+}
+
+function mapComposeLine(line: ComposeLsLine): ComposeProject {
+  const p: ComposeProject = { project: line.Name ?? "", status: line.Status ?? "" };
+  const files = splitConfigFiles(line.ConfigFiles);
+  if (files.length) p.configFiles = files;
+  const svc = serviceCountFromStatus(line.Status);
+  if (svc !== undefined) p.services = svc;
+  return p;
+}
+
+/**
+ * Parse `docker compose ls --format json`. Modern Compose prints a single JSON
+ * array; be tolerant of NDJSON (one object per line) too.
+ */
+export function parseComposeLs(stdout: string): ComposeProject[] {
+  const text = stdout.trim();
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (Array.isArray(parsed)) {
+      return (parsed as ComposeLsLine[]).map(mapComposeLine).filter((p) => p.project);
+    }
+  } catch {
+    /* fall through to line-by-line */
+  }
+  const out: ComposeProject[] = [];
+  for (const raw of text.split("\n")) {
+    const t = raw.trim();
+    if (!t) continue;
+    try {
+      const line = JSON.parse(t) as ComposeLsLine;
+      const mapped = mapComposeLine(line);
+      if (mapped.project) out.push(mapped);
+    } catch {
+      /* skip unparseable lines */
+    }
+  }
+  return out;
+}
+
+/** `docker compose ls --all --format json` → every compose project (incl. stopped). */
+export async function listComposeProjects(type: GuestType, vmid: number): Promise<ComposeProject[]> {
+  const r = await docker(type, vmid, ["compose", "ls", "--all", "--format", "json"]);
+  assertDockerOk(r, "Failed to list compose projects.");
+  return parseComposeLs(r.stdout);
+}
+
+/**
+ * Build the `docker compose` argv for a subcommand, targeting the project by name
+ * and (when known) its config files. configFiles come straight from `compose ls`
+ * (docker's own output), not user input; the project name is validated upstream.
+ */
+export function buildComposeArgs(project: string, configFiles: string[], sub: string[]): string[] {
+  const args = ["compose", "-p", project];
+  for (const f of configFiles) args.push("-f", f);
+  return [...args, ...sub];
+}
+
+/**
+ * Pull the latest images for a compose project then recreate it: `docker compose
+ * -p <project> [-f <file>…] pull` followed by `up -d`. The config files are looked
+ * up from `compose ls` so `up` uses the project's real definition rather than a
+ * client-supplied path.
+ */
+export async function updateComposeProject(
+  type: GuestType,
+  vmid: number,
+  project: string,
+): Promise<ComposeUpdateResult> {
+  const projects = await listComposeProjects(type, vmid);
+  const match = projects.find((p) => p.project === project);
+  if (!match) throw ApiError.notFound("No such compose project.");
+  const files = match.configFiles ?? [];
+
+  const rp = await docker(type, vmid, buildComposeArgs(project, files, ["pull"]), 600_000);
+  assertDockerOk(rp, "docker compose pull failed.");
+  const ru = await docker(type, vmid, buildComposeArgs(project, files, ["up", "-d"]), 600_000);
+  assertDockerOk(ru, "docker compose up failed.");
+
+  return {
+    pull: `${rp.stdout}${rp.stderr}`.trim(),
+    up: `${ru.stdout}${ru.stderr}`.trim(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Image update checks (on-demand, best-effort)
+// ---------------------------------------------------------------------------
+
+// A registry round-trip per image is slow and flaky; cap how many we probe.
+const UPDATE_CHECK_MAX_IMAGES = 40;
+const UPDATE_CHECK_TIMEOUT_MS = 25_000;
+
+const DIGEST_RE = /sha256:[0-9a-f]{64}/;
+
+/** Pull the sha256 digest out of `.RepoDigests` (e.g. "nginx@sha256:abc…"). */
+export function extractRepoDigest(repoDigests: unknown): string | null {
+  if (!Array.isArray(repoDigests)) return null;
+  for (const rd of repoDigests) {
+    if (typeof rd !== "string") continue;
+    const at = rd.lastIndexOf("@");
+    if (at < 0) continue;
+    const m = rd.slice(at + 1).match(DIGEST_RE);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+/** Extract a sha256 digest from arbitrary docker output (may be JSON-quoted). */
+export function normalizeDigest(s: string): string | null {
+  const m = s.match(DIGEST_RE);
+  return m ? m[0] : null;
+}
+
+/** true = differ (update), false = identical, null = either side unknown. */
+export function compareDigests(local: string | null, remote: string | null): boolean | null {
+  if (!local || !remote) return null;
+  return local !== remote;
+}
+
+/**
+ * An image reference we can meaningfully check: has a repo[:tag], is not a bare
+ * image id, "<none>", or already pinned to a digest (those can't drift).
+ */
+export function isCheckableImage(image: string): boolean {
+  const img = image.trim();
+  if (!img || img === "<none>" || img.includes("<none>")) return false;
+  if (img.includes("@")) return false; // digest-pinned: nothing to update to
+  if (/^(sha256:)?[0-9a-f]{12,64}$/.test(img)) return false; // bare image id
+  return true;
+}
+
+function safeJsonParse(s: string): unknown {
+  try {
+    return JSON.parse(s.trim());
+  } catch {
+    return null;
+  }
+}
+
+async function checkOneImage(type: GuestType, vmid: number, image: string): Promise<ImageUpdate> {
+  let localDigest: string | null = null;
+  try {
+    const r = await docker(
+      type,
+      vmid,
+      ["image", "inspect", image, "--format", "{{json .RepoDigests}}"],
+      UPDATE_CHECK_TIMEOUT_MS,
+    );
+    if (r.exitCode === 0) localDigest = extractRepoDigest(safeJsonParse(r.stdout));
+  } catch {
+    /* transport/daemon hiccup → unknown */
+  }
+
+  let remoteDigest: string | null = null;
+  try {
+    const r = await docker(
+      type,
+      vmid,
+      ["buildx", "imagetools", "inspect", image, "--format", "{{json .Manifest.Digest}}"],
+      UPDATE_CHECK_TIMEOUT_MS,
+    );
+    if (r.exitCode === 0) remoteDigest = normalizeDigest(r.stdout);
+  } catch {
+    /* registry unreachable / no buildx → unknown */
+  }
+
+  return { image, localDigest, remoteDigest, updateAvailable: compareDigests(localDigest, remoteDigest) };
+}
+
+/**
+ * For each running container's image, compare the local pulled digest against the
+ * current registry digest. Best-effort: any per-image failure yields
+ * `updateAvailable: null` (no badge) rather than failing the whole request.
+ */
+export async function checkImageUpdates(type: GuestType, vmid: number): Promise<ImageUpdate[]> {
+  const containers = await listContainers(type, vmid);
+  const images = [
+    ...new Set(containers.filter((c) => c.state === "running").map((c) => c.image)),
+  ]
+    .filter(isCheckableImage)
+    .slice(0, UPDATE_CHECK_MAX_IMAGES);
+
+  const out: ImageUpdate[] = [];
+  for (const image of images) {
+    out.push(await checkOneImage(type, vmid, image));
+  }
+  return out;
 }

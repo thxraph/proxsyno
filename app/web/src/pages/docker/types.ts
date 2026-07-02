@@ -65,3 +65,22 @@ export interface RunContainerInput {
   network?: string;
   command?: string[];
 }
+
+export interface ComposeProject {
+  project: string;
+  status: string;
+  configFiles?: string[];
+  services?: number;
+}
+
+export interface ComposeUpdateResult {
+  pull: string;
+  up: string;
+}
+
+export interface ImageUpdate {
+  image: string;
+  localDigest: string | null;
+  remoteDigest: string | null;
+  updateAvailable: boolean | null;
+}
