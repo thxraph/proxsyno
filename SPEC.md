@@ -452,6 +452,15 @@ that touch the filesystem resolve through the `/mnt` realpath jail (`fsbrowse.ts
   `http://127.0.0.1:5000`; set in `/etc/proxsyno/proxsyno.env`). `GET /status` →
   `{available, ui, version?, cameras?}` — returns `available:false` (HTTP 200, no
   throw) when Frigate is down so the UI shows a "start LXC 100" state. `GET /config`,
-  `/events`, `/camera/:name/latest.jpg`, `/event/:id/{thumbnail,snapshot}.jpg` proxy
-  Frigate; `:name`/`:id` validated, `..` rejected, no caller cookies forwarded, media
-  streamed not buffered.
+  `/camera/:name/latest.jpg`, `/event/:id/{thumbnail,snapshot}.jpg`, `/event/:id/clip.mp4`
+  proxy Frigate; `:name`/`:id` validated, `..` rejected, no caller cookies forwarded,
+  media streamed not buffered.
+- `GET /events?camera=&label=&after=&before=&limit=` → normalised
+  `SurveillanceEvent[]` (`{id, camera, label, subLabel, startTime, endTime, durationSec,
+  hasClip, hasSnapshot, zones}`; times epoch seconds, `endTime`/`durationSec` null while
+  a detection is active). Filters validated with zod (camera/label charset `^[a-zA-Z0-9_-]+$`,
+  numeric `after`/`before`, `limit` 1..500 default 50) then forwarded to Frigate `/api/events`;
+  the raw payload is normalised by the pure `normalizeEvents`. `502 frigate_unreachable`
+  if Frigate can't be reached.
+- `GET /labels` → sorted distinct object types (`string[]`), derived from recent events
+  (`distinctLabels`) since Frigate has no stable labels endpoint. Feeds the events filter.

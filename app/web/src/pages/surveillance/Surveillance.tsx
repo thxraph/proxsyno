@@ -103,12 +103,12 @@ export function Surveillance() {
           )}
         </section>
 
-        {/* Recent detections */}
+        {/* Events & recordings */}
         <section className="mt-6">
           <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-zinc-400">
-            <ListVideo className="h-4 w-4" aria-hidden /> Recent detections
+            <ListVideo className="h-4 w-4" aria-hidden /> Events &amp; recordings
           </h2>
-          <EventsList />
+          <EventsList cameras={cameras} />
         </section>
       </div>
     </div>

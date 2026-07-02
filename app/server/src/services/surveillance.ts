@@ -109,6 +109,74 @@ export async function getStatus(): Promise<SurveillanceStatus> {
   }
 }
 
+/**
+ * A Frigate event (GET /api/events) normalised to proxsyno's camelCase shape.
+ * Times are epoch seconds. `endTime` is null while a detection is still active;
+ * `durationSec` is then null too.
+ */
+export interface SurveillanceEvent {
+  id: string;
+  camera: string;
+  label: string;
+  subLabel: string | null;
+  startTime: number;
+  endTime: number | null;
+  durationSec: number | null;
+  hasClip: boolean;
+  hasSnapshot: boolean;
+  zones: string[];
+}
+
+/**
+ * Pure normaliser: turn Frigate's raw /api/events payload into SurveillanceEvent[].
+ * Skips any row missing the fields we depend on (id/camera/label/start_time), so
+ * a partial/garbage row can never crash the UI. Kept side-effect free for tests.
+ */
+export function normalizeEvents(raw: unknown): SurveillanceEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SurveillanceEvent[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.id !== "string" || r.id === "") continue;
+    if (typeof r.camera !== "string" || typeof r.label !== "string") continue;
+    if (typeof r.start_time !== "number" || !Number.isFinite(r.start_time)) continue;
+    const endTime =
+      typeof r.end_time === "number" && Number.isFinite(r.end_time) ? r.end_time : null;
+    out.push({
+      id: r.id,
+      camera: r.camera,
+      label: r.label,
+      subLabel: typeof r.sub_label === "string" && r.sub_label ? r.sub_label : null,
+      startTime: r.start_time,
+      endTime,
+      durationSec: endTime !== null ? Math.max(0, Math.round(endTime - r.start_time)) : null,
+      hasClip: r.has_clip === true,
+      hasSnapshot: r.has_snapshot === true,
+      zones: Array.isArray(r.zones) ? r.zones.filter((z): z is string => typeof z === "string") : [],
+    });
+  }
+  return out;
+}
+
+/** Distinct object labels across a set of events, sorted for a stable filter list. */
+export function distinctLabels(events: SurveillanceEvent[]): string[] {
+  return [...new Set(events.map((e) => e.label))].sort();
+}
+
+/** Fetch + normalise Frigate events. `path` is built by the router from validated params. */
+export async function listEvents(path: string): Promise<SurveillanceEvent[]> {
+  return normalizeEvents(await frigateJson<unknown>(path));
+}
+
+/**
+ * Derive the distinct object types from recent events (Frigate exposes no stable
+ * labels endpoint across versions, so we mine a generous sample of events).
+ */
+export async function listLabels(): Promise<string[]> {
+  return distinctLabels(await listEvents("/api/events?limit=500"));
+}
+
 export interface PipeResult {
   ok: boolean;
 }
