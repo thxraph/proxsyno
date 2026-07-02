@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getSystemInfo } from "../services/system.js";
 import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
+import { getVersion, getStatus, startUpdate } from "../services/selfupdate.js";
 import { asyncHandler } from "../util/errors.js";
 
 export const systemRouter = Router();
@@ -50,5 +51,33 @@ systemRouter.put(
       .object({ enabled: z.boolean(), restartSec: z.number().int().min(1).max(300).optional() })
       .parse(req.body);
     res.json(await setWatchdog(unit, enabled, restartSec));
+  }),
+);
+
+// GET /api/system/version?check=bool → running commit + optional update check
+systemRouter.get(
+  "/version",
+  asyncHandler(async (req, res) => {
+    const { check } = z
+      .object({ check: z.enum(["true", "false", "1", "0"]).optional() })
+      .parse(req.query);
+    res.json(await getVersion(check === "true" || check === "1"));
+  }),
+);
+
+// POST /api/system/self-update → start git pull + build + restart (detached)
+systemRouter.post(
+  "/self-update",
+  asyncHandler(async (_req, res) => {
+    await startUpdate();
+    res.status(202).json({ started: true });
+  }),
+);
+
+// GET /api/system/self-update/status → { running, log } for the UI to poll
+systemRouter.get(
+  "/self-update/status",
+  asyncHandler(async (_req, res) => {
+    res.json(await getStatus());
   }),
 );

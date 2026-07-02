@@ -138,6 +138,13 @@ export const config = {
   // step of login (seconds). Kept small — it's only held for one code entry.
   twoFactorPendingTtlSec: envInt("TWOFACTOR_PENDING_TTL_SEC", 300),
 
+  // Self-update: the deployed git checkout (the systemd WorkingDirectory), the
+  // unit to restart, and the log file the detached updater streams to (tailed by
+  // GET /api/system/self-update/status).
+  repoDir: path.resolve(envStr("REPO_DIR", "/opt/proxsyno")),
+  serviceName: envStr("SERVICE_NAME", "proxsyno.service"),
+  selfUpdateLogPath: envStr("SELF_UPDATE_LOG", "/etc/proxsyno/self-update.log"),
+
   // Base URL of the Frigate NVR (LXC 100). Proxied by /api/surveillance/*; the
   // browser never talks to Frigate directly. Defaults to loopback — override
   // with FRIGATE_URL once the Frigate LXC has a reachable IP.

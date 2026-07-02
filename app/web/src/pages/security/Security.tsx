@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  DownloadCloud,
+  GitBranch,
   KeyRound,
   Monitor,
   RefreshCw,
@@ -10,7 +12,15 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
-import type { AuditEntry, SessionInfo, TwoFactorSetup, TwoFactorStatus } from '../../lib/types';
+import type {
+  AuditEntry,
+  HealthResponse,
+  SelfUpdateStatus,
+  SessionInfo,
+  TwoFactorSetup,
+  TwoFactorStatus,
+  VersionInfo,
+} from '../../lib/types';
 import { cx, formatDate, formatUnix } from '../../lib/format';
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -32,6 +42,7 @@ const TABS: TabDef[] = [
   { key: 'sessions', label: 'Sessions', icon: Monitor, render: () => <SessionsTab /> },
   { key: '2fa', label: 'Two-factor', icon: KeyRound, render: () => <TwoFactorTab /> },
   { key: 'audit', label: 'Audit log', icon: ScrollText, render: () => <AuditTab /> },
+  { key: 'update', label: 'Update', icon: DownloadCloud, render: () => <UpdateTab /> },
 ];
 
 export function Security() {
@@ -437,6 +448,210 @@ function AuditTab() {
           emptyMessage="No recorded actions yet."
         />
       )}
+    </div>
+  );
+}
+
+type UpdatePhase = 'idle' | 'updating' | 'restarting';
+
+function UpdateTab() {
+  const versionQ = useQuery({
+    queryKey: ['system', 'version'],
+    queryFn: () => api.get<VersionInfo>('/system/version?check=true'),
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [phase, setPhase] = useState<UpdatePhase>('idle');
+  const [starting, setStarting] = useState(false);
+  const [log, setLog] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const logRef = useRef<HTMLPreElement>(null);
+
+  // Resume the view if an update is already running (e.g. tab reopened).
+  useEffect(() => {
+    api
+      .get<SelfUpdateStatus>('/system/self-update/status')
+      .then((s) => {
+        if (s.running) {
+          setLog(s.log);
+          setPhase('updating');
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Poll while an update runs. The server restarts itself at the end: the status
+  // request then fails (server down) → we switch to polling /health and reload
+  // once it answers again, picking up the freshly built code.
+  useEffect(() => {
+    if (phase === 'idle') return;
+    let cancelled = false;
+    let timer: number;
+
+    const pollUpdating = async () => {
+      try {
+        const s = await api.get<SelfUpdateStatus>('/system/self-update/status', {
+          noAuthRedirect: true,
+        });
+        if (cancelled) return;
+        setLog(s.log);
+        if (!s.running) {
+          // Ended without a restart → it failed or was a no-op. Stop and show log.
+          setPhase('idle');
+          setNotice('Update finished. Review the log below.');
+          return;
+        }
+        timer = window.setTimeout(pollUpdating, 1500);
+      } catch {
+        if (!cancelled) setPhase('restarting');
+      }
+    };
+
+    const pollRestart = async () => {
+      try {
+        await api.get<HealthResponse>('/health', { noAuthRedirect: true });
+        if (!cancelled) window.location.reload();
+      } catch {
+        if (!cancelled) timer = window.setTimeout(pollRestart, 1500);
+      }
+    };
+
+    if (phase === 'updating') void pollUpdating();
+    else void pollRestart();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [phase]);
+
+  // Keep the log scrolled to the newest line.
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [log]);
+
+  const start = async () => {
+    setConfirmOpen(false);
+    setStarting(true);
+    setError(null);
+    setNotice(null);
+    setLog('');
+    try {
+      await api.post('/system/self-update');
+      setPhase('updating');
+    } catch (e) {
+      setError(errMsg(e, 'Failed to start update'));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const v = versionQ.data;
+  const busy = phase !== 'idle' || starting;
+
+  return (
+    <div className="max-w-2xl">
+      <div className="card p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+              <GitBranch className="h-4 w-4 text-zinc-400" aria-hidden /> Current version
+            </h3>
+            {versionQ.isLoading ? (
+              <p className="mt-2 text-sm text-zinc-400">Checking…</p>
+            ) : versionQ.isError ? (
+              <p className="mt-2 text-sm text-zinc-400">Version info unavailable.</p>
+            ) : (
+              <div className="mt-2 space-y-1 text-sm text-zinc-300">
+                <p>
+                  <span className="text-zinc-500">proxsyno</span> {v?.version}
+                  {v?.commit && (
+                    <>
+                      {' · '}
+                      <span className="font-mono text-xs text-zinc-400">{v.commit}</span>
+                    </>
+                  )}
+                  {v?.branch && <span className="text-zinc-500"> ({v.branch})</span>}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {v?.dirty && <Badge tone="warning">local changes</Badge>}
+                  {v?.checked ? (
+                    v.updateAvailable ? (
+                      <Badge tone="accent">
+                        {v.behind} update{v.behind === 1 ? '' : 's'} available
+                      </Badge>
+                    ) : (
+                      <Badge tone="success">up to date</Badge>
+                    )
+                  ) : null}
+                </div>
+              </div>
+            )}
+          </div>
+          <button
+            className="btn-secondary shrink-0"
+            onClick={() => versionQ.refetch()}
+            disabled={versionQ.isFetching || busy}
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden /> Check
+          </button>
+        </div>
+
+        <p className="mt-4 text-sm text-zinc-400">
+          Updating pulls the latest code, rebuilds the app, and restarts the service. The connection
+          will drop briefly while proxsyno restarts — this page reconnects automatically.
+        </p>
+
+        {error && <SubmitError message={error} />}
+        {notice && (
+          <p className="mt-3 rounded-lg bg-zinc-800/60 px-3 py-2 text-sm text-zinc-300">{notice}</p>
+        )}
+
+        <button className="btn-primary mt-4" onClick={() => setConfirmOpen(true)} disabled={busy}>
+          <DownloadCloud className="h-4 w-4" aria-hidden />
+          {phase === 'updating'
+            ? 'Updating…'
+            : phase === 'restarting'
+              ? 'Restarting…'
+              : 'Update proxsyno'}
+        </button>
+
+        {(phase !== 'idle' || log) && (
+          <div className="mt-4">
+            {phase === 'restarting' && (
+              <p className="mb-2 flex items-center gap-2 text-sm text-orange-400">
+                <RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> Restarting proxsyno —
+                reconnecting…
+              </p>
+            )}
+            <pre
+              ref={logRef}
+              className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-zinc-950 p-3 font-mono text-xs text-zinc-300"
+            >
+              {log || 'Waiting for output…'}
+            </pre>
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        destructive={false}
+        title="Update proxsyno"
+        message={
+          <>
+            Pull the latest code, rebuild, and restart the service now? proxsyno will be briefly
+            unavailable while it restarts.
+          </>
+        }
+        confirmLabel="Update now"
+        busy={starting}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={start}
+      />
     </div>
   );
 }
