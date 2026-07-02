@@ -164,7 +164,22 @@ export interface Smart {
   healthy: boolean;
   temperatureC?: number;
   powerOnHours?: number;
+  reallocatedSectors?: number;
   raw?: string;
+}
+
+export type SmartHistoryRange = '7d' | '30d';
+
+export interface SmartHistoryPoint {
+  t: number;
+  tempC?: number;
+  realloc?: number;
+}
+
+export interface SmartHistory {
+  range: SmartHistoryRange;
+  intervalSec: number;
+  disks: { disk: string; points: SmartHistoryPoint[] }[];
 }
 
 export type ScrubFrequency = 'disabled' | 'weekly' | 'monthly';

@@ -35,6 +35,7 @@ import { backupsRouter } from "./routes/backups.js";
 import { auditRouter, auditMutations } from "./routes/audit.js";
 import { startNotificationEvaluator } from "./services/notifications.js";
 import { startMetricsRecorder } from "./services/metrics.js";
+import { startSmartHistoryRecorder } from "./services/smarthistory.js";
 import { consoleRouter } from "./routes/console.js";
 import { SystemSampler } from "./services/system.js";
 import {
@@ -408,6 +409,9 @@ const stopNotifications = startNotificationEvaluator();
 // Background metrics recorder feeding the Dashboard history graphs.
 const stopMetrics = startMetricsRecorder();
 
+// Background SMART recorder feeding the Storage temperature/reallocated graphs.
+const stopSmartHistory = startSmartHistoryRecorder();
+
 const scheme = config.tlsEnabled ? "https" : "http";
 server.listen(config.port, config.host, () => {
   // eslint-disable-next-line no-console
@@ -437,6 +441,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     console.log(`[proxsyno] ${sig} received, shutting down`);
     stopNotifications();
     stopMetrics();
+    stopSmartHistory();
     wss.clients.forEach((c) => c.close());
     consoleWss.clients.forEach((c) => c.close());
     pveConsoleWss.clients.forEach((c) => c.close());

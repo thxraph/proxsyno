@@ -21,16 +21,19 @@ import type {
   ScrubSchedule,
   ScrubStatus,
   Smart,
+  SmartHistory,
+  SmartHistoryRange,
   SmartTestFrequency,
   SmartTestSchedule,
   SmartTestStatus,
   SmartTestType,
   ZfsPool,
 } from '../lib/types';
-import { formatBytes, formatDate } from '../lib/format';
+import { cx, formatBytes, formatDate } from '../lib/format';
 import { PageHeader } from '../components/PageHeader';
 import { DataTable, type Column } from '../components/DataTable';
 import { Badge } from '../components/Badge';
+import { Sparkline } from '../components/Sparkline';
 import { ProgressBar } from '../components/ProgressBar';
 import { Modal } from '../components/Modal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -103,6 +106,112 @@ function SmartBadge({ disk }: { disk: string }) {
         </span>
       )}
     </span>
+  );
+}
+
+const SMART_RANGES: { key: SmartHistoryRange; label: string }[] = [
+  { key: '7d', label: '7 days' },
+  { key: '30d', label: '30 days' },
+];
+
+const lastDefined = <K extends 'tempC' | 'realloc'>(
+  points: SmartHistory['disks'][number]['points'],
+  field: K,
+): number | undefined => {
+  for (let i = points.length - 1; i >= 0; i--) {
+    const v = points[i]![field];
+    if (v != null) return v;
+  }
+  return undefined;
+};
+
+function SmartHistorySection() {
+  const [range, setRange] = useState<SmartHistoryRange>('7d');
+  const q = useQuery({
+    queryKey: ['storage', 'smart', 'history', range],
+    queryFn: () => api.get<SmartHistory>(`/storage/smart/history?range=${range}`),
+    refetchInterval: 5 * 60_000,
+  });
+  const disks = q.data?.disks ?? [];
+  const collecting = disks.length === 0 || disks.every((d) => d.points.length < 2);
+
+  return (
+    <section className="mb-8">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          SMART history
+        </h2>
+        <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+          {SMART_RANGES.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => setRange(r.key)}
+              className={cx(
+                'px-3 py-1 text-xs font-medium transition-colors',
+                range === r.key
+                  ? 'bg-accent-500 text-white'
+                  : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800',
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {q.isLoading ? (
+        <LoadingState label="Loading SMART history…" />
+      ) : collecting ? (
+        <p className="card p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Collecting data… SMART is sampled every 30 minutes.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {disks.map((d) => {
+            const temps = d.points.map((p) => p.tempC ?? 0);
+            const reallocs = d.points.map((p) => p.realloc ?? 0);
+            const lastTemp = lastDefined(d.points, 'tempC');
+            const lastRealloc = lastDefined(d.points, 'realloc');
+            const peakTemp = temps.length ? Math.max(...temps) : 0;
+            return (
+              <div key={d.disk} className="card p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+                    <HardDrive className="h-4 w-4 text-slate-400" aria-hidden /> {d.disk}
+                  </span>
+                  {lastRealloc != null && (
+                    <Badge tone={lastRealloc > 0 ? 'danger' : 'neutral'}>
+                      {lastRealloc} realloc
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="mb-1 flex items-baseline justify-between">
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                    Temperature
+                  </span>
+                  <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                    {lastTemp != null ? `${lastTemp}°C` : '—'}
+                    {peakTemp ? ` · peak ${peakTemp}°C` : ''}
+                  </span>
+                </div>
+                <div className="text-orange-500">
+                  <Sparkline values={temps} />
+                </div>
+
+                <div className="mb-1 mt-2 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                  Reallocated sectors
+                </div>
+                <div className={lastRealloc && lastRealloc > 0 ? 'text-rose-500' : 'text-emerald-500'}>
+                  <Sparkline values={reallocs} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -299,6 +408,9 @@ export function Storage() {
           />
         )}
       </section>
+
+      {/* SMART temperature / reallocated-sector history */}
+      <SmartHistorySection />
 
       {/* RAID */}
       <section className="mb-8">

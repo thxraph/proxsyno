@@ -17,6 +17,15 @@ describe("parseSmart", () => {
     expect(info.powerOnHours).toBe(48613); // NOT 32 (from the 0x0032 flag)
   });
 
+  it("reads reallocated sectors from RAW_VALUE (attribute 5)", () => {
+    const stdout = [
+      "SMART overall-health self-assessment test result: PASSED",
+      "  5 Reallocated_Sector_Ct   0x0033   100   100   036    Pre-fail  Always       -       8",
+    ].join("\n");
+    const info = parseSmart(stdout, "/dev/sda");
+    expect(info.reallocatedSectors).toBe(8); // NOT 33 (from the 0x0033 flag)
+  });
+
   it("marks unhealthy when the overall result is FAILED!", () => {
     const stdout = "SMART overall-health self-assessment test result: FAILED!";
     const info = parseSmart(stdout, "/dev/sdb");

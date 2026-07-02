@@ -123,6 +123,10 @@ export const config = {
   // append-only JSONL under backupRunsDir (written by "run now" and the timer).
   backupsStatePath: envStr("BACKUPS_STATE", "/etc/proxsyno/backups.json"),
   backupRunsDir: envStr("BACKUP_RUNS_DIR", "/etc/proxsyno/backup-runs"),
+  // Per-disk SMART temperature / reallocated-sector history (persisted ring).
+  // Sampled infrequently — smartctl wakes drives — and kept for 30 days.
+  smartHistoryStatePath: envStr("SMART_HISTORY_STATE", "/etc/proxsyno/smart-history.json"),
+  smartHistoryIntervalSec: envInt("SMART_HISTORY_INTERVAL_SEC", 1800),
 
   // Base URL of the Frigate NVR (LXC 100). Proxied by /api/surveillance/*; the
   // browser never talks to Frigate directly. Defaults to loopback — override

@@ -4,6 +4,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { getSmart, listBlockDevices, listRaidArrays, listZfsPools } from "../services/storage.js";
+import { getSmartHistory } from "../services/smarthistory.js";
 import {
   cancelScrub,
   getScrubStatus,
@@ -68,6 +69,18 @@ storageRouter.get(
   "/zfs",
   asyncHandler(async (_req, res) => {
     res.json(await listZfsPools());
+  }),
+);
+
+// GET /api/storage/smart/history?range=7d|30d — must precede /smart/:disk so
+// "history" isn't captured as a disk name.
+storageRouter.get(
+  "/smart/history",
+  asyncHandler(async (req, res) => {
+    const { range } = z
+      .object({ range: z.enum(["7d", "30d"]).default("7d") })
+      .parse(req.query);
+    res.json(getSmartHistory(range));
   }),
 );
 

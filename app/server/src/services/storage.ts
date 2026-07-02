@@ -186,6 +186,7 @@ export interface SmartInfo {
   healthy: boolean;
   temperatureC?: number;
   powerOnHours?: number;
+  reallocatedSectors?: number;
   raw?: string;
 }
 
@@ -254,8 +255,14 @@ export function parseSmart(stdout: string, device: string): SmartInfo {
     stdout.match(/Power on time:\s*(\d+)/i);
   if (pohAttr) powerOnHours = Math.round(Number.parseFloat(pohAttr[1]!));
 
+  // Reallocated sectors (ATA attribute 5) — a key early failure indicator.
+  let reallocatedSectors: number | undefined;
+  const reallocAttr = stdout.match(/Reallocated_Sector_Ct\s+(?:\S+\s+){7}(\d+)/);
+  if (reallocAttr) reallocatedSectors = Number.parseInt(reallocAttr[1]!, 10);
+
   const info: SmartInfo = { device, healthy, raw: stdout };
   if (temperatureC !== undefined) info.temperatureC = temperatureC;
   if (powerOnHours !== undefined) info.powerOnHours = powerOnHours;
+  if (reallocatedSectors !== undefined) info.reallocatedSectors = reallocatedSectors;
   return info;
 }

@@ -35,32 +35,8 @@ import { PageHeader } from '../components/PageHeader';
 import { StatCard } from '../components/StatCard';
 import { Badge } from '../components/Badge';
 import { ProgressBar } from '../components/ProgressBar';
+import { Sparkline } from '../components/Sparkline';
 import { ErrorState, LoadingState } from '../components/states';
-
-function Sparkline({ values, className }: { values: number[]; className?: string }) {
-  if (values.length < 2) {
-    return <div className={cx('h-10', className)} />;
-  }
-  const max = Math.max(...values, 1);
-  const w = 100;
-  const h = 32;
-  const step = w / (values.length - 1);
-  const points = values
-    .map((v, i) => `${(i * step).toFixed(2)},${(h - (v / max) * h).toFixed(2)}`)
-    .join(' ');
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={cx('h-10 w-full', className)}>
-      <polyline
-        points={points}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 export function Dashboard() {
   const { open } = useWindows();
