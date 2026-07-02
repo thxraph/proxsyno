@@ -118,7 +118,8 @@ log "Installing build dependencies…"
 apt-get update -qq
 apt-get install -y --no-install-recommends \
   ca-certificates curl gnupg \
-  build-essential libpam0g-dev python3 git
+  build-essential libpam0g-dev python3 git \
+  zip
 ok "Build dependencies installed."
 
 # ----------------------------------------------------------------------------

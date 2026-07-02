@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { registry, secured, json, jsonRes } from "../registry.js";
 import { pathSchema } from "../../util/validate.js";
+import { copyBodySchema, zipQuerySchema } from "../../routes/files.js";
 
 registry.registerPath({
   method: "get",
@@ -147,5 +148,45 @@ registry.registerPath({
     400: { description: "Validation error" },
     403: { description: "A path escapes the file jail" },
     404: { description: "Source not found" },
+  },
+});
+registry.registerPath({
+  method: "post",
+  path: "/files/copy",
+  tags: ["files"],
+  summary: "Copy a file or directory",
+  description:
+    "Recursively copies `from` to `to` (both jailed). Refuses to overwrite an " +
+    "existing target (409).",
+  security: secured,
+  request: { body: json(copyBodySchema) },
+  responses: {
+    200: { description: "The copied entry (from/to absolute paths)" },
+    400: { description: "Validation error / copy into itself" },
+    403: { description: "A path escapes the file jail" },
+    404: { description: "Source not found" },
+    409: { description: "Target already exists" },
+  },
+});
+registry.registerPath({
+  method: "get",
+  path: "/files/zip",
+  tags: ["files"],
+  summary: "Download a selection as a .zip",
+  description:
+    "Streams a `application/zip` archive of `names` (each a direct child of the " +
+    "jailed `path` directory) built with the system `zip` tool. Nested symlinks " +
+    "are stored as links, never followed out of the jail. Read-only — viewers may use it.",
+  security: secured,
+  request: { query: zipQuerySchema },
+  responses: {
+    200: {
+      description: "The zip archive as an octet stream",
+      content: { "application/zip": { schema: z.any() } },
+    },
+    400: { description: "Validation error / invalid selection" },
+    403: { description: "A path escapes the file jail" },
+    404: { description: "Base directory not found" },
+    500: { description: "The 'zip' tool is not installed or failed" },
   },
 });

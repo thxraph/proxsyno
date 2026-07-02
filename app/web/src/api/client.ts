@@ -156,6 +156,15 @@ export const api = {
   // text/markdown fetch). The httpOnly auth cookie rides along automatically.
   previewUrl: (filePath: string): string =>
     `${BASE}/files/preview?path=${encodeURIComponent(filePath)}`,
+
+  // URL that streams a .zip of `names` (direct children of `baseDir`). Used by an
+  // <a>/anchor click; the auth cookie rides along.
+  zipUrl: (baseDir: string, names: string[]): string => {
+    const q = new URLSearchParams();
+    q.set('path', baseDir);
+    for (const n of names) q.append('names', n);
+    return `${BASE}/files/zip?${q.toString()}`;
+  },
 };
 
 // ---- Generic Proxmox proxy helpers ----

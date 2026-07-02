@@ -98,3 +98,53 @@ describe("searchDir", () => {
     await expect(fsb.searchDir("/etc", "passwd")).rejects.toThrow();
   });
 });
+
+describe("copyPath", () => {
+  it("copies a file into an existing folder", async () => {
+    await fsb.copyPath("inside/Report.txt", "inside/sub/Report.txt");
+    const copied = await fs.readFile(path.join(root, "inside", "sub", "Report.txt"), "utf8");
+    expect(copied).toBe("x");
+    // Original is left in place.
+    await expect(fs.stat(path.join(root, "inside", "Report.txt"))).resolves.toBeDefined();
+  });
+
+  it("copies a directory recursively", async () => {
+    await fsb.copyPath("inside/sub", "sub-copy");
+    const f = await fs.readFile(path.join(root, "sub-copy", "report-2.log"), "utf8");
+    expect(f).toBe("x");
+  });
+
+  it("refuses to overwrite an existing target (409)", async () => {
+    await expect(fsb.copyPath("inside/notes.md", "inside/Report.txt")).rejects.toThrow();
+  });
+
+  it("rejects a source that escapes the jail via symlink", async () => {
+    // escape-link → /etc; realpath lands outside root.
+    await expect(fsb.copyPath("escape-link", "etc-copy")).rejects.toThrow();
+  });
+});
+
+describe("resolveZipSelection", () => {
+  it("accepts direct children of a jailed dir", async () => {
+    const { baseDir, names } = await fsb.resolveZipSelection("inside", ["Report.txt", "notes.md"]);
+    expect(baseDir).toBe(path.join(root, "inside"));
+    expect(names).toEqual(["Report.txt", "notes.md"]);
+  });
+
+  it("rejects an empty selection", async () => {
+    await expect(fsb.resolveZipSelection("inside", [])).rejects.toThrow();
+  });
+
+  it("rejects names with slashes or traversal", async () => {
+    await expect(fsb.resolveZipSelection("inside", ["sub/report-2.log"])).rejects.toThrow();
+    await expect(fsb.resolveZipSelection("inside", [".."])).rejects.toThrow();
+  });
+
+  it("rejects a name that does not exist", async () => {
+    await expect(fsb.resolveZipSelection("inside", ["nope.txt"])).rejects.toThrow();
+  });
+
+  it("rejects a name whose realpath escapes the jail", async () => {
+    await expect(fsb.resolveZipSelection(".", ["escape-link"])).rejects.toThrow();
+  });
+});

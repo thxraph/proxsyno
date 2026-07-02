@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronRight,
+  Copy,
   Download,
   Eye,
   File as FileIcon,
+  FileArchive,
   FileWarning,
   Folder,
   FolderInput,
@@ -54,9 +56,10 @@ export function Files() {
   const [uploadPct, setUploadPct] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Multi-select for bulk move/delete, scoped to the current listing.
+  // Multi-select for bulk move/copy/delete, scoped to the current listing.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [bulkDelete, setBulkDelete] = useState(false);
 
   const [mkdirOpen, setMkdirOpen] = useState(false);
@@ -144,6 +147,16 @@ export function Files() {
       setBulkDelete(false);
     },
   });
+
+  // Stream a .zip of the current selection via a download link (GET endpoint;
+  // the auth cookie rides along). Selection is left intact.
+  const downloadZip = () => {
+    const a = document.createElement('a');
+    a.href = api.zipUrl(path, [...selected]);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -505,6 +518,12 @@ export function Files() {
                 <button className="btn-secondary" onClick={() => setMoving(true)}>
                   <FolderInput className="h-4 w-4" /> Move
                 </button>
+                <button className="btn-secondary" onClick={() => setCopying(true)}>
+                  <Copy className="h-4 w-4" /> Copy
+                </button>
+                <button className="btn-secondary" onClick={downloadZip}>
+                  <FileArchive className="h-4 w-4" /> Download .zip
+                </button>
                 <button
                   className="btn-secondary text-red-600 dark:text-red-400"
                   onClick={() => setBulkDelete(true)}
@@ -568,6 +587,18 @@ export function Files() {
           onClose={() => setMoving(false)}
           onDone={() => {
             setMoving(false);
+            setSelected(new Set());
+          }}
+        />
+      )}
+
+      {copying && (
+        <CopyModal
+          basePath={path}
+          names={[...selected]}
+          onClose={() => setCopying(false)}
+          onDone={() => {
+            setCopying(false);
             setSelected(new Set());
           }}
         />
@@ -833,6 +864,84 @@ function MoveModal({
       </FormField>
       <p className="text-xs text-slate-400">
         The destination folder must already exist inside the jail.
+      </p>
+    </Modal>
+  );
+}
+
+function CopyModal({
+  basePath,
+  names,
+  onClose,
+  onDone,
+}: {
+  basePath: string;
+  names: string[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const qc = useQueryClient();
+  const [dest, setDest] = useState(basePath);
+  const [error, setError] = useState<string | null>(null);
+
+  const mut = useMutation({
+    mutationFn: async (target: string) => {
+      for (const n of names) {
+        await api.post<void>('/files/copy', {
+          from: joinPath(basePath, n),
+          to: joinPath(target, n),
+        });
+      }
+      return target;
+    },
+    onSuccess: (target) => {
+      qc.invalidateQueries({ queryKey: ['files', basePath] });
+      qc.invalidateQueries({ queryKey: ['files', target] });
+      onDone();
+    },
+    onError: (e) => setError(errMsg(e, 'Failed to copy')),
+  });
+
+  const onSubmit = () => {
+    setError(null);
+    const target = dest.trim().replace(/\/+$/, '') || FILES_ROOT;
+    if (!target.startsWith('/')) {
+      setError('Enter an absolute destination path.');
+      return;
+    }
+    mut.mutate(target);
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title={`Copy ${names.length} item${names.length === 1 ? '' : 's'}`}
+      footer={
+        <>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
+            Cancel
+          </button>
+          <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
+            {mut.isPending ? 'Copying…' : 'Copy'}
+          </button>
+        </>
+      }
+    >
+      <FormField label="Destination folder" required error={error ?? undefined}>
+        <input
+          className="input font-mono"
+          value={dest}
+          autoFocus
+          onChange={(e) => setDest(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && !mut.isPending && onSubmit()}
+          placeholder="/mnt/…"
+        />
+      </FormField>
+      <p className="text-xs text-slate-400">
+        The destination folder must already exist inside the jail. Existing files won't be
+        overwritten.
       </p>
     </Modal>
   );

@@ -10,6 +10,7 @@ import multer from "multer";
 import { z } from "zod";
 import { config } from "../config.js";
 import {
+  copyPath,
   deletePath,
   listDir,
   makeDir,
@@ -17,8 +18,10 @@ import {
   resolveFileForDownload,
   resolveFileForPreview,
   resolveUploadDir,
+  resolveZipSelection,
   searchDir,
 } from "../services/fsbrowse.js";
+import { spawnStream } from "../util/exec.js";
 import {
   PDF_PREVIEW_MAX_BYTES,
   TEXT_PREVIEW_BYTES,
@@ -207,5 +210,69 @@ filesRouter.post(
     const { from, to } = z.object({ from: pathSchema, to: pathSchema }).parse(req.body);
     const result = await renamePath(from, to);
     res.status(200).json(result);
+  }),
+);
+
+// POST /api/files/copy  {from,to}
+export const copyBodySchema = z.object({ from: pathSchema, to: pathSchema });
+filesRouter.post(
+  "/copy",
+  asyncHandler(async (req, res) => {
+    const { from, to } = copyBodySchema.parse(req.body);
+    const result = await copyPath(from, to);
+    res.status(200).json(result);
+  }),
+);
+
+// GET /api/files/zip?path=<dir>&names=a&names=b...  → streams a .zip of the
+// selection (each name a direct child of <dir>). A GET so the browser can fetch
+// it via a plain download link; read-only, so viewers may use it too.
+export const zipQuerySchema = z.object({
+  path: pathSchema,
+  names: z
+    .union([z.string(), z.array(z.string())])
+    .transform((v) => (Array.isArray(v) ? v : [v])),
+});
+filesRouter.get(
+  "/zip",
+  asyncHandler(async (req, res) => {
+    const { path: p, names } = zipQuerySchema.parse(req.query);
+    const { baseDir, names: safe } = await resolveZipSelection(p, names);
+
+    const filename = `${path.basename(baseDir) || "files"}.zip`;
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename.replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    );
+
+    // `-r` recurse dirs, `-y` store symlinks as links (never follow them out of
+    // the jail), `-q` quiet, `-` write the archive to stdout. cwd=baseDir so the
+    // vetted names are relative. No shell — args vector via spawnStream.
+    const child = spawnStream("zip", ["-r", "-y", "-q", "-", ...safe], { cwd: baseDir });
+
+    child.on("error", (err) => {
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      res.removeHeader("Content-Disposition");
+      const notFound = (err as NodeJS.ErrnoException).code === "ENOENT";
+      res.status(500).json({
+        error: {
+          code: notFound ? "zip_unavailable" : "zip_failed",
+          message: notFound
+            ? "The 'zip' tool is not installed on the host."
+            : "Failed to create the archive.",
+        },
+      });
+    });
+    child.stderr?.resume(); // drain stderr so the child never blocks on it
+    child.stdout?.pipe(res);
+
+    // If the client aborts the download, don't leave zip running.
+    res.on("close", () => {
+      if (!child.killed) child.kill();
+    });
   }),
 );

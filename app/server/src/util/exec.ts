@@ -130,6 +130,20 @@ export async function run(file: string, args: readonly string[] = [], opts: RunO
   });
 }
 
+/**
+ * Spawn a binary whose stdout should be STREAMED (not buffered) — e.g. piping
+ * `zip -` straight into an HTTP response. Same no-shell contract as `run`: the
+ * args vector is passed verbatim. Returns the ChildProcess so the caller owns
+ * piping, error handling, and killing it on client disconnect.
+ */
+export function spawnStream(
+  file: string,
+  args: readonly string[],
+  opts: { cwd?: string } = {},
+): ReturnType<typeof spawn> {
+  return spawn(file, args as string[], { cwd: opts.cwd, env: process.env });
+}
+
 function handleExecError(
   err: unknown,
   file: string,

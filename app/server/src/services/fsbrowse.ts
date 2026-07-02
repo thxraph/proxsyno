@@ -292,6 +292,58 @@ export async function deletePath(clientPath: string): Promise<void> {
   await fs.rm(target, { recursive: true, force: true });
 }
 
+export async function copyPath(fromClient: string, toClient: string): Promise<{ from: string; to: string }> {
+  const from = await resolveExistingInsideJail(fromClient);
+  if (from === ROOT) {
+    throw ApiError.forbidden("Refusing to copy the file browser root");
+  }
+  const to = await resolveParentInsideJail(toClient);
+  try {
+    // recursive handles dirs; errorOnExist refuses to clobber an existing target
+    // (force:false is required for errorOnExist to fire).
+    await fs.cp(from, to, { recursive: true, errorOnExist: true, force: false });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ERR_FS_CP_EEXIST" || code === "EEXIST") {
+      throw ApiError.conflict("Target already exists");
+    }
+    if (code === "ERR_FS_CP_EINVAL") {
+      throw ApiError.badRequest("Cannot copy a folder into itself");
+    }
+    throw err;
+  }
+  return { from, to };
+}
+
+/**
+ * Validate a zip selection: `baseClient` must be an existing jailed directory and
+ * every `name` a direct child of it (no slashes / traversal) whose realpath is
+ * still inside the jail. Returns the resolved base dir + the vetted names so the
+ * route can spawn `zip` with `cwd=baseDir` and relative names. `zip -y` stores
+ * nested symlinks as links (never follows them), so no content escapes the jail.
+ */
+export async function resolveZipSelection(
+  baseClient: string,
+  names: string[],
+): Promise<{ baseDir: string; names: string[] }> {
+  const baseDir = await resolveExistingInsideJail(baseClient);
+  const st = await fs.stat(baseDir);
+  if (!st.isDirectory()) {
+    throw ApiError.badRequest("Zip base is not a directory");
+  }
+  if (names.length === 0) {
+    throw ApiError.badRequest("No items selected");
+  }
+  for (const name of names) {
+    if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\0")) {
+      throw ApiError.badRequest("Invalid item name in selection");
+    }
+    // Confirms the child exists and its realpath stays inside the jail.
+    await resolveExistingInsideJail(path.join(baseDir, name));
+  }
+  return { baseDir, names };
+}
+
 export async function renamePath(fromClient: string, toClient: string): Promise<{ from: string; to: string }> {
   const from = await resolveExistingInsideJail(fromClient);
   if (from === ROOT) {

@@ -218,6 +218,8 @@ Mirrors the rsync backup jobs above, but each job runs `vzdump <vmid> --storage 
 - `POST /api/files/mkdir` `{path}` → `201`.
 - `POST /api/files/delete` `{path}` → `204` (recursive for dirs, still inside jail).
 - `POST /api/files/rename` `{from,to}` → `200`.
+- `POST /api/files/copy` `{from,to}` → `200 {from,to}`. Recursive copy (`fs.cp`), both paths jailed; refuses to overwrite an existing target (`409`) or copy a folder into itself (`400`). Writers only.
+- `GET /api/files/zip?path=<dir>&names=a&names=b…` → streams `application/zip` (`Content-Disposition: attachment`) of the selected `names` (each a **direct child** of the jailed `path` dir; slashes/`..`/non-existent/symlink-escaping names rejected). Built by the system `zip` tool run with `cwd=<dir>` and relative names (args array, no shell); `-y` stores nested symlinks as links so none is followed out of the jail. Read-only → viewers may use it. `500` if `zip` isn't installed.
 
 ## Frontend UX
 
