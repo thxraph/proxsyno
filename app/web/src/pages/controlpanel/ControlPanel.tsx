@@ -3,6 +3,7 @@ import {
   Archive,
   BatteryCharging,
   ChevronLeft,
+  Cloud,
   Container,
   DownloadCloud,
   FolderTree,
@@ -49,6 +50,7 @@ const SECTIONS: Section[] = [
     tiles: [
       { label: 'Shared Folders', desc: 'Samba shares & access', icon: FolderTree, app: 'shares' },
       { label: 'Users & Groups', desc: 'Accounts and membership', icon: Users, app: 'users' },
+      { label: 'WebDAV', desc: 'Mount files as a drive', icon: Cloud, app: 'webdav' },
     ],
   },
   {

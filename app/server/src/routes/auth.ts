@@ -4,7 +4,8 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { config } from "../config.js";
-import { getUserGroups, getUserPasswdEntry, pamLogin } from "../auth/pam.js";
+import { pamLogin } from "../auth/pam.js";
+import { resolveUser } from "../auth/roles.js";
 import {
   signSession,
   verifySession,
@@ -50,24 +51,6 @@ function cookieOptions() {
     path: "/",
     maxAge: config.sessionTtlSec * 1000,
   };
-}
-
-/**
- * Resolve a user's groups and role. `role` is null when the account may not sign
- * in at all: admin = root or admin-group member; viewer = a member of the
- * (optional) viewer group who is not an admin.
- */
-async function resolveUser(
-  username: string,
-): Promise<{ groups: string[]; role: Role | null }> {
-  const groups = await getUserGroups(username);
-  const pw = await getUserPasswdEntry(username);
-  const isRoot = pw?.uid === 0;
-  const isAdmin = groups.includes(config.adminGroup) || (config.allowRoot && isRoot);
-  let role: Role | null = null;
-  if (isAdmin) role = "admin";
-  else if (config.viewerGroup && groups.includes(config.viewerGroup)) role = "viewer";
-  return { groups, role };
 }
 
 /** Register a session, set the cookie, and respond `{ user }`. */

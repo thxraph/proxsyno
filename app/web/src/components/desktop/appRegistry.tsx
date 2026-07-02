@@ -9,6 +9,7 @@ import {
   Cpu,
   Download,
   FolderOpen,
+  Cloud,
   HardDrive,
   Image as ImageIcon,
   LayoutDashboard,
@@ -70,6 +71,9 @@ const ControlPanel = lazy(() =>
 );
 const UpsSettings = lazy(() =>
   import('../../pages/controlpanel/UpsSettings').then((m) => ({ default: m.UpsSettings })),
+);
+const WebdavSettings = lazy(() =>
+  import('../../pages/controlpanel/WebdavSettings').then((m) => ({ default: m.WebdavSettings })),
 );
 
 export interface AppDef {
@@ -139,6 +143,14 @@ export const APPS: AppDef[] = [
     icon: BatteryCharging,
     component: UpsSettings,
     defaultSize: { w: 760, h: 640 },
+    hidden: true,
+  },
+  {
+    key: 'webdav',
+    title: 'WebDAV',
+    icon: Cloud,
+    component: WebdavSettings,
+    defaultSize: { w: 760, h: 620 },
     hidden: true,
   },
   {

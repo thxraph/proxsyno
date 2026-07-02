@@ -221,6 +221,12 @@ Mirrors the rsync backup jobs above, but each job runs `vzdump <vmid> --storage 
 - `POST /api/files/copy` `{from,to}` → `200 {from,to}`. Recursive copy (`fs.cp`), both paths jailed; refuses to overwrite an existing target (`409`) or copy a folder into itself (`400`). Writers only.
 - `GET /api/files/zip?path=<dir>&names=a&names=b…` → streams `application/zip` (`Content-Disposition: attachment`) of the selected `names` (each a **direct child** of the jailed `path` dir; slashes/`..`/non-existent/symlink-escaping names rejected). Built by the system `zip` tool run with `cwd=<dir>` and relative names (args array, no shell); `-y` stores nested symlinks as links so none is followed out of the jail. Read-only → viewers may use it. `500` if `zip` isn't installed.
 
+### WebDAV service (`/webdav`, NOT under `/api`)
+A WebDAV mount exposing the **same jailed tree** as the file browser (`FILES_ROOT`), so the NAS can be mounted as a network drive in Finder / Explorer / rclone / davfs2. Mounted at `/webdav` **before** the JSON body parser (PROPFIND/PUT bodies arrive raw); path resolution reuses fsbrowse's `resolve*InsideJail`, so the realpath/symlink-escape guarantees are identical to the browser. Not part of the JSON API contract (no OpenAPI entry).
+- **Auth:** HTTP **Basic** against the host PAM stack (same credentials as web login), same admin/viewer policy. Failures feed the shared brute-force limiter; a short-lived (60s) in-memory cache of *successful* credential hashes avoids a PAM round-trip on every request in a client's burst. Accounts with **2FA enabled are refused** (password-only Basic auth must not bypass a second factor). Viewers get a read-only mount (write methods → `403`).
+- **Methods:** `OPTIONS` (advertises `DAV: 1, 2`), `PROPFIND` (Depth 0/1; infinity capped to 1), `GET`/`HEAD`, `PUT`, `DELETE`, `MKCOL`, `MOVE`, `COPY`, `PROPPATCH` (acknowledged, not persisted), and minimal `LOCK`/`UNLOCK` (opaque tokens, not strictly enforced — advertises class 2 so Finder mounts read-write). Symlinks are omitted from listings; a plain-browser `GET` on a collection returns a simple HTML index.
+- Surfaced in Control Panel → **File Sharing → WebDAV** (connection URL + per-client instructions).
+
 ## Frontend UX
 
 DSM-like but clean and modern (don't pixel-copy Synology — own look):

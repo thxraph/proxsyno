@@ -23,6 +23,7 @@ import { storageRouter } from "./routes/storage.js";
 import { sharesRouter } from "./routes/shares.js";
 import { usersRouter, groupsRouter } from "./routes/users.js";
 import { filesRouter } from "./routes/files.js";
+import { webdavRouter } from "./routes/webdav.js";
 import { proxmoxRouter } from "./routes/proxmox.js";
 import { pveRouter } from "./routes/pve.js";
 import { dockerRouter } from "./routes/docker.js";
@@ -67,6 +68,10 @@ app.disable("x-powered-by");
 
 // Defensive response headers on every response (SPA, static assets, and API).
 app.use(securityHeaders);
+
+// WebDAV mount. Placed BEFORE the JSON/urlencoded parsers so PROPFIND/PUT bodies
+// reach the handler untouched; it does its own Basic auth (no cookie/JSON needed).
+app.use("/webdav", webdavRouter);
 
 // Body parsers with conservative limits (file uploads bypass these via multer).
 app.use(express.json({ limit: "256kb" }));
