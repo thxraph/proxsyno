@@ -5,6 +5,7 @@ import {
   Download,
   File as FileIcon,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   HardDrive,
@@ -32,7 +33,13 @@ export function Files() {
   const qc = useQueryClient();
   const [path, setPath] = useState(FILES_ROOT);
   const [dragging, setDragging] = useState(false);
+  const [uploadPct, setUploadPct] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Multi-select for bulk move/delete, scoped to the current listing.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [moving, setMoving] = useState(false);
+  const [bulkDelete, setBulkDelete] = useState(false);
 
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileEntry | null>(null);
@@ -68,7 +75,10 @@ export function Files() {
   // not the current `path` state — the user may have navigated away meanwhile.
   const uploadMut = useMutation({
     mutationFn: ({ files, dir }: { files: File[]; dir: string }) =>
-      api.upload(`/files/upload?path=${encodeURIComponent(dir)}`, files),
+      api.upload(`/files/upload?path=${encodeURIComponent(dir)}`, files, {
+        onProgress: setUploadPct,
+      }),
+    onMutate: () => setUploadPct(0),
     onSuccess: (_data, { dir }) => qc.invalidateQueries({ queryKey: ['files', dir] }),
   });
 
@@ -88,6 +98,34 @@ export function Files() {
     setPath(hit.type === 'dir' ? hit.path : parentPath(hit.path));
   };
 
+  const entries = listQ.data?.entries ?? [];
+
+  // Selection is per-folder; drop it when navigating.
+  useEffect(() => setSelected(new Set()), [path]);
+
+  const toggleSelect = (name: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  const toggleSelectAll = () =>
+    setSelected((prev) =>
+      prev.size === entries.length ? new Set() : new Set(entries.map((e) => e.name)),
+    );
+
+  const bulkDeleteMut = useMutation({
+    mutationFn: async (names: string[]) => {
+      for (const n of names) await api.post<void>('/files/delete', { path: joinPath(path, n) });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['files', path] });
+      setSelected(new Set());
+      setBulkDelete(false);
+    },
+  });
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
@@ -98,6 +136,31 @@ export function Files() {
   const segments = path.replace(/\/+$/, '').split('/').filter(Boolean);
 
   const columns: Column<FileEntry>[] = [
+    {
+      key: 'select',
+      header: (
+        <input
+          type="checkbox"
+          className="cursor-pointer accent-accent-500"
+          aria-label="Select all"
+          checked={entries.length > 0 && selected.size === entries.length}
+          ref={(el) => {
+            if (el) el.indeterminate = selected.size > 0 && selected.size < entries.length;
+          }}
+          onChange={toggleSelectAll}
+        />
+      ),
+      className: 'w-8',
+      render: (e) => (
+        <input
+          type="checkbox"
+          className="cursor-pointer accent-accent-500"
+          aria-label={`Select ${e.name}`}
+          checked={selected.has(e.name)}
+          onChange={() => toggleSelect(e.name)}
+        />
+      ),
+    },
     {
       key: 'name',
       header: 'Name',
@@ -340,6 +403,21 @@ export function Files() {
         </div>
       )}
 
+      {uploadMut.isPending && (
+        <div className="mb-3">
+          <div className="mb-1 flex justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>Uploading…</span>
+            <span className="tabular-nums">{uploadPct}%</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-accent-500 transition-all"
+              style={{ width: `${uploadPct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Drop zone wrapper */}
       <div
         onDragOver={(e) => {
@@ -381,6 +459,30 @@ export function Files() {
           )
         ) : (
           <>
+            {selected.size > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-accent-50 px-3 py-2 text-sm dark:bg-accent-500/10">
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  {selected.size} selected
+                </span>
+                <div className="flex-1" />
+                <button className="btn-secondary" onClick={() => setMoving(true)}>
+                  <FolderInput className="h-4 w-4" /> Move
+                </button>
+                <button
+                  className="btn-secondary text-red-600 dark:text-red-400"
+                  onClick={() => setBulkDelete(true)}
+                >
+                  <Trash2 className="h-4 w-4" /> Delete
+                </button>
+                <button
+                  className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                  onClick={() => setSelected(new Set())}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
             {path !== FILES_ROOT && (
               <button
                 className="mb-3 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-accent-600 dark:text-slate-400"
@@ -413,6 +515,33 @@ export function Files() {
       {renaming && (
         <RenameModal basePath={path} entry={renaming} onClose={() => setRenaming(null)} />
       )}
+
+      {moving && (
+        <MoveModal
+          basePath={path}
+          names={[...selected]}
+          onClose={() => setMoving(false)}
+          onDone={() => {
+            setMoving(false);
+            setSelected(new Set());
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={bulkDelete}
+        title="Delete items"
+        message={
+          <>
+            Delete <strong>{selected.size}</strong> selected item{selected.size === 1 ? '' : 's'}?
+            This cannot be undone.
+          </>
+        }
+        confirmLabel="Delete"
+        busy={bulkDeleteMut.isPending}
+        onCancel={() => setBulkDelete(false)}
+        onConfirm={() => bulkDeleteMut.mutate([...selected])}
+      />
 
       <ConfirmDialog
         open={!!toDelete}
@@ -490,6 +619,87 @@ function MkdirModal({ basePath, onClose }: { basePath: string; onClose: () => vo
       </FormField>
       <p className="text-xs text-slate-400">
         Created inside <span className="font-mono">{basePath}</span>
+      </p>
+    </Modal>
+  );
+}
+
+function MoveModal({
+  basePath,
+  names,
+  onClose,
+  onDone,
+}: {
+  basePath: string;
+  names: string[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const qc = useQueryClient();
+  const [dest, setDest] = useState(basePath);
+  const [error, setError] = useState<string | null>(null);
+
+  const mut = useMutation({
+    mutationFn: async (target: string) => {
+      for (const n of names) {
+        await api.post<void>('/files/rename', {
+          from: joinPath(basePath, n),
+          to: joinPath(target, n),
+        });
+      }
+      return target;
+    },
+    onSuccess: (target) => {
+      qc.invalidateQueries({ queryKey: ['files', basePath] });
+      qc.invalidateQueries({ queryKey: ['files', target] });
+      onDone();
+    },
+    onError: (e) => setError(errMsg(e, 'Failed to move')),
+  });
+
+  const onSubmit = () => {
+    setError(null);
+    const target = dest.trim().replace(/\/+$/, '') || FILES_ROOT;
+    if (!target.startsWith('/')) {
+      setError('Enter an absolute destination path.');
+      return;
+    }
+    if (target === basePath.replace(/\/+$/, '')) {
+      setError('Choose a different destination folder.');
+      return;
+    }
+    mut.mutate(target);
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title={`Move ${names.length} item${names.length === 1 ? '' : 's'}`}
+      footer={
+        <>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
+            Cancel
+          </button>
+          <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
+            {mut.isPending ? 'Moving…' : 'Move'}
+          </button>
+        </>
+      }
+    >
+      <FormField label="Destination folder" required error={error ?? undefined}>
+        <input
+          className="input font-mono"
+          value={dest}
+          autoFocus
+          onChange={(e) => setDest(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && !mut.isPending && onSubmit()}
+          placeholder="/mnt/…"
+        />
+      </FormField>
+      <p className="text-xs text-slate-400">
+        The destination folder must already exist inside the jail.
       </p>
     </Modal>
   );

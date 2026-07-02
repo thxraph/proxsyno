@@ -101,17 +101,51 @@ export const api = {
     request<T>('PUT', path, body, opts),
   del: <T>(path: string, opts?: RequestOptions) => request<T>('DELETE', path, undefined, opts),
 
-  // Multipart upload (used by Files page). Browser sets the boundary header.
-  upload: async (path: string, files: File[], opts: RequestOptions = {}): Promise<void> => {
+  // Multipart upload (used by Files page). Uses XHR rather than fetch so we can
+  // report upload progress; browser sets the multipart boundary header.
+  upload: (
+    path: string,
+    files: File[],
+    opts: RequestOptions & { onProgress?: (pct: number) => void } = {},
+  ): Promise<void> => {
     const form = new FormData();
     for (const f of files) form.append('files', f, f.name);
-    const res = await fetch(`${BASE}${path}`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-      signal: opts.signal,
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${BASE}${path}`);
+      xhr.withCredentials = true;
+      if (opts.onProgress) {
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) opts.onProgress!(Math.round((e.loaded / e.total) * 100));
+        };
+      }
+      if (opts.signal) {
+        if (opts.signal.aborted) return reject(new ApiError(0, 'aborted', 'Upload aborted'));
+        opts.signal.addEventListener('abort', () => xhr.abort(), { once: true });
+      }
+      xhr.onload = () => {
+        if (xhr.status === 401 && !opts.noAuthRedirect) {
+          redirectToLogin();
+          return reject(new ApiError(401, 'unauthorized', 'Session expired'));
+        }
+        if (xhr.status >= 200 && xhr.status < 300) return resolve();
+        let code = 'unknown';
+        let message = xhr.statusText || 'Upload failed';
+        try {
+          const body = JSON.parse(xhr.responseText) as Partial<ApiErrorBody>;
+          if (body?.error) {
+            code = body.error.code ?? code;
+            message = body.error.message ?? message;
+          }
+        } catch {
+          // non-JSON error body; keep defaults
+        }
+        reject(new ApiError(xhr.status, code, message));
+      };
+      xhr.onerror = () => reject(new ApiError(0, 'network', 'Network error during upload'));
+      xhr.onabort = () => reject(new ApiError(0, 'aborted', 'Upload aborted'));
+      xhr.send(form);
     });
-    await handle<void>(res, opts);
   },
 
   // Returns an absolute URL for streaming downloads (used in <a href>).
