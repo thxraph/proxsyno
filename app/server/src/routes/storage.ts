@@ -9,6 +9,7 @@ import {
   failMember,
   getSmart,
   listBlockDevices,
+  listBtrfsFilesystems,
   listRaidArrays,
   listZfsPools,
   removeMember,
@@ -135,6 +136,14 @@ storageRouter.get(
   "/zfs",
   asyncHandler(async (_req, res) => {
     res.json(await listZfsPools());
+  }),
+);
+
+// GET /api/storage/btrfs
+storageRouter.get(
+  "/btrfs",
+  asyncHandler(async (_req, res) => {
+    res.json(await listBtrfsFilesystems());
   }),
 );
 

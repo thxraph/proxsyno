@@ -387,6 +387,36 @@ export async function addReplacement(array: string, device: string): Promise<Rai
 // ZFS
 // ---------------------------------------------------------------------------
 
+/** Scrub / resilver state parsed from the `scan:` line of `zpool status`. */
+export interface ZfsScrub {
+  /** none = never run/none requested. */
+  state: "none" | "scrubbing" | "resilvering" | "finished" | "canceled";
+  /** 0-100 while a scrub/resilver is in progress. */
+  progressPct?: number;
+  /** epoch ms of the last completed scrub/resilver. */
+  completedMs?: number;
+  /** errors repaired/reported by the last completed scan. */
+  errors?: number;
+}
+
+/** One row of the `zpool status` config tree (pool root, vdev, or leaf disk). */
+export interface ZfsVdev {
+  name: string;
+  state: string;
+  read: number;
+  write: number;
+  cksum: number;
+  /** indentation depth in the config tree (0 = pool root). */
+  depth: number;
+}
+
+export interface ZfsStatus {
+  scrub: ZfsScrub;
+  vdevs: ZfsVdev[];
+  /** pool-level "errors:" summary, e.g. "No known data errors". */
+  errors?: string;
+}
+
 export interface ZfsPool {
   pool: string;
   sizeBytes: number;
@@ -394,15 +424,117 @@ export interface ZfsPool {
   freeBytes: number;
   health: string;
   capPct: number;
+  /** Enriched from `zpool status <pool>` (best-effort). */
+  scrub?: ZfsScrub;
+  vdevs?: ZfsVdev[];
+  errors?: string;
 }
 
-/** `zpool list -Hp` → parseable columns. Empty if zfs absent. */
+/**
+ * Parse a ctime-style date such as "Sun Jul  1 03:12:34 2026" (as emitted by
+ * zpool/btrfs) into epoch ms. Whitespace is collapsed so the double space
+ * before a single-digit day doesn't trip the parser. Returns undefined if
+ * unparseable.
+ */
+function parseCtimeDate(s: string): number | undefined {
+  const t = Date.parse(s.trim().replace(/\s+/g, " "));
+  return Number.isFinite(t) ? t : undefined;
+}
+
+/** Parse a single `zpool status` "scan:" paragraph. Pure. */
+function parseZfsScan(text: string): ZfsScrub {
+  if (/none requested/i.test(text)) return { state: "none" };
+
+  const isResilver = /resilver/i.test(text);
+
+  if (/in progress/i.test(text)) {
+    const scrub: ZfsScrub = { state: isResilver ? "resilvering" : "scrubbing" };
+    const pct = text.match(/([\d.]+)%\s*done/);
+    if (pct) scrub.progressPct = Number.parseFloat(pct[1]!);
+    return scrub;
+  }
+  if (/canceled/i.test(text)) return { state: "canceled" };
+
+  // Completed: "scrub repaired 0B in 00:12:34 with 0 errors on <date>" or
+  // "resilvered 1.23G in 00:05:00 with 0 errors on <date>".
+  const scrub: ZfsScrub = { state: "finished" };
+  const errors = text.match(/with\s+(\d+)\s+errors/i);
+  if (errors) scrub.errors = Number.parseInt(errors[1]!, 10);
+  const on = text.match(/\bon\s+(.+)$/i);
+  if (on) {
+    const ms = parseCtimeDate(on[1]!);
+    if (ms !== undefined) scrub.completedMs = ms;
+  }
+  return scrub;
+}
+
+/**
+ * Parse `zpool status <pool>` into scrub state + the vdev config tree. Pure (no
+ * I/O) so it can be unit-tested against captured fixtures.
+ */
+export function parseZpoolStatus(stdout: string): ZfsStatus {
+  const status: ZfsStatus = { scrub: { state: "none" }, vdevs: [] };
+  const lines = stdout.split("\n");
+
+  // --- scan: paragraph (wraps onto following indented lines) ---
+  const scanIdx = lines.findIndex((l) => /^\s*scan:/.test(l));
+  if (scanIdx !== -1) {
+    let scanText = lines[scanIdx]!.replace(/^\s*scan:\s*/, "");
+    for (let i = scanIdx + 1; i < lines.length; i++) {
+      const l = lines[i]!;
+      if (l.trim() === "" || /^\s*\S+:/.test(l)) break; // next key or blank ends the paragraph
+      scanText += " " + l.trim();
+    }
+    status.scrub = parseZfsScan(scanText);
+  }
+
+  // --- config: vdev table (NAME STATE READ WRITE CKSUM) ---
+  const headerIdx = lines.findIndex((l) => /NAME\s+STATE\s+READ\s+WRITE\s+CKSUM/.test(l));
+  if (headerIdx !== -1) {
+    const raw: { indent: number; name: string; state: string; r: number; w: number; c: number }[] = [];
+    for (let i = headerIdx + 1; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (line.trim() === "" || /^\s*errors:/.test(line)) break;
+      const m = line.match(/^(\s*)(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)/);
+      if (!m) continue;
+      raw.push({
+        indent: m[1]!.replace(/\t/g, "  ").length,
+        name: m[2]!,
+        state: m[3]!,
+        r: Number.parseInt(m[4]!, 10),
+        w: Number.parseInt(m[5]!, 10),
+        c: Number.parseInt(m[6]!, 10),
+      });
+    }
+    // Depth is relative to the shallowest (pool root) row; each level indents ~2 cols.
+    const base = raw.length ? Math.min(...raw.map((v) => v.indent)) : 0;
+    for (const v of raw) {
+      status.vdevs.push({
+        name: v.name,
+        state: v.state,
+        read: v.r,
+        write: v.w,
+        cksum: v.c,
+        depth: Math.max(0, Math.round((v.indent - base) / 2)),
+      });
+    }
+  }
+
+  // --- pool-level errors line ---
+  const errLine = stdout.match(/^\s*errors:\s*(.+)$/m);
+  if (errLine) status.errors = errLine[1]!.trim();
+
+  return status;
+}
+
+/** `zpool list -Hp` → parseable columns, enriched with `zpool status`. Empty if zfs absent. */
 export async function listZfsPools(): Promise<ZfsPool[]> {
+  let pools: ZfsPool[];
   try {
     // -H no header, -p parseable (exact bytes / integer percent).
     // -o pins column order so parsing is stable.
     const { stdout } = await run("zpool", ["list", "-Hp", "-o", "name,size,alloc,free,capacity,health"]);
-    const pools: ZfsPool[] = [];
+    pools = [];
     for (const line of stdout.split("\n")) {
       if (!line.trim()) continue;
       const [name, size, alloc, free, cap, health] = line.split("\t");
@@ -415,12 +547,185 @@ export async function listZfsPools(): Promise<ZfsPool[]> {
         health: health ?? "UNKNOWN",
       });
     }
-    return pools;
   } catch (err) {
     if (err instanceof CommandNotFoundError) return [];
     // zpool exists but no pools / not loaded → treat as empty.
     return [];
   }
+
+  // Enrich each pool with scrub state + vdev tree. Best-effort, in parallel.
+  // Pool names come from `zpool list`, not user input, but still passed as args.
+  await Promise.all(
+    pools.map(async (p) => {
+      try {
+        const { stdout } = await run("zpool", ["status", p.pool]);
+        const st = parseZpoolStatus(stdout);
+        p.scrub = st.scrub;
+        p.vdevs = st.vdevs;
+        if (st.errors) p.errors = st.errors;
+      } catch {
+        /* zpool status failed — keep the list-derived fields */
+      }
+    }),
+  );
+  return pools;
+}
+
+// ---------------------------------------------------------------------------
+// btrfs
+// ---------------------------------------------------------------------------
+
+export interface BtrfsDevice {
+  devid: number;
+  sizeBytes: number;
+  usedBytes: number;
+  path: string;
+}
+
+export interface BtrfsScrubStatus {
+  /** finished | running | aborted | interrupted | never | unknown */
+  state: string;
+  startedMs?: number;
+  /** Raw "Error summary" text (e.g. "no errors found"). */
+  errorSummary?: string;
+  hasErrors: boolean;
+}
+
+export interface BtrfsFilesystem {
+  uuid: string;
+  label?: string;
+  /** Sum of member device sizes (raw capacity, before the profile's redundancy). */
+  sizeBytes: number;
+  /** FS bytes used. */
+  usedBytes: number;
+  mountpoint?: string;
+  devices: BtrfsDevice[];
+  scrub?: BtrfsScrubStatus;
+}
+
+/**
+ * Parse `btrfs filesystem show --raw` (bytes, not human units). Pure so it can
+ * be unit-tested against captured fixtures.
+ */
+export function parseBtrfsShow(stdout: string): BtrfsFilesystem[] {
+  const fss: BtrfsFilesystem[] = [];
+  let cur: BtrfsFilesystem | null = null;
+  for (const raw of stdout.split("\n")) {
+    const line = raw.trim();
+    // "Label: 'data'  uuid: <uuid>" or "Label: none  uuid: <uuid>"
+    const label = line.match(/^Label:\s*(?:'([^']*)'|none)\s+uuid:\s*(\S+)/i);
+    if (label) {
+      cur = { uuid: label[2]!, sizeBytes: 0, usedBytes: 0, devices: [] };
+      if (label[1]) cur.label = label[1];
+      fss.push(cur);
+      continue;
+    }
+    if (!cur) continue;
+    const used = line.match(/Total devices\s+\d+\s+FS bytes used\s+(\d+)/i);
+    if (used) {
+      cur.usedBytes = Number.parseInt(used[1]!, 10);
+      continue;
+    }
+    const dev = line.match(/devid\s+(\d+)\s+size\s+(\d+)\s+used\s+(\d+)\s+path\s+(\S+)/i);
+    if (dev) {
+      const d: BtrfsDevice = {
+        devid: Number.parseInt(dev[1]!, 10),
+        sizeBytes: Number.parseInt(dev[2]!, 10),
+        usedBytes: Number.parseInt(dev[3]!, 10),
+        path: dev[4]!,
+      };
+      cur.devices.push(d);
+      cur.sizeBytes += d.sizeBytes;
+    }
+  }
+  return fss;
+}
+
+/**
+ * Parse `btrfs scrub status <mnt>`. Handles both the current key/value layout
+ * and the older prose format. Pure.
+ */
+export function parseBtrfsScrubStatus(stdout: string): BtrfsScrubStatus {
+  const st: BtrfsScrubStatus = { state: "unknown", hasErrors: false };
+
+  const status = stdout.match(/Status:\s*(\S+)/i);
+  if (status) st.state = status[1]!.toLowerCase();
+  else if (/no stats available|never/i.test(stdout)) st.state = "never";
+  else if (/finished after/i.test(stdout)) st.state = "finished";
+  else if (/\brunning\b/i.test(stdout)) st.state = "running";
+  else if (/aborted/i.test(stdout)) st.state = "aborted";
+
+  const started =
+    stdout.match(/Scrub started:\s*(.+)/i) || stdout.match(/scrub started at\s+(.+?)\s+and\b/i);
+  if (started) {
+    const ms = parseCtimeDate(started[1]!);
+    if (ms !== undefined) st.startedMs = ms;
+  }
+
+  const summary = stdout.match(/Error summary:\s*(.+)/i);
+  if (summary) {
+    st.errorSummary = summary[1]!.trim();
+    st.hasErrors = !/no errors/i.test(summary[1]!);
+  } else {
+    const withErr = stdout.match(/with\s+(\d+)\s+errors/i);
+    if (withErr) {
+      const n = Number.parseInt(withErr[1]!, 10);
+      st.hasErrors = n > 0;
+      st.errorSummary = `${n} errors`;
+    }
+  }
+  return st;
+}
+
+/** Map btrfs device path → mountpoint from /proc/mounts (octal-escaped spaces decoded). */
+async function readBtrfsMounts(): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  try {
+    const data = await fs.readFile("/proc/mounts", "utf8");
+    for (const line of data.split("\n")) {
+      const [src, mnt, type] = line.split(" ");
+      if (type === "btrfs" && src && mnt) map.set(src, mnt.replace(/\\040/g, " "));
+    }
+  } catch {
+    /* /proc/mounts unreadable — no mountpoints */
+  }
+  return map;
+}
+
+/**
+ * List btrfs filesystems (`btrfs filesystem show --raw`), then enrich each with
+ * its mountpoint and `btrfs scrub status`. Degrades to [] when btrfs is absent.
+ */
+export async function listBtrfsFilesystems(): Promise<BtrfsFilesystem[]> {
+  let showOut: string;
+  try {
+    const { stdout } = await run("btrfs", ["filesystem", "show", "--raw"]);
+    showOut = stdout;
+  } catch (err) {
+    if (err instanceof CommandNotFoundError) return [];
+    // btrfs present but errored (e.g. no filesystems) → treat as empty.
+    return [];
+  }
+
+  const fss = parseBtrfsShow(showOut);
+  if (fss.length === 0) return fss;
+
+  const mounts = await readBtrfsMounts();
+  await Promise.all(
+    fss.map(async (f) => {
+      const mnt = f.devices.map((d) => mounts.get(d.path)).find((m) => m);
+      if (!mnt) return;
+      f.mountpoint = mnt;
+      try {
+        // scrub status returns non-zero when a scrub was cancelled; tolerate it.
+        const { stdout } = await run("btrfs", ["scrub", "status", mnt], { allowNonZeroExit: true });
+        f.scrub = parseBtrfsScrubStatus(stdout);
+      } catch {
+        /* best-effort */
+      }
+    }),
+  );
+  return fss;
 }
 
 // ---------------------------------------------------------------------------
