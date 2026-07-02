@@ -8,6 +8,7 @@ import {
   deleteNfsExport,
   deleteSmbShare,
   listShares,
+  smbShareUsage,
   upsertNfsExport,
   upsertSmbShare,
   type NfsExport,
@@ -37,6 +38,8 @@ const smbBodySchema = z.object({
   readList: z.array(principalSchema).max(256).optional(),
   recycle: z.boolean().optional(),
   timeMachine: z.boolean().optional(),
+  // Soft usage limit in bytes (0 = none). Advisory display only, not enforced.
+  quotaBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 // Body for PUT does not include the name (taken from the URL param).
@@ -65,6 +68,7 @@ function toSmbShare(name: string, body: z.infer<typeof smbUpdateSchema>): SmbSha
     readList: body.readList ?? [],
     recycle: body.recycle ?? false,
     timeMachine: body.timeMachine ?? false,
+    ...(body.quotaBytes && body.quotaBytes > 0 ? { quotaBytes: body.quotaBytes } : {}),
     managed: true, // anything written through this path lives inside our markers
   };
 }
@@ -95,6 +99,16 @@ sharesRouter.put(
     const body = smbUpdateSchema.parse(req.body);
     const share = await upsertSmbShare(toSmbShare(name, body));
     res.status(200).json({ share });
+  }),
+);
+
+// GET /api/shares/smb/:name/usage → { usedBytes } via `du -sb` on the share path.
+sharesRouter.get(
+  "/smb/:name/usage",
+  asyncHandler(async (req, res) => {
+    const name = nameSchema.parse(req.params.name);
+    const usedBytes = await smbShareUsage(name);
+    res.json({ usedBytes });
   }),
 );
 

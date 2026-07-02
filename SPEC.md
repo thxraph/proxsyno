@@ -163,9 +163,10 @@ Mirrors the rsync backup jobs above, but each job runs `vzdump <vmid> --storage 
 - `POST   /api/guest-backups/:name/run` → runs the job now (in-process) and returns the `{startMs, endMs, ok, exitCode, message?}` record. The same `runGuestBackupJob` is invoked by the timer via `guestbackup-run.js`, so scheduled and manual runs record history identically.
 
 ### Shares
-- `GET    /api/shares` → `{smb:[{name, path, comment?, readOnly, guestOk, validUsers:string[], readList:string[], recycle:boolean, timeMachine:boolean, managed:boolean}], nfs:[{path, clients:[{host, options}]}]}`. Lists ALL smb.conf share sections (minus Samba's special `global`/`homes`/`printers`/`print$`); `managed:false` marks hand-authored shares outside proxsyno's markers (surfaced read-only — the UI hides edit/delete). `readList` are users/`@groups` forced read-only; `recycle` reflects a `vfs objects = recycle` block; `timeMachine` reflects a `fruit` VFS / `fruit:time machine = yes` block. `POST`/`PUT` refuse to shadow an unmanaged section of the same name (409).
-- `POST   /api/shares/smb` `{name, path, comment?, readOnly?, guestOk?, validUsers?:string[], readList?:string[], recycle?:boolean, timeMachine?:boolean}` → `201 {share}`. Writes a managed block in `/etc/samba/smb.conf` and reloads smbd. `validUsers`/`readList` entries accept `name` or `@group`. When `recycle` is set, deletions move to `<path>/.recycle` (keeptree + versions). When `timeMachine` is set, the share gains the `catia fruit streams_xattr` VFS and is advertised to macOS Time Machine (`fruit:model = TimeCapsule`); if both are set they share one merged `vfs objects` line.
-- `PUT    /api/shares/smb/:name` → update.
+- `GET    /api/shares` → `{smb:[{name, path, comment?, readOnly, guestOk, validUsers:string[], readList:string[], recycle:boolean, timeMachine:boolean, quotaBytes?:number, managed:boolean}], nfs:[{path, clients:[{host, options}]}]}`. Lists ALL smb.conf share sections (minus Samba's special `global`/`homes`/`printers`/`print$`); `managed:false` marks hand-authored shares outside proxsyno's markers (surfaced read-only — the UI hides edit/delete). `readList` are users/`@groups` forced read-only; `recycle` reflects a `vfs objects = recycle` block; `timeMachine` reflects a `fruit` VFS / `fruit:time machine = yes` block. `POST`/`PUT` refuse to shadow an unmanaged section of the same name (409).
+- `POST   /api/shares/smb` `{name, path, comment?, readOnly?, guestOk?, validUsers?:string[], readList?:string[], recycle?:boolean, timeMachine?:boolean, quotaBytes?:number}` → `201 {share}`. Writes a managed block in `/etc/samba/smb.conf` and reloads smbd. `validUsers`/`readList` entries accept `name` or `@group`. When `recycle` is set, deletions move to `<path>/.recycle` (keeptree + versions). When `timeMachine` is set, the share gains the `catia fruit streams_xattr` VFS and is advertised to macOS Time Machine (`fruit:model = TimeCapsule`); if both are set they share one merged `vfs objects` line.
+- `PUT    /api/shares/smb/:name` → update. `quotaBytes` is a soft (advisory) usage limit, `0`/absent = none; persisted as a `# proxsyno:quota-bytes = N` comment inside the managed block. It is NOT enforced by the kernel/FS — display/warning only.
+- `GET    /api/shares/smb/:name/usage` → `{usedBytes}`. Runs `du -sb` on the share's configured path (looked up server-side, jailed to that dir) with a bounded timeout. Used by the UI to render a usage bar against `quotaBytes` (rose "Over limit" badge when exceeded). Poll lazily / cache client-side.
 - `DELETE /api/shares/smb/:name` → `204`.
 - `POST   /api/shares/nfs` `{path, clients:[{host, options?}]}` → manage `/etc/exports`, run `exportfs -ra`.
 - `DELETE /api/shares/nfs?path=...` → `204`.
@@ -225,7 +226,8 @@ DSM-like but clean and modern (don't pixel-copy Synology — own look):
 
 ## Out of scope for MVP (leave TODOs)
 
-HTTPS/TLS termination (document a reverse proxy), 2FA, quotas, snapshots UI,
+HTTPS/TLS termination (document a reverse proxy), 2FA, quota ENFORCEMENT
+(kernel/FS quotas — a soft-limit usage display exists, see Shares), snapshots UI,
 Docker/app store, multi-host. Note these in docs/roadmap.
 
 ---

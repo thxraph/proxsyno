@@ -7,11 +7,12 @@ import type {
   NasUser,
   NfsExport,
   NfsExportInput,
+  ShareUsage,
   SharesResponse,
   SmbShare,
   SmbShareInput,
 } from '../lib/types';
-import { cx } from '../lib/format';
+import { cx, formatBytes } from '../lib/format';
 import { NAME_RE } from '../lib/validate';
 import { PageHeader } from '../components/PageHeader';
 import { SubmitError } from '../components/SubmitError';
@@ -21,6 +22,9 @@ import { Modal } from '../components/Modal';
 import { FormField } from '../components/FormField';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../components/states';
+import { ProgressBar } from '../components/ProgressBar';
+
+const GIB = 1024 ** 3;
 
 type Tab = 'smb' | 'nfs';
 
@@ -139,6 +143,11 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
         ),
     },
     {
+      key: 'usage',
+      header: 'Usage',
+      render: (s) => <UsageCell share={s} />,
+    },
+    {
       key: 'actions',
       header: '',
       align: 'right',
@@ -213,6 +222,45 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
   );
 }
 
+// Lazily-measured per-share usage. `du -sb` can be slow on big trees, so we cache
+// the result for 60s (staleTime) and never spam the endpoint on re-renders.
+function UsageCell({ share }: { share: SmbShare }) {
+  const usageQ = useQuery({
+    queryKey: ['share-usage', share.name],
+    queryFn: () => api.get<ShareUsage>(`/shares/smb/${encodeURIComponent(share.name)}/usage`),
+    enabled: !!share.path,
+    staleTime: 60_000,
+  });
+
+  if (usageQ.isLoading) return <span className="text-xs text-slate-400">measuring…</span>;
+  if (usageQ.isError) return <span className="text-xs text-slate-400">—</span>;
+
+  const used = usageQ.data?.usedBytes ?? 0;
+  const quota = share.quotaBytes ?? 0;
+
+  if (!quota) {
+    return (
+      <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+        {formatBytes(used)}
+      </span>
+    );
+  }
+
+  const pct = (used / quota) * 100;
+  const over = used > quota;
+  return (
+    <div className="w-44 space-y-1">
+      <ProgressBar value={pct} autoTone />
+      <div className="flex items-center gap-2 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+        <span>
+          {formatBytes(used)} / {formatBytes(quota)}
+        </span>
+        {over && <Badge tone="danger">Over limit</Badge>}
+      </div>
+    </div>
+  );
+}
+
 function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () => void }) {
   const qc = useQueryClient();
   const isEdit = !!share;
@@ -223,6 +271,10 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
   const [guestOk, setGuestOk] = useState(share?.guestOk ?? false);
   const [recycle, setRecycle] = useState(share?.recycle ?? false);
   const [timeMachine, setTimeMachine] = useState(share?.timeMachine ?? false);
+  // Soft quota is stored in bytes but edited in GiB. Empty = no limit.
+  const [quotaGiB, setQuotaGiB] = useState(
+    share?.quotaBytes ? String(share.quotaBytes / GIB) : '',
+  );
   const [validUsers, setValidUsers] = useState<string[]>(share?.validUsers ?? []);
   const [readList, setReadList] = useState<string[]>(share?.readList ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -250,6 +302,8 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
     if (!NAME_RE.test(name))
       next.name = 'Letters, digits, underscore and dash; 1–32 chars; must start alphanumeric/_.';
     if (!path.startsWith('/')) next.path = 'Enter an absolute path (e.g. /mnt/raid/media).';
+    if (quotaGiB.trim() && !(Number(quotaGiB) >= 0))
+      next.quota = 'Enter a non-negative number of GiB, or leave blank for no limit.';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -267,6 +321,7 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
       readList,
       recycle,
       timeMachine,
+      quotaBytes: quotaGiB.trim() ? Math.round(Number(quotaGiB) * GIB) : 0,
     };
     mut.mutate(payload);
   };
@@ -315,6 +370,25 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
           onChange={(e) => setComment(e.target.value)}
           placeholder="Optional description"
         />
+      </FormField>
+
+      <FormField
+        label="Soft quota"
+        error={errors.quota}
+        hint="Advisory usage limit — shows a warning bar, not enforced. Blank for no limit."
+      >
+        <div className="flex items-center gap-2">
+          <input
+            className="input"
+            type="number"
+            min="0"
+            step="any"
+            value={quotaGiB}
+            onChange={(e) => setQuotaGiB(e.target.value)}
+            placeholder="No limit"
+          />
+          <span className="text-xs text-slate-500 dark:text-slate-400">GiB</span>
+        </div>
       </FormField>
 
       <FormField label="Valid users" hint="Who may connect. Leave empty to allow everyone.">
