@@ -1,9 +1,12 @@
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Package, RefreshCw, Server } from 'lucide-react';
-import { pve } from '../../api/client';
+import { Download, Loader2, Package, RefreshCw, Server, Terminal } from 'lucide-react';
+import { api, pve } from '../../api/client';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge } from '../../components/Badge';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
+import type { AptUpgradeStatus } from '../../lib/types';
 import { asArray, num, str, type PveObj } from './util';
 
 export function UpdatesTab({ node }: { node: string }) {
@@ -24,6 +27,36 @@ export function UpdatesTab({ node }: { node: string }) {
     mutationFn: () => pve.post(`/pve/nodes/${node}/apt/update`),
     onSettled: () => qc.invalidateQueries({ queryKey: ['node', 'apt-update', node] }),
   });
+
+  // Host upgrade (apt dist-upgrade) runs on the machine proxsyno runs on and
+  // streams progress to a log we poll while it's running.
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
+  const upgradeStatusQ = useQuery({
+    queryKey: ['system', 'apt-upgrade'],
+    queryFn: () => api.get<AptUpgradeStatus>('/system/apt-upgrade/status'),
+    refetchInterval: (q) => (q.state.data?.running ? 1500 : false),
+  });
+  const upgrading = upgradeStatusQ.data?.running ?? false;
+  const upgradeLog = upgradeStatusQ.data?.log ?? '';
+
+  const startUpgradeMut = useMutation({
+    mutationFn: () => api.post('/system/apt-upgrade', undefined),
+    onSuccess: () => {
+      setConfirmUpgrade(false);
+      upgradeStatusQ.refetch();
+    },
+  });
+
+  // When an upgrade finishes, refresh the available-updates list.
+  const wasUpgrading = useRef(false);
+  useEffect(() => {
+    if (wasUpgrading.current && !upgrading) {
+      qc.invalidateQueries({ queryKey: ['node', 'apt-update', node] });
+    }
+    wasUpgrading.current = upgrading;
+  }, [upgrading, node, qc]);
+
+  const updateCount = updatesQ.data?.length ?? 0;
 
   const updateColumns: Column<PveObj>[] = [
     {
@@ -59,9 +92,24 @@ export function UpdatesTab({ node }: { node: string }) {
             <Package className="h-4 w-4 text-zinc-400" aria-hidden /> Available updates
             {updatesQ.data && <Badge tone={updatesQ.data.length ? 'warning' : 'success'}>{updatesQ.data.length}</Badge>}
           </h3>
-          <button className="btn-secondary" onClick={() => refreshMut.mutate()} disabled={refreshMut.isPending}>
-            <RefreshCw className="h-4 w-4" aria-hidden /> {refreshMut.isPending ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div className="flex gap-2">
+            <button className="btn-secondary" onClick={() => refreshMut.mutate()} disabled={refreshMut.isPending}>
+              <RefreshCw className="h-4 w-4" aria-hidden /> {refreshMut.isPending ? 'Refreshing…' : 'Refresh'}
+            </button>
+            <button
+              className="btn-primary"
+              onClick={() => setConfirmUpgrade(true)}
+              disabled={upgrading || updateCount === 0}
+              title="apt-get update && apt-get dist-upgrade on this host"
+            >
+              {upgrading ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <Download className="h-4 w-4" aria-hidden />
+              )}
+              {upgrading ? 'Installing…' : 'Install updates'}
+            </button>
+          </div>
         </div>
         {updatesQ.isLoading ? (
           <LoadingState label="Reading available updates…" />
@@ -76,6 +124,27 @@ export function UpdatesTab({ node }: { node: string }) {
           />
         )}
       </div>
+
+      {(upgrading || upgradeLog) && (
+        <div className="card p-4">
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-100">
+            <Terminal className="h-4 w-4 text-zinc-400" aria-hidden /> Upgrade progress
+            {upgrading ? (
+              <Badge tone="warning">running</Badge>
+            ) : (
+              <Badge tone="success">finished</Badge>
+            )}
+          </h3>
+          <pre className="max-h-[45vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
+            {upgradeLog.trim() || 'Starting…'}
+          </pre>
+          {!upgrading && (
+            <p className="mt-2 text-xs text-zinc-500">
+              Some upgrades (e.g. a kernel) need a host reboot to fully apply.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="card p-4">
         <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-100">
@@ -102,6 +171,23 @@ export function UpdatesTab({ node }: { node: string }) {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmUpgrade}
+        title="Install updates"
+        destructive={false}
+        busy={startUpgradeMut.isPending}
+        confirmLabel="Install"
+        message={
+          <>
+            Run <code className="font-mono">apt-get update &amp;&amp; apt-get dist-upgrade</code> on this
+            host ({updateCount} package{updateCount === 1 ? '' : 's'})? Services may restart during the
+            upgrade. It runs in the background — you can watch progress here.
+          </>
+        }
+        onCancel={() => setConfirmUpgrade(false)}
+        onConfirm={() => startUpgradeMut.mutate()}
+      />
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck, Cpu, LayoutGrid, LogOut, MemoryStick, Settings, Thermometer } from 'lucide-react';
-import type { Notification, Severity, User } from '../../lib/types';
+import { ArrowUpCircle, Bell, CheckCheck, Cpu, DownloadCloud, LayoutGrid, LogOut, MemoryStick, ScrollText, Settings, Thermometer } from 'lucide-react';
+import type { Notification, Severity, User, VersionInfo } from '../../lib/types';
 import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
 import { useSystemWs } from '../../hooks/useSystemWs';
@@ -10,6 +10,7 @@ import { cx } from '../../lib/format';
 import { useApps, APP_MAP } from './appRegistry';
 import { useWindows } from './windowManager';
 import { NotificationSettingsModal } from './NotificationSettingsModal';
+import { requestSecurityTab } from '../../pages/security/securityNav';
 
 // Compact relative time ("just now", "5m ago", "3h ago", "2d ago").
 function relTime(ts: number): string {
@@ -41,6 +42,29 @@ export function Taskbar({ me }: { me: User }) {
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const updateRef = useRef<HTMLDivElement>(null);
+
+  // Poll for a newer proxsyno release. Viewers can't apply updates (writes are
+  // blocked server-side), so we don't nag them with the alert.
+  const versionQ = useQuery({
+    queryKey: ['system', 'version', 'check'],
+    queryFn: () => api.get<VersionInfo>('/system/version?check=true'),
+    enabled: me.role !== 'viewer',
+    refetchInterval: 30 * 60_000,
+    refetchOnWindowFocus: false,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  const version = versionQ.data;
+  const updateAvailable = version?.updateAvailable ?? false;
+
+  const goUpdate = () => {
+    requestSecurityTab('update');
+    const app = APP_MAP['security'];
+    if (app) open('security', { title: app.title, ...app.defaultSize });
+    setUpdateOpen(false);
+  };
 
   const notifs = useQuery({
     queryKey: ['notifications'],
@@ -85,6 +109,18 @@ export function Taskbar({ me }: { me: User }) {
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, [bellOpen]);
+
+  // Close the update panel when clicking elsewhere.
+  useEffect(() => {
+    if (!updateOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (updateRef.current && !updateRef.current.contains(e.target as Node)) {
+        setUpdateOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [updateOpen]);
 
   const cpuPct = sample?.cpuPct ?? 0;
   const memPct =
@@ -194,6 +230,68 @@ export function Taskbar({ me }: { me: User }) {
           </span>
         )}
       </div>
+
+      {/* Update-available alert (only when a newer release is upstream) */}
+      {updateAvailable && (
+        <div ref={updateRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setUpdateOpen((v) => !v)}
+            title="Update available"
+            className={cx(
+              'flex h-9 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
+              updateOpen
+                ? 'bg-orange-500 text-white'
+                : 'bg-orange-500/15 text-orange-400 hover:bg-orange-500/25',
+            )}
+          >
+            <ArrowUpCircle className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline">Update available</span>
+          </button>
+
+          {updateOpen && (
+            <div className="absolute bottom-12 right-0 w-96 rounded-lg bg-zinc-900 shadow-2xl shadow-black/60 ring-1 ring-zinc-800">
+              <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2.5">
+                <span className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                  <ArrowUpCircle className="h-4 w-4 text-orange-400" aria-hidden />
+                  Update available
+                </span>
+                {version?.behind != null && (
+                  <span className="text-[10px] uppercase tracking-wide text-zinc-500">
+                    {version.behind} new commit{version.behind === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+
+              <div className="max-h-72 overflow-auto px-3 py-2.5">
+                <p className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
+                  <ScrollText className="h-3 w-3" aria-hidden /> What's new
+                </p>
+                {version && version.changelog.length > 0 ? (
+                  <ul className="space-y-1 text-sm text-zinc-300">
+                    {version.changelog.map((line, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span className="select-none text-orange-400" aria-hidden>
+                          ·
+                        </span>
+                        <span className="min-w-0">{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-zinc-500">Changelog unavailable.</p>
+                )}
+              </div>
+
+              <div className="border-t border-zinc-800 p-2">
+                <button type="button" onClick={goUpdate} className="btn-primary w-full">
+                  <DownloadCloud className="h-4 w-4" aria-hidden /> Update now
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Notifications */}
       <div ref={bellRef} className="relative shrink-0">

@@ -159,6 +159,7 @@ export const config = {
   repoDir: path.resolve(envStr("REPO_DIR", "/opt/proxsyno")),
   serviceName: envStr("SERVICE_NAME", "proxsyno.service"),
   selfUpdateLogPath: envStr("SELF_UPDATE_LOG", "/etc/proxsyno/self-update.log"),
+  aptUpgradeLogPath: envStr("APT_UPGRADE_LOG", "/etc/proxsyno/apt-upgrade.log"),
 
   // qBittorrent WebUI (API v2) — a second Download Station backend driven over
   // HTTP. Empty QBITTORRENT_URL disables the integration (UI shows a setup note).

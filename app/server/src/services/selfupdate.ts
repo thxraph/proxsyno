@@ -42,6 +42,8 @@ export interface VersionInfo {
   behind: number | null;
   /** behind > 0. false when unknown/not checked. */
   updateAvailable: boolean;
+  /** Commit subjects for the pending upstream commits (newest first), when checked. */
+  changelog: string[];
 }
 
 export interface SelfUpdateStatus {
@@ -98,6 +100,7 @@ export async function getVersion(check = false): Promise<VersionInfo> {
     checked: false,
     behind: null,
     updateAvailable: false,
+    changelog: [],
   };
 
   if (check && info.commit) {
@@ -108,6 +111,12 @@ export async function getVersion(check = false): Promise<VersionInfo> {
     info.checked = true;
     info.behind = behindRaw != null ? parseBehind(behindRaw) : null;
     info.updateAvailable = (info.behind ?? 0) > 0;
+    if (info.updateAvailable) {
+      // Commit subjects for the pending upstream commits, newest first. Capped so
+      // a long-neglected checkout can't return an unbounded list.
+      const logRaw = await git(["log", "--pretty=format:%s", "-n", "50", "HEAD..@{u}"]);
+      info.changelog = logRaw ? logRaw.split("\n").filter((l) => l.trim() !== "") : [];
+    }
   }
 
   return info;

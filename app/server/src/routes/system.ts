@@ -11,6 +11,7 @@ import { getSystemInfo } from "../services/system.js";
 import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
 import { getVersion, getStatus, startUpdate } from "../services/selfupdate.js";
+import { getAptUpgradeStatus, startAptUpgrade } from "../services/hostupdate.js";
 import { getUpsStatus, getUpsPolicy, saveUpsPolicy, type UpsPolicy } from "../services/ups.js";
 import {
   streamConfigExport,
@@ -102,6 +103,23 @@ systemRouter.get(
   "/self-update/status",
   asyncHandler(async (_req, res) => {
     res.json(await getStatus());
+  }),
+);
+
+// POST /api/system/apt-upgrade → start apt-get update + dist-upgrade on the host
+systemRouter.post(
+  "/apt-upgrade",
+  asyncHandler(async (_req, res) => {
+    await startAptUpgrade();
+    res.status(202).json({ started: true });
+  }),
+);
+
+// GET /api/system/apt-upgrade/status → { running, log } for the UI to poll
+systemRouter.get(
+  "/apt-upgrade/status",
+  asyncHandler(async (_req, res) => {
+    res.json(await getAptUpgradeStatus());
   }),
 );
 

@@ -33,6 +33,7 @@ import { FormField } from '../../components/FormField';
 import { SubmitError } from '../../components/SubmitError';
 import { ErrorState, LoadingState } from '../../components/states';
 import { IconBtn } from '../../components/IconBtn';
+import { consumePendingSecurityTab, onSecurityTab } from './securityNav';
 
 interface TabDef {
   key: string;
@@ -50,7 +51,8 @@ const TABS: TabDef[] = [
 ];
 
 export function Security() {
-  const [active, setActive] = useState(TABS[0].key);
+  const [active, setActive] = useState(() => consumePendingSecurityTab() ?? TABS[0].key);
+  useEffect(() => onSecurityTab(setActive), []);
   const activeTab = TABS.find((t) => t.key === active) ?? TABS[0];
 
   return (
@@ -724,6 +726,24 @@ function UpdateTab() {
             <RefreshCw className="h-4 w-4" aria-hidden /> Check
           </button>
         </div>
+
+        {v?.updateAvailable && v.changelog.length > 0 && (
+          <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+            <p className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500">
+              <ScrollText className="h-3.5 w-3.5" aria-hidden /> What's new
+            </p>
+            <ul className="space-y-1 text-sm text-zinc-300">
+              {v.changelog.map((line, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="select-none text-orange-400" aria-hidden>
+                    ·
+                  </span>
+                  <span className="min-w-0">{line}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <p className="mt-4 text-sm text-zinc-400">
           Updating pulls the latest code, rebuilds the app, and restarts the service. The connection

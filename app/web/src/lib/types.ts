@@ -63,9 +63,16 @@ export interface VersionInfo {
   checked: boolean;
   behind: number | null;
   updateAvailable: boolean;
+  changelog: string[];
 }
 
 export interface SelfUpdateStatus {
+  running: boolean;
+  log: string;
+}
+
+// ---- Host package upgrade (apt) ----
+export interface AptUpgradeStatus {
   running: boolean;
   log: string;
 }
