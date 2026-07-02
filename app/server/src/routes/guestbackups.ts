@@ -35,7 +35,7 @@ const scheduleSchema = z.object({
 });
 
 // Body for create (name included) and update (name comes from the URL).
-const bodySchema = z.object({
+export const bodySchema = z.object({
   vmid: z.number().int().positive(),
   storage: storageSchema,
   keep: z.number().int().min(0).max(1000),

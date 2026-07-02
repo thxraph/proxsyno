@@ -40,7 +40,7 @@ const diskParam = z.string().regex(/^[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?$/, 
 // md array names are restricted before they reach sysfs paths / unit names.
 const arrayParam = z.string().regex(/^md\d+$/, "invalid array name");
 
-const scrubScheduleSchema = z.object({
+export const scrubScheduleSchema = z.object({
   frequency: z.enum(["disabled", "weekly", "monthly"]),
   weekday: z.number().int().min(0).max(6),
   day: z.number().int().min(1).max(28),
@@ -48,7 +48,7 @@ const scrubScheduleSchema = z.object({
   minute: z.number().int().min(0).max(59),
 });
 
-const selfTestScheduleSchema = z.object({
+export const selfTestScheduleSchema = z.object({
   frequency: z.enum(["disabled", "weekly", "monthly"]),
   type: z.enum(["short", "long"]),
   weekday: z.number().int().min(0).max(6),
@@ -57,7 +57,7 @@ const selfTestScheduleSchema = z.object({
   minute: z.number().int().min(0).max(59),
 });
 
-const selfTestStartSchema = z.object({ type: z.enum(["short", "long"]) });
+export const selfTestStartSchema = z.object({ type: z.enum(["short", "long"]) });
 
 // GET /api/storage/disks
 storageRouter.get(
@@ -75,7 +75,7 @@ storageRouter.get(
   }),
 );
 
-const spareBodySchema = z.object({ device: diskParam });
+export const spareBodySchema = z.object({ device: diskParam });
 
 // POST /api/storage/raid/:array/spare
 storageRouter.post(
@@ -121,7 +121,7 @@ storageRouter.post(
 );
 
 // POST /api/storage/raid/:array/replace — add a replacement disk (erases it).
-const replaceBodySchema = z.object({ device: diskParam, confirm: z.literal(true) });
+export const replaceBodySchema = z.object({ device: diskParam, confirm: z.literal(true) });
 storageRouter.post(
   "/raid/:array/replace",
   asyncHandler(async (req, res) => {

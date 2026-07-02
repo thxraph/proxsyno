@@ -6,10 +6,11 @@ ambiguous, prefer the simplest secure option and leave a `// TODO(spec):` note.
 
 > **Machine-readable contract:** `GET /api/openapi.json` serves an OpenAPI 3 spec
 > generated from the route **zod** schemas (`app/server/src/openapi/`), so request
-> shapes can't drift from what the routes validate. Coverage is being filled in
-> router-by-router (auth, system, shares so far); add a `registry.registerPath({…})`
-> block in `openapi/paths.ts` when you add or change an endpoint. This prose file
-> stays the human-facing reference.
+> shapes can't drift from what the routes validate. It covers the **whole API**
+> (~121 paths across every router). One file per router group under
+> `openapi/paths/`; when you add or change an endpoint, add/update a
+> `registry.registerPath({…})` block there (reuse the route's exported zod schema
+> for the request body). This prose file stays the human-facing reference.
 
 ## Goal
 

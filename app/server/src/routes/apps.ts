@@ -26,13 +26,13 @@ const dataPathSchema = z
   .regex(/^\/[A-Za-z0-9._/-]{0,200}$/, "must be a safe absolute path")
   .refine((p) => !p.includes(".."), "path may not contain '..'");
 
-const installSchema = z.object({
+export const installSchema = z.object({
   slug: slugParam,
   port: z.coerce.number().int().min(1).max(65535),
   dataPath: dataPathSchema,
 });
 
-const removeSchema = z.object({
+export const removeSchema = z.object({
   project: slugParam,
   removeData: z.boolean().optional().default(false),
 });

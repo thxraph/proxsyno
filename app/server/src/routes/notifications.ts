@@ -23,7 +23,7 @@ export const notificationsRouter = Router();
 
 const severitySchema = z.enum(["info", "warning", "critical"]);
 
-const settingsSchema = z.object({
+export const settingsSchema = z.object({
   minSeverity: severitySchema,
   thresholds: z.object({
     diskPct: z.number().int().min(1).max(100),
@@ -89,7 +89,7 @@ notificationsRouter.post(
   }),
 );
 
-const reportConfigSchema = z.object({
+export const reportConfigSchema = z.object({
   enabled: z.boolean(),
   frequency: z.enum(["weekly", "monthly"]),
   weekday: z.number().int().min(0).max(6),

@@ -1,15 +1,9 @@
 import { z } from "zod";
-import { registry, secured, json, jsonRes } from "./registry.js";
-import { nameSchema } from "../util/validate.js";
-// Reuse the real request-validation schemas so the documented contract can't
-// drift from what the routes actually accept.
-import { loginSchema, totpLoginSchema } from "../routes/auth.js";
-import { upsPolicySchema } from "../routes/system.js";
-import { smbBodySchema, smbUpdateSchema } from "../routes/shares.js";
+import { registry, secured, json, jsonRes } from "../registry.js";
+import { jobStatus, scheduled, started } from "./common.js";
+import { upsPolicySchema } from "../../routes/system.js";
 
-// ---- Response shapes (documented here; kept next to the routes they mirror) ----
 const okStatus = z.object({ status: z.string(), version: z.string() });
-const messageOnly = z.object({ ok: z.boolean() }).partial();
 
 const versionInfo = z
   .object({
@@ -40,58 +34,7 @@ const upsStatus = z
   .openapi("UpsStatus");
 
 const upsPolicy = upsPolicySchema.openapi("UpsPolicy");
-const jobStatus = z.object({ running: z.boolean(), log: z.string() });
-const scheduled = z.object({ scheduled: z.boolean() });
-const started = z.object({ started: z.boolean() });
 
-const meResponse = z
-  .object({
-    name: z.string(),
-    isAdmin: z.boolean(),
-    role: z.enum(["admin", "viewer"]),
-  })
-  .openapi("Me");
-
-const nameParam = z.object({ name: nameSchema });
-
-// ---- Auth ----
-registry.registerPath({
-  method: "post",
-  path: "/auth/login",
-  tags: ["auth"],
-  summary: "Log in with PAM credentials (may require a second 2FA step)",
-  request: { body: json(loginSchema) },
-  responses: {
-    200: { description: "Session issued, or a 2FA challenge (`twoFactorRequired`)" },
-    401: { description: "Invalid credentials or not an admin" },
-    429: { description: "Rate limited" },
-  },
-});
-registry.registerPath({
-  method: "post",
-  path: "/auth/login/totp",
-  tags: ["auth"],
-  summary: "Complete a 2FA login with a TOTP or recovery code",
-  request: { body: json(totpLoginSchema) },
-  responses: { 200: { description: "Session issued" }, 401: { description: "Invalid code" } },
-});
-registry.registerPath({
-  method: "post",
-  path: "/auth/logout",
-  tags: ["auth"],
-  summary: "Clear the session cookie and revoke the session",
-  responses: { 200: jsonRes(messageOnly) },
-});
-registry.registerPath({
-  method: "get",
-  path: "/auth/me",
-  tags: ["auth"],
-  summary: "The current session's user",
-  security: secured,
-  responses: { 200: jsonRes(meResponse), 401: { description: "Not authenticated" } },
-});
-
-// ---- System ----
 registry.registerPath({
   method: "get",
   path: "/health",
@@ -165,40 +108,82 @@ registry.registerPath({
   security: secured,
   responses: { 200: jsonRes(jobStatus) },
 });
-
-// ---- Shares (SMB) ----
 registry.registerPath({
   method: "get",
-  path: "/shares",
-  tags: ["shares"],
-  summary: "List SMB shares and NFS exports",
+  path: "/system",
+  tags: ["system"],
+  summary: "Host system info (hostname, uptime, CPU/mem/disk, kernel)",
   security: secured,
-  responses: { 200: { description: "Shares and exports" } },
+  responses: { 200: { description: "System info" } },
 });
 registry.registerPath({
-  method: "post",
-  path: "/shares/smb",
-  tags: ["shares"],
-  summary: "Create or replace an SMB share",
+  method: "get",
+  path: "/system/metrics",
+  tags: ["system"],
+  summary: "Persisted CPU/mem/net history",
   security: secured,
-  request: { body: json(smbBodySchema) },
-  responses: { 200: { description: "The upserted share" }, 400: { description: "Validation error" } },
+  request: { query: z.object({ range: z.enum(["1h", "24h", "7d"]).default("1h") }) },
+  responses: { 200: { description: "Downsampled metric series" } },
+});
+registry.registerPath({
+  method: "get",
+  path: "/system/services/watchdog",
+  tags: ["system"],
+  summary: "List watchdog-enabled systemd units",
+  security: secured,
+  responses: { 200: jsonRes(z.object({ units: z.array(z.string()) })) },
 });
 registry.registerPath({
   method: "put",
-  path: "/shares/smb/{name}",
-  tags: ["shares"],
-  summary: "Update an SMB share",
+  path: "/system/services/{unit}/watchdog",
+  tags: ["system"],
+  summary: "Enable/disable auto-restart (watchdog) for a unit",
   security: secured,
-  request: { params: nameParam, body: json(smbUpdateSchema) },
-  responses: { 200: { description: "The updated share" } },
+  request: {
+    params: z.object({ unit: z.string() }),
+    body: json(z.object({ enabled: z.boolean(), restartSec: z.number().int().min(1).max(300).optional() })),
+  },
+  responses: { 200: jsonRes(z.object({ unit: z.string(), enabled: z.boolean() })) },
 });
 registry.registerPath({
-  method: "delete",
-  path: "/shares/smb/{name}",
-  tags: ["shares"],
-  summary: "Delete an SMB share",
+  method: "post",
+  path: "/system/self-update",
+  tags: ["system"],
+  summary: "Start an in-app self-update (git pull + build + restart, detached)",
   security: secured,
-  request: { params: nameParam },
-  responses: { 200: jsonRes(messageOnly) },
+  responses: { 202: jsonRes(started), 409: { description: "An update is already running" } },
+});
+registry.registerPath({
+  method: "get",
+  path: "/system/self-update/status",
+  tags: ["system"],
+  summary: "Running flag + log tail for the self-update",
+  security: secured,
+  responses: { 200: jsonRes(jobStatus) },
+});
+registry.registerPath({
+  method: "get",
+  path: "/system/config-export",
+  tags: ["system"],
+  summary: "Download a tar.gz of the proxsyno config + smb.conf + exports",
+  description: "Streams `application/gzip`; the body is the archive, not JSON.",
+  security: secured,
+  responses: {
+    200: { description: "The config archive", content: { "application/gzip": { schema: z.any() } } },
+  },
+});
+registry.registerPath({
+  method: "post",
+  path: "/system/config-import",
+  tags: ["system"],
+  summary: "Restore config from an uploaded tar.gz (destructive; requires ?confirm=true)",
+  security: secured,
+  request: {
+    query: z.object({ confirm: z.literal("true") }),
+    body: { content: { "multipart/form-data": { schema: z.object({ file: z.any() }) } } },
+  },
+  responses: {
+    200: { description: "Import result (a restart is needed to apply)" },
+    400: { description: "Missing confirm=true or no archive" },
+  },
 });

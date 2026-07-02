@@ -10,7 +10,7 @@ import { ApiError, asyncHandler } from "../util/errors.js";
 export const prefsRouter = Router();
 
 // Desktop icon layout: { [appKey]: { x, y } }. Bounded in count and key length.
-const iconPositionsSchema = z
+export const iconPositionsSchema = z
   .record(
     z.string().regex(/^[a-z0-9_-]+$/i).max(64),
     z.object({ x: z.number().finite(), y: z.number().finite() }),

@@ -13,7 +13,7 @@ import { asyncHandler } from "../util/errors.js";
 
 export const consoleRouter = Router();
 
-const schema = z.object({
+export const schema = z.object({
   node: z
     .string()
     .regex(/^[a-zA-Z0-9._-]+$/)

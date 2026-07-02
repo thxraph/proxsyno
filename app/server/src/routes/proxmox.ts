@@ -56,7 +56,7 @@ const ciuser = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/, "invalid cl
 const sshkeys = z.string().max(4096).regex(/^[A-Za-z0-9+/=@:. _\r\n-]+$/, "invalid SSH public key");
 const ipconfig0 = z.string().max(128).regex(/^[A-Za-z0-9=,.:/_-]+$/, "invalid ipconfig");
 
-const vmBodySchema = z.object({
+export const vmBodySchema = z.object({
   name: hostName,
   cores,
   memoryMB,
@@ -70,7 +70,7 @@ const vmBodySchema = z.object({
   ipconfig0: ipconfig0.optional(),
 });
 
-const restoreBodySchema = z.object({
+export const restoreBodySchema = z.object({
   volid,
   storage: storageName,
   vmid: z.number().int().positive(),
@@ -78,7 +78,7 @@ const restoreBodySchema = z.object({
   force: z.boolean().optional(),
 });
 
-const lxcBodySchema = z.object({
+export const lxcBodySchema = z.object({
   hostname: hostName,
   templateVolid: volid,
   cores,

@@ -20,20 +20,20 @@ export const usersRouter = Router();
 
 const passwordSchema = z.string().min(1).max(1024);
 
-const createSchema = z.object({
+export const createSchema = z.object({
   name: nameSchema,
   password: passwordSchema,
   groups: z.array(nameSchema).max(64).optional(),
   sambaEnabled: z.boolean().optional(),
 });
 
-const updateSchema = z.object({
+export const updateSchema = z.object({
   password: passwordSchema.optional(),
   groups: z.array(nameSchema).max(64).optional(),
   sambaEnabled: z.boolean().optional(),
 });
 
-const deleteQuerySchema = z.object({
+export const deleteQuerySchema = z.object({
   deleteHome: z
     .union([z.literal("true"), z.literal("false"), z.boolean()])
     .optional()

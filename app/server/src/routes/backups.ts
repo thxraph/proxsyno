@@ -33,7 +33,7 @@ const scheduleSchema = z.object({
 });
 
 // Body for create (name included) and update (name comes from the URL).
-const bodySchema = z.object({
+export const bodySchema = z.object({
   source: absPath,
   dest: absPath,
   mirror: z.boolean(),

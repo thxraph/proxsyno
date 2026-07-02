@@ -37,14 +37,14 @@ const tagsSchema = z
   .max(64);
 const idSchema = z.string().uuid();
 
-const createSchema = z.object({
+export const createSchema = z.object({
   title: titleSchema,
   notebook: notebookSchema.optional(),
   body: bodySchema.optional(),
   tags: tagsSchema.optional(),
 });
 
-const updateSchema = z
+export const updateSchema = z
   .object({
     title: titleSchema.optional(),
     notebook: notebookSchema.optional(),

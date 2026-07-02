@@ -61,7 +61,7 @@ const envSchema = z.object({
   value: z.string().max(4096).regex(/^[^\0\n\r]*$/, "value has control characters"),
 });
 
-const createSchema = z.object({
+export const createSchema = z.object({
   image: z.string().regex(/^[a-z0-9][a-z0-9._/:@-]*$/, "invalid image reference").max(256),
   name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/, "invalid container name").optional(),
   ports: z.array(portSchema).max(64).optional().default([]),

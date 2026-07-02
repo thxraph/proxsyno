@@ -28,14 +28,14 @@ const urlSchema = z
   .max(8192)
   .refine((v) => /^(https?|magnet):/i.test(v), "URL must be http(s) or magnet");
 
-const addSchema = z.object({ url: urlSchema, dest: pathSchema });
+export const addSchema = z.object({ url: urlSchema, dest: pathSchema });
 const actionSchema = z.enum(["pause", "resume", "cancel"]);
 const idSchema = z.string().uuid();
 
 // qBittorrent v1 info-hashes are 40 hex chars; v2 are 64. Accept either.
 const hashSchema = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i, "invalid torrent hash");
 const qbActionSchema = z.enum(["pause", "resume", "remove"]);
-const qbAddSchema = z.object({ url: urlSchema });
+export const qbAddSchema = z.object({ url: urlSchema });
 
 // GET /api/downloads  -> list jobs (frontend polls this)
 downloadsRouter.get(

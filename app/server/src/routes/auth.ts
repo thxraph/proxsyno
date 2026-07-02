@@ -227,7 +227,7 @@ authRouter.get(
 // Two-factor (TOTP) management — the acting user manages their own 2FA.
 // ---------------------------------------------------------------------------
 
-const codeSchema = z.object({ code: z.string().min(1).max(32) });
+export const codeSchema = z.object({ code: z.string().min(1).max(32) });
 
 // GET /api/auth/2fa → { enabled }
 authRouter.get(

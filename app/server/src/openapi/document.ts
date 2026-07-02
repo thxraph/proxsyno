@@ -1,6 +1,6 @@
 import { OpenApiGeneratorV3 } from "@asteasolutions/zod-to-openapi";
 import { registry } from "./registry.js";
-import "./paths.js"; // side-effect: registers every documented path
+import "./paths/index.js"; // side-effect: registers every documented path
 import { config } from "../config.js";
 
 // Built once and cached — the spec is static for a given build.

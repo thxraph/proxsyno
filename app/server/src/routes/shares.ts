@@ -52,7 +52,7 @@ const nfsClientSchema = z.object({
   options: z.string().max(256).regex(/^[a-zA-Z0-9_,=.-]*$/, "invalid options").optional(),
 });
 
-const nfsBodySchema = z.object({
+export const nfsBodySchema = z.object({
   path: pathSchema,
   clients: z.array(nfsClientSchema).min(1).max(256),
 });

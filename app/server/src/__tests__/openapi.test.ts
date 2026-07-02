@@ -10,16 +10,70 @@ describe("OpenAPI document", () => {
     expect(doc.servers?.[0]?.url).toBe("/api");
   });
 
-  it("documents core paths generated from the route schemas", () => {
+  it("documents paths across every router, generated from the route schemas", () => {
     for (const p of [
       "/health",
       "/auth/login",
+      "/auth/2fa/enable",
       "/system/version",
       "/system/ups/policy",
       "/system/power/reboot",
+      "/system/metrics",
       "/shares/smb/{name}",
+      "/shares/nfs",
+      "/storage/raid/{array}/replace",
+      "/users/{name}",
+      "/files/upload",
+      "/proxmox/vm",
+      "/pve/{path}",
+      "/docker/{type}/{vmid}/containers",
+      "/apps/{type}/{vmid}/install",
+      "/downloads",
+      "/photos/thumb",
+      "/surveillance/events",
+      "/notes/{id}",
+      "/notifications/settings",
+      "/prefs/desktop-icons",
+      "/backups/{name}/run",
+      "/guest-backups",
+      "/audit",
+      "/console/vnc",
     ]) {
       expect(doc.paths, `missing path ${p}`).toHaveProperty([p]);
+    }
+  });
+
+  it("covers the whole API (every router tag, 100+ paths)", () => {
+    const pathCount = Object.keys(doc.paths).length;
+    expect(pathCount).toBeGreaterThanOrEqual(100);
+    const tags = new Set<string>();
+    for (const p of Object.keys(doc.paths))
+      for (const m of Object.keys(doc.paths[p]))
+        for (const t of (doc.paths[p] as Record<string, { tags?: string[] }>)[m].tags ?? [])
+          tags.add(t);
+    for (const t of [
+      "auth",
+      "system",
+      "shares",
+      "storage",
+      "users",
+      "files",
+      "proxmox",
+      "pve",
+      "docker",
+      "apps",
+      "downloads",
+      "photos",
+      "surveillance",
+      "notes",
+      "notifications",
+      "prefs",
+      "backups",
+      "guest-backups",
+      "audit",
+      "console",
+    ]) {
+      expect(tags, `missing tag ${t}`).toContain(t);
     }
   });
 
