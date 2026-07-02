@@ -1,6 +1,7 @@
 import { lazy, useMemo, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Archive,
   Building2,
   Cctv,
   Container,
@@ -51,6 +52,9 @@ const NoteStation = lazy(() =>
 );
 const Surveillance = lazy(() =>
   import('../../pages/surveillance/Surveillance').then((m) => ({ default: m.Surveillance })),
+);
+const Backups = lazy(() =>
+  import('../../pages/backups/Backups').then((m) => ({ default: m.Backups })),
 );
 const Security = lazy(() =>
   import('../../pages/security/Security').then((m) => ({ default: m.Security })),
@@ -116,6 +120,13 @@ export const APPS: AppDef[] = [
     icon: Trash2,
     component: RecycleBin,
     defaultSize: { w: 1000, h: 680 },
+  },
+  {
+    key: 'backups',
+    title: 'Backups',
+    icon: Archive,
+    component: Backups,
+    defaultSize: { w: 900, h: 640 },
   },
   {
     key: 'virtualization',

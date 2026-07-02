@@ -118,6 +118,11 @@ export const config = {
   // so Dashboard graphs survive reloads and cover 24h/7d (not just the live WS).
   metricsStatePath: envStr("METRICS_STATE", "/etc/proxsyno/metrics.json"),
   metricsIntervalSec: envInt("METRICS_INTERVAL_SEC", 60),
+  // Scheduled backup jobs: rsync source→dest on a systemd timer. Job configs
+  // live in one JSON (server-only writer); each job's run history is an
+  // append-only JSONL under backupRunsDir (written by "run now" and the timer).
+  backupsStatePath: envStr("BACKUPS_STATE", "/etc/proxsyno/backups.json"),
+  backupRunsDir: envStr("BACKUP_RUNS_DIR", "/etc/proxsyno/backup-runs"),
 
   // Base URL of the Frigate NVR (LXC 100). Proxied by /api/surveillance/*; the
   // browser never talks to Frigate directly. Defaults to loopback — override

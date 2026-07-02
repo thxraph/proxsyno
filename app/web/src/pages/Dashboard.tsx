@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
+  BackupJob,
   MetricsHistory,
   MetricsRange,
   SmartTestStatus,
@@ -84,6 +85,12 @@ export function Dashboard() {
   const failedSelfTests = (selfTestQ.data ?? []).filter(
     (d) => d.lastResult && !d.lastResult.passed,
   );
+
+  const backupsQ = useQuery({
+    queryKey: ['backups'],
+    queryFn: () => api.get<BackupJob[]>('/backups'),
+  });
+  const failedBackups = (backupsQ.data ?? []).filter((b) => b.lastRun && !b.lastRun.ok);
 
   const system = systemQ.data;
 
@@ -208,6 +215,19 @@ export function Dashboard() {
             SMART self-test failed:{' '}
             <span className="font-medium text-rose-500">
               {failedSelfTests.map((d) => d.disk).join(', ')}
+            </span>
+          </span>
+        </div>
+      )}
+
+      {/* Backup failures */}
+      {failedBackups.length > 0 && (
+        <div className="card mt-6 flex items-center gap-3 border-l-2 border-rose-500 p-4 text-sm">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-rose-500" aria-hidden />
+          <span className="text-slate-700 dark:text-slate-200">
+            Backup job failed:{' '}
+            <span className="font-medium text-rose-500">
+              {failedBackups.map((b) => b.name).join(', ')}
             </span>
           </span>
         </div>

@@ -96,6 +96,37 @@ export interface MetricsHistory {
   points: MetricsPoint[];
 }
 
+// ---- Backups (scheduled rsync jobs) ----
+export type BackupFrequency = 'disabled' | 'daily' | 'weekly' | 'monthly';
+
+export interface BackupSchedule {
+  frequency: BackupFrequency;
+  weekday: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
+export interface BackupRun {
+  startMs: number;
+  endMs: number;
+  ok: boolean;
+  exitCode: number;
+  bytes?: number;
+  message?: string;
+}
+
+export interface BackupJob {
+  name: string;
+  source: string;
+  dest: string;
+  mirror: boolean;
+  schedule: BackupSchedule;
+  history: BackupRun[];
+  lastRun?: BackupRun;
+  nextRunMs?: number;
+}
+
 // ---- Storage ----
 export type DiskType = 'disk' | 'part' | 'raid' | 'lvm' | 'crypt';
 
