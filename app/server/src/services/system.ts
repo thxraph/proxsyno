@@ -54,6 +54,76 @@ async function readMemInfoKb(): Promise<{ totalKb: number; freeKb: number; usedK
   }
 }
 
+/**
+ * CPU temperature from sysfs (no exec). Resolves a single temp file once —
+ * preferring the CPU hwmon chips (coretemp/k10temp) and their package sensor,
+ * falling back to the x86_pkg_temp/cpu thermal zone — then reads it per sample.
+ * Cached: `undefined` = not yet resolved, `null` = none available on this host.
+ */
+let cpuTempPath: string | null | undefined;
+
+async function resolveCpuTempPath(): Promise<string | null> {
+  const HWMON = "/sys/class/hwmon";
+  const CPU_CHIPS = new Set(["coretemp", "k10temp", "zenpower", "cpu_thermal"]);
+  try {
+    for (const dir of await fs.readdir(HWMON)) {
+      let name: string;
+      try {
+        name = (await fs.readFile(`${HWMON}/${dir}/name`, "utf8")).trim();
+      } catch {
+        continue;
+      }
+      if (!CPU_CHIPS.has(name)) continue;
+      const files = await fs.readdir(`${HWMON}/${dir}`);
+      const inputs = files.filter((f) => /^temp\d+_input$/.test(f)).sort();
+      let fallback: string | null = null;
+      for (const inp of inputs) {
+        const idx = inp.match(/^temp(\d+)_input$/)![1]!;
+        if (fallback === null) fallback = `${HWMON}/${dir}/${inp}`;
+        let label = "";
+        try {
+          label = (await fs.readFile(`${HWMON}/${dir}/temp${idx}_label`, "utf8")).trim();
+        } catch {
+          /* no label file */
+        }
+        // Package (Intel) / Tctl / Tdie (AMD) is the whole-CPU reading.
+        if (/package|tctl|tdie/i.test(label)) return `${HWMON}/${dir}/${inp}`;
+      }
+      if (fallback) return fallback;
+    }
+  } catch {
+    /* no hwmon — fall through to thermal zones */
+  }
+  const THERMAL = "/sys/class/thermal";
+  try {
+    for (const zone of await fs.readdir(THERMAL)) {
+      if (!zone.startsWith("thermal_zone")) continue;
+      let type: string;
+      try {
+        type = (await fs.readFile(`${THERMAL}/${zone}/type`, "utf8")).trim();
+      } catch {
+        continue;
+      }
+      if (/x86_pkg_temp|cpu[-_]?thermal|coretemp/i.test(type)) return `${THERMAL}/${zone}/temp`;
+    }
+  } catch {
+    /* no thermal zones */
+  }
+  return null;
+}
+
+async function readCpuTempC(): Promise<number | undefined> {
+  if (cpuTempPath === undefined) cpuTempPath = await resolveCpuTempPath();
+  if (!cpuTempPath) return undefined;
+  try {
+    const raw = Number.parseInt(await fs.readFile(cpuTempPath, "utf8"), 10);
+    return Number.isFinite(raw) ? Math.round(raw / 1000) : undefined;
+  } catch {
+    cpuTempPath = undefined; // path went away — re-resolve next call
+    return undefined;
+  }
+}
+
 /** Detect Proxmox VE and its version via `pveversion`. Best-effort. */
 async function detectProxmox(): Promise<{ isProxmox: boolean; pveVersion?: string }> {
   try {
@@ -107,6 +177,7 @@ interface NetCounters {
 export interface SystemSample {
   tsMs: number;
   cpuPct: number;
+  cpuTempC?: number;
   mem: { usedKb: number; totalKb: number };
   net: Array<{ iface: string; rxBps: number; txBps: number }>;
   load: [number, number, number];
@@ -157,6 +228,7 @@ export class SystemSampler {
     const cpu = SystemSampler.aggregateCpuTimes();
     const net = await SystemSampler.readNet();
     const mem = await readMemInfoKb();
+    const cpuTempC = await readCpuTempC();
     const load = os.loadavg();
 
     // CPU%: 1 - (idleDelta / totalDelta)
@@ -189,6 +261,7 @@ export class SystemSampler {
     return {
       tsMs: now,
       cpuPct: Math.round(cpuPct * 10) / 10,
+      cpuTempC,
       mem: { usedKb: mem.usedKb, totalKb: mem.totalKb },
       net: netOut,
       load: [load[0] ?? 0, load[1] ?? 0, load[2] ?? 0],

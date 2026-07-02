@@ -70,6 +70,7 @@ export interface SystemNetSample {
 export interface SystemLiveSample {
   tsMs: number;
   cpuPct: number;
+  cpuTempC?: number;
   mem: {
     usedKb: number;
     totalKb: number;

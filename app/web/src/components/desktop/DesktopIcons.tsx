@@ -37,16 +37,48 @@ function defaultPos(index: number, containerH: number): Pos {
   return { x: ORIGIN + col * CELL_W, y: ORIGIN + row * CELL_H };
 }
 
-// Snap a freely-dragged position to the nearest grid cell, clamped on-screen.
-function snap(p: Pos, w: number, h: number): Pos {
-  const col = Math.max(0, Math.round((p.x - ORIGIN) / CELL_W));
-  const row = Math.max(0, Math.round((p.y - ORIGIN) / CELL_H));
-  const maxX = Math.max(ORIGIN, w - CELL_W);
-  const maxY = Math.max(ORIGIN, h - CELL_H);
+// Placement reasons in integer (col,row) cells — positions are stored in px but
+// snapped through the grid so icons land on cells and never overlap.
+function gridCaps(w: number, h: number): { maxCol: number; maxRow: number } {
+  const cols = Math.max(1, Math.floor((w - ORIGIN * 2) / CELL_W));
+  const rows = Math.max(1, Math.floor((h - ORIGIN * 2) / CELL_H));
+  return { maxCol: cols - 1, maxRow: rows - 1 };
+}
+
+function cellFromPos(p: Pos, maxCol: number, maxRow: number): { col: number; row: number } {
   return {
-    x: Math.min(ORIGIN + col * CELL_W, maxX),
-    y: Math.min(ORIGIN + row * CELL_H, maxY),
+    col: Math.min(maxCol, Math.max(0, Math.round((p.x - ORIGIN) / CELL_W))),
+    row: Math.min(maxRow, Math.max(0, Math.round((p.y - ORIGIN) / CELL_H))),
   };
+}
+
+function posFromCell(col: number, row: number): Pos {
+  return { x: ORIGIN + col * CELL_W, y: ORIGIN + row * CELL_H };
+}
+
+// Nearest free cell to (col,row) by outward ring search, so a drop onto an
+// occupied cell nudges to the closest empty slot instead of stacking icons.
+function nearestFreeCell(
+  col: number,
+  row: number,
+  occupied: Set<string>,
+  maxCol: number,
+  maxRow: number,
+): { col: number; row: number } {
+  const key = (c: number, r: number) => `${c},${r}`;
+  if (!occupied.has(key(col, row))) return { col, row };
+  for (let radius = 1; radius <= maxCol + maxRow + 2; radius++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        if (Math.max(Math.abs(dc), Math.abs(dr)) !== radius) continue;
+        const c = col + dc;
+        const r = row + dr;
+        if (c < 0 || r < 0 || c > maxCol || r > maxRow) continue;
+        if (!occupied.has(key(c, r))) return { col: c, row: r };
+      }
+    }
+  }
+  return { col, row }; // grid full — accept overlap rather than drop the icon
 }
 
 // Draggable desktop icons. Icons auto-arrange into as many columns as fit the
@@ -153,7 +185,18 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
     setDragKey(null);
     const p = positionsRef.current[d.key];
     if (!p) return;
-    const next = { ...positionsRef.current, [d.key]: snap(p, size.w, size.h) };
+    const { maxCol, maxRow } = gridCaps(size.w, size.h);
+    // Cells taken by every OTHER icon (its custom pos, else its auto-flow slot).
+    const occupied = new Set<string>();
+    apps.forEach((a, idx) => {
+      if (a.key === d.key) return;
+      const ep = positionsRef.current[a.key] ?? defaultPos(idx, size.h);
+      const c = cellFromPos(ep, maxCol, maxRow);
+      occupied.add(`${c.col},${c.row}`);
+    });
+    const desired = cellFromPos(p, maxCol, maxRow);
+    const free = nearestFreeCell(desired.col, desired.row, occupied, maxCol, maxRow);
+    const next = { ...positionsRef.current, [d.key]: posFromCell(free.col, free.row) };
     setPos(next);
     saveMut.mutate(next); // persist the whole layout server-side (per-user)
   };

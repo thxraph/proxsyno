@@ -101,7 +101,7 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 ### System / health
 - `GET /api/health` → `{status:"ok",version}` (no auth).
 - `GET /api/system` → `{hostname, os, kernel, uptimeSec, cpu:{model,cores,loadAvg:[1,5,15]}, mem:{totalKb,usedKb,freeKb}, isProxmox:boolean, pveVersion?:string}`.
-- `WS  /ws/system` → pushes `{tsMs, cpuPct, mem:{usedKb,totalKb}, net:[{iface,rxBps,txBps}], load:[..]}` ~every 2s.
+- `WS  /ws/system` → pushes `{tsMs, cpuPct, cpuTempC?, mem:{usedKb,totalKb}, net:[{iface,rxBps,txBps}], load:[..]}` ~every 2s. `cpuTempC` (°C, from sysfs hwmon/thermal) is omitted when the host exposes no CPU sensor.
 - `GET /api/system/metrics?range=1h|24h|7d` → `{range, intervalSec, points:[{t, cpu, memPct, rxBps, txBps}]}` — persisted CPU/mem/net ring recorded server-side every `metricsIntervalSec` (60s), retained 7d, downsampled to ≤400 points per query. Survives reloads; feeds the Dashboard history graphs.
 - `GET /api/system/services/watchdog` → `{units:[...]}` — base unit names with a proxsyno "restart on failure" drop-in.
 - `PUT /api/system/services/:unit/watchdog` `{enabled, restartSec?}` → `{unit, enabled}`. Writes/removes `<unit>.service.d/proxsyno-restart.conf` (`Restart=on-failure`) and runs `systemctl daemon-reload`. Unit name is charset-validated (no path escape).

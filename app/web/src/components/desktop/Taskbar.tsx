@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck, Cpu, LayoutGrid, LogOut, MemoryStick, Settings } from 'lucide-react';
+import { Bell, CheckCheck, Cpu, LayoutGrid, LogOut, MemoryStick, Settings, Thermometer } from 'lucide-react';
 import type { Notification, Severity, User } from '../../lib/types';
 import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
@@ -89,6 +89,7 @@ export function Taskbar({ me }: { me: User }) {
   const cpuPct = sample?.cpuPct ?? 0;
   const memPct =
     sample && sample.mem.totalKb > 0 ? (sample.mem.usedKb / sample.mem.totalKb) * 100 : 0;
+  const cpuTempC = sample?.cpuTempC;
 
   const onLogout = async () => {
     try {
@@ -186,6 +187,12 @@ export function Taskbar({ me }: { me: User }) {
           <MemoryStick className="h-3.5 w-3.5 text-orange-400" aria-hidden />
           {memPct.toFixed(0)}%
         </span>
+        {cpuTempC != null && (
+          <span className="flex items-center gap-1 tabular-nums" title="CPU temperature">
+            <Thermometer className="h-3.5 w-3.5 text-orange-400" aria-hidden />
+            {cpuTempC}°C
+          </span>
+        )}
       </div>
 
       {/* Notifications */}
