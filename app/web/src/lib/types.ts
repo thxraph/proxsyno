@@ -143,6 +143,26 @@ export interface BackupJob {
   nextRunMs?: number;
 }
 
+// ---- Guest backups (scheduled per-guest vzdump jobs) ----
+export interface GuestBackupRun {
+  startMs: number;
+  endMs: number;
+  ok: boolean;
+  exitCode: number;
+  message?: string;
+}
+
+export interface GuestBackupJob {
+  name: string;
+  vmid: number;
+  storage: string;
+  keep: number;
+  schedule: BackupSchedule;
+  history: GuestBackupRun[];
+  lastRun?: GuestBackupRun;
+  nextRunMs?: number;
+}
+
 // ---- Storage ----
 export type DiskType = 'disk' | 'part' | 'raid' | 'lvm' | 'crypt';
 

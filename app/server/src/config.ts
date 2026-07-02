@@ -123,6 +123,11 @@ export const config = {
   // append-only JSONL under backupRunsDir (written by "run now" and the timer).
   backupsStatePath: envStr("BACKUPS_STATE", "/etc/proxsyno/backups.json"),
   backupRunsDir: envStr("BACKUP_RUNS_DIR", "/etc/proxsyno/backup-runs"),
+  // Scheduled guest backups: per-guest vzdump on a systemd timer. Same layout as
+  // the rsync backup jobs above — configs in one server-only JSON, per-job run
+  // history in append-only JSONL under guestBackupRunsDir.
+  guestBackupsStatePath: envStr("GUEST_BACKUPS_STATE", "/etc/proxsyno/guest-backups.json"),
+  guestBackupRunsDir: envStr("GUEST_BACKUP_RUNS_DIR", "/etc/proxsyno/guest-backup-runs"),
   // Per-disk SMART temperature / reallocated-sector history (persisted ring).
   // Sampled infrequently — smartctl wakes drives — and kept for 30 days.
   smartHistoryStatePath: envStr("SMART_HISTORY_STATE", "/etc/proxsyno/smart-history.json"),

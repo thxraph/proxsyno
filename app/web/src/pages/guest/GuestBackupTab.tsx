@@ -1,13 +1,47 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Database, Play } from 'lucide-react';
-import { pve, errMsg } from '../../api/client';
-import type { GuestRef, PveStorage, PveStorageContent } from '../../lib/types';
+import {
+  Archive,
+  CalendarClock,
+  CheckCircle2,
+  CircleDashed,
+  Clock,
+  Database,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import { api, pve, errMsg } from '../../api/client';
+import type {
+  BackupSchedule,
+  GuestBackupJob,
+  GuestBackupRun,
+  GuestRef,
+  PveStorage,
+  PveStorageContent,
+} from '../../lib/types';
+import { Badge } from '../../components/Badge';
+import { Modal } from '../../components/Modal';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type Column } from '../../components/DataTable';
 import { FormField } from '../../components/FormField';
+import { SubmitError } from '../../components/SubmitError';
 import { ErrorState, LoadingState } from '../../components/states';
-import { formatBytes, formatUnix } from '../../lib/format';
+import { formatBytes, formatDate, formatUnix } from '../../lib/format';
 import { guestKey, cfgStr } from './util';
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function scheduleSummary(s: BackupSchedule): string {
+  const t = `${pad(s.hour)}:${pad(s.minute)}`;
+  if (s.frequency === 'daily') return `Daily at ${t}`;
+  if (s.frequency === 'weekly') return `Weekly on ${WEEKDAYS[s.weekday]} at ${t}`;
+  if (s.frequency === 'monthly') return `Monthly on day ${s.day} at ${t}`;
+  return 'Manual only';
+}
 
 interface BackupListResult {
   storages: string[];
@@ -134,6 +168,8 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
         </p>
       </div>
 
+      <ScheduledBackups guest={guest} storages={storages} />
+
       {backupsQ.isLoading ? (
         <LoadingState label="Loading backups…" />
       ) : backupsQ.isError ? (
@@ -147,5 +183,357 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
         />
       )}
     </div>
+  );
+}
+
+/* ---------------------------- scheduled backups --------------------------- */
+
+function RunBadge({ run }: { run?: GuestBackupRun }) {
+  if (!run)
+    return (
+      <Badge tone="neutral">
+        <CircleDashed className="h-3 w-3" /> Never run
+      </Badge>
+    );
+  return run.ok ? (
+    <Badge tone="success">
+      <CheckCircle2 className="h-3 w-3" /> OK
+    </Badge>
+  ) : (
+    <Badge tone="danger">
+      <XCircle className="h-3 w-3" /> Failed
+    </Badge>
+  );
+}
+
+function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: string[] }) {
+  const qc = useQueryClient();
+  const jobsQ = useQuery({
+    queryKey: ['guest-backups'],
+    queryFn: () => api.get<GuestBackupJob[]>('/guest-backups'),
+  });
+
+  const [editing, setEditing] = useState<{ mode: 'create' | 'edit'; job?: GuestBackupJob } | null>(
+    null,
+  );
+  const [confirmDelete, setConfirmDelete] = useState<GuestBackupJob | null>(null);
+  const [runningName, setRunningName] = useState<string | null>(null);
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['guest-backups'] });
+
+  const runMut = useMutation({
+    mutationFn: (name: string) => api.post<GuestBackupRun>(`/guest-backups/${name}/run`),
+    onSettled: () => {
+      setRunningName(null);
+      invalidate();
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (name: string) => api.del(`/guest-backups/${name}`),
+    onSuccess: () => {
+      setConfirmDelete(null);
+      invalidate();
+    },
+  });
+
+  // Only schedules targeting this guest.
+  const jobs = (jobsQ.data ?? []).filter((j) => j.vmid === guest.vmid);
+
+  return (
+    <div className="card p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+          <CalendarClock className="h-4 w-4 text-accent-500" aria-hidden /> Scheduled backups
+        </p>
+        <button type="button" className="btn-secondary" onClick={() => setEditing({ mode: 'create' })}>
+          <Plus className="h-4 w-4" aria-hidden /> New schedule
+        </button>
+      </div>
+
+      {jobsQ.isLoading ? (
+        <LoadingState label="Loading schedules…" />
+      ) : jobsQ.isError ? (
+        <ErrorState error={jobsQ.error} onRetry={() => jobsQ.refetch()} />
+      ) : jobs.length === 0 ? (
+        <p className="py-2 text-sm text-slate-500 dark:text-slate-400">
+          No scheduled backups for this guest. Create one to run vzdump on a timer.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {jobs.map((job) => (
+            <div
+              key={job.name}
+              className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-slate-50">{job.name}</span>
+                  <RunBadge run={job.lastRun} />
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5" aria-hidden /> {scheduleSummary(job.schedule)}
+                  </span>
+                  <span>Storage: {job.storage}</span>
+                  <span>Keep: {job.keep > 0 ? `last ${job.keep}` : 'all'}</span>
+                  {job.nextRunMs != null && <span>Next: {formatDate(job.nextRunMs)}</span>}
+                </div>
+                {job.lastRun && (
+                  <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="tabular-nums">{formatDate(job.lastRun.startMs)}</span>
+                    {!job.lastRun.ok && job.lastRun.message && (
+                      <span className="truncate text-rose-500" title={job.lastRun.message}>
+                        · {job.lastRun.message}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={runningName === job.name}
+                  onClick={() => {
+                    setRunningName(job.name);
+                    runMut.mutate(job.name);
+                  }}
+                  title="Run now"
+                >
+                  <Play className="h-4 w-4" aria-hidden />
+                  {runningName === job.name ? 'Running…' : 'Run now'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost h-9 w-9 rounded-lg p-0"
+                  onClick={() => setEditing({ mode: 'edit', job })}
+                  title="Edit"
+                  aria-label="Edit"
+                >
+                  <Pencil className="h-4 w-4" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost h-9 w-9 rounded-lg p-0 text-rose-500"
+                  onClick={() => setConfirmDelete(job)}
+                  title="Delete"
+                  aria-label="Delete"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {editing && (
+        <ScheduleModal
+          mode={editing.mode}
+          guest={guest}
+          storages={storages}
+          job={editing.job}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            invalidate();
+          }}
+        />
+      )}
+
+      {confirmDelete && (
+        <ConfirmDialog
+          open
+          title={`Delete schedule “${confirmDelete.name}”?`}
+          message="This removes the systemd timer and run history. Existing dumps on the storage are left untouched."
+          confirmLabel="Delete"
+          busy={deleteMut.isPending}
+          onConfirm={() => deleteMut.mutate(confirmDelete.name)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+interface FormState {
+  name: string;
+  storage: string;
+  keep: number;
+  schedule: BackupSchedule;
+}
+
+function ScheduleModal({
+  mode,
+  guest,
+  storages,
+  job,
+  onClose,
+  onSaved,
+}: {
+  mode: 'create' | 'edit';
+  guest: GuestRef;
+  storages: string[];
+  job?: GuestBackupJob;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [form, setForm] = useState<FormState>(
+    job
+      ? { name: job.name, storage: job.storage, keep: job.keep, schedule: job.schedule }
+      : {
+          name: '',
+          storage: storages[0] ?? '',
+          keep: 3,
+          schedule: { frequency: 'daily', weekday: 0, day: 1, hour: 2, minute: 0 },
+        },
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () => {
+      const body = {
+        vmid: guest.vmid,
+        storage: form.storage,
+        keep: form.keep,
+        schedule: form.schedule,
+      };
+      return mode === 'create'
+        ? api.post<GuestBackupJob>('/guest-backups', { name: form.name, ...body })
+        : api.put<GuestBackupJob>(`/guest-backups/${form.name}`, body);
+    },
+    onSuccess: onSaved,
+    onError: (e) => setError(errMsg(e, 'Failed to save schedule')),
+  });
+
+  const s = form.schedule;
+  const setSchedule = (patch: Partial<BackupSchedule>) =>
+    setForm({ ...form, schedule: { ...s, ...patch } });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={save.isPending}
+      title={
+        <span className="flex items-center gap-2">
+          <CalendarClock className="h-4 w-4 text-accent-500" aria-hidden />
+          {mode === 'create' ? `New schedule for guest ${guest.vmid}` : `Edit ${form.name}`}
+        </span>
+      }
+      footer={
+        <>
+          <button className="btn-secondary" onClick={onClose} disabled={save.isPending}>
+            Cancel
+          </button>
+          <button
+            className="btn-primary"
+            disabled={save.isPending}
+            onClick={() => {
+              setError(null);
+              save.mutate();
+            }}
+          >
+            {save.isPending ? 'Saving…' : 'Save'}
+          </button>
+        </>
+      }
+    >
+      {error && <SubmitError message={error} />}
+
+      {mode === 'create' && (
+        <FormField label="Name" hint="Letters, digits, _ and - (used as the timer id).">
+          <input
+            className="input"
+            value={form.name}
+            placeholder="nightly"
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+          />
+        </FormField>
+      )}
+
+      <FormField label="Target storage" hint="Backup-capable Proxmox storage.">
+        <select
+          className="input"
+          value={form.storage}
+          onChange={(e) => setForm({ ...form, storage: e.target.value })}
+        >
+          {storages.length === 0 && <option value="">No backup-capable storage</option>}
+          {storages.map((st) => (
+            <option key={st} value={st}>
+              {st}
+            </option>
+          ))}
+        </select>
+      </FormField>
+
+      <FormField label="Keep (retention)" hint="Retain the newest N dumps for this guest. 0 keeps all.">
+        <input
+          className="input"
+          type="number"
+          min={0}
+          max={1000}
+          value={form.keep}
+          onChange={(e) => setForm({ ...form, keep: Number(e.target.value) })}
+        />
+      </FormField>
+
+      <FormField label="Schedule">
+        <select
+          className="input"
+          value={s.frequency}
+          onChange={(e) => setSchedule({ frequency: e.target.value as BackupSchedule['frequency'] })}
+        >
+          <option value="disabled">Manual only</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </select>
+      </FormField>
+
+      {s.frequency !== 'disabled' && (
+        <div className="flex flex-wrap gap-3">
+          {s.frequency === 'weekly' && (
+            <FormField label="Day of week" className="flex-1">
+              <select
+                className="input"
+                value={s.weekday}
+                onChange={(e) => setSchedule({ weekday: Number(e.target.value) })}
+              >
+                {WEEKDAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+          {s.frequency === 'monthly' && (
+            <FormField label="Day of month (1–28)" className="flex-1">
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={28}
+                value={s.day}
+                onChange={(e) => setSchedule({ day: Number(e.target.value) })}
+              />
+            </FormField>
+          )}
+          <FormField label="Time" className="flex-1">
+            <input
+              className="input"
+              type="time"
+              value={`${pad(s.hour)}:${pad(s.minute)}`}
+              onChange={(e) => {
+                const [h, m] = e.target.value.split(':').map(Number);
+                setSchedule({ hour: h ?? 0, minute: m ?? 0 });
+              }}
+            />
+          </FormField>
+        </div>
+      )}
+    </Modal>
   );
 }

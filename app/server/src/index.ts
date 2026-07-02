@@ -32,6 +32,7 @@ import { surveillanceRouter } from "./routes/surveillance.js";
 import { prefsRouter } from "./routes/prefs.js";
 import { notificationsRouter } from "./routes/notifications.js";
 import { backupsRouter } from "./routes/backups.js";
+import { guestBackupsRouter } from "./routes/guestbackups.js";
 import { auditRouter, auditMutations } from "./routes/audit.js";
 import { startNotificationEvaluator } from "./services/notifications.js";
 import { startMetricsRecorder } from "./services/metrics.js";
@@ -99,6 +100,7 @@ api.use("/surveillance", surveillanceRouter);
 api.use("/prefs", prefsRouter);
 api.use("/notifications", notificationsRouter);
 api.use("/backups", backupsRouter);
+api.use("/guest-backups", guestBackupsRouter);
 api.use("/audit", auditRouter);
 api.use("/console", consoleRouter);
 
