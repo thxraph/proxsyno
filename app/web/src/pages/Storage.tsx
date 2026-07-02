@@ -7,11 +7,13 @@ import {
   HardDrive,
   Layers,
   Play,
+  Plus,
   RefreshCw,
   Save,
   ShieldCheck,
   Square,
   Thermometer,
+  X,
 } from 'lucide-react';
 import { api, errMsg } from '../api/client';
 import type {
@@ -311,6 +313,11 @@ export function Storage() {
       render: (r) => <span className="tabular-nums">{formatBytes(r.sizeBytes)}</span>,
     },
     {
+      key: 'spares',
+      header: 'Spares',
+      render: (r) => <RaidSpares array={r} />,
+    },
+    {
       key: 'sync',
       header: 'Sync',
       render: (r) =>
@@ -456,6 +463,146 @@ export function Storage() {
         )}
       </section>
     </div>
+  );
+}
+
+function RaidSpares({ array }: { array: RaidArray }) {
+  const qc = useQueryClient();
+  const name = array.device.replace(/^\/dev\//, '');
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  const removeMut = useMutation({
+    mutationFn: (device: string) =>
+      api.del(`/storage/raid/${name}/spare/${encodeURIComponent(device)}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['storage', 'raid'] });
+      qc.invalidateQueries({ queryKey: ['storage', 'disks'] });
+      setRemoving(null);
+    },
+  });
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {array.spares.length === 0 ? (
+        <span className="text-xs text-slate-400">None</span>
+      ) : (
+        array.spares.map((s) => (
+          <Badge key={s} tone="neutral">
+            <HardDrive className="h-3 w-3" aria-hidden />
+            {s}
+            <button
+              type="button"
+              className="ml-0.5 text-slate-400 hover:text-rose-500"
+              onClick={() => setRemoving(s)}
+              aria-label={`Remove spare ${s}`}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </Badge>
+        ))
+      )}
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-orange-500 hover:bg-orange-500/10"
+        onClick={() => setAdding(true)}
+      >
+        <Plus className="h-3 w-3" aria-hidden /> Add
+      </button>
+
+      {adding && <AddSpareModal array={array} onClose={() => setAdding(false)} />}
+
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove spare"
+        destructive
+        busy={removeMut.isPending}
+        confirmLabel="Remove"
+        message={`Release spare ${removing} from ${name}? The device is detached from the array (its data is not touched).`}
+        onConfirm={() => removing && removeMut.mutate(removing)}
+        onCancel={() => setRemoving(null)}
+      />
+    </div>
+  );
+}
+
+function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => void }) {
+  const qc = useQueryClient();
+  const name = array.device.replace(/^\/dev\//, '');
+  const disksQ = useQuery({
+    queryKey: ['storage', 'disks'],
+    queryFn: () => api.get<Disk[]>('/storage/disks'),
+  });
+  const [device, setDevice] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  // Candidates: physical disks not already a spare of this array.
+  const candidates = (disksQ.data ?? []).filter(
+    (d) => d.type === 'disk' && !array.spares.includes(d.name),
+  );
+
+  const mut = useMutation({
+    mutationFn: () => api.post<RaidArray>(`/storage/raid/${name}/spare`, { device }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['storage', 'raid'] });
+      qc.invalidateQueries({ queryKey: ['storage', 'disks'] });
+      onClose();
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={mut.isPending}
+      title={
+        <span className="flex items-center gap-2">
+          <Plus className="h-4 w-4" aria-hidden /> Add spare · {name}
+        </span>
+      }
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={onClose}
+            disabled={mut.isPending}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setError(null);
+              mut.mutate();
+            }}
+            disabled={mut.isPending || !device}
+          >
+            <Plus className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Adding…' : 'Add spare'}
+          </button>
+        </>
+      }
+    >
+      {error && <SubmitError message={error} />}
+
+      <FormField label="Device">
+        <select className="input" value={device} onChange={(e) => setDevice(e.target.value)}>
+          <option value="">Select a disk…</option>
+          {candidates.map((d) => (
+            <option key={d.name} value={d.name}>
+              {d.name}
+              {d.model ? ` · ${d.model}` : ''} · {formatBytes(d.sizeBytes)}
+            </option>
+          ))}
+        </select>
+      </FormField>
+      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+        The device is added to {name} as a hot spare via <span className="font-mono">mdadm --add</span>.
+        Make sure it is not in use — its contents will be overwritten if the array degrades.
+      </p>
+    </Modal>
   );
 }
 

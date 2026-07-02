@@ -164,6 +164,7 @@ export interface RaidArray {
   active: number;
   total: number;
   syncPct?: number;
+  spares: string[];
 }
 
 export interface ZfsPool {

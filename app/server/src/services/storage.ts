@@ -77,6 +77,39 @@ export interface RaidArray {
   active: number;
   total: number;
   syncPct?: number;
+  /** Bare device names of hot spares (e.g. "sdd"). */
+  spares: string[];
+}
+
+export interface MdadmDetail {
+  sizeBytes?: number;
+  state?: string;
+  level?: string;
+  spares: string[];
+}
+
+/**
+ * Parse `mdadm --detail /dev/mdX` output. Pure (no I/O) so it can be unit-tested
+ * against captured fixtures. Spare devices appear in the member table with a
+ * "spare" state; we return their bare device names (e.g. "sdd").
+ */
+export function parseMdadmDetail(stdout: string): MdadmDetail {
+  const detail: MdadmDetail = { spares: [] };
+
+  const arraySize = stdout.match(/Array Size\s*:\s*(\d+)/);
+  if (arraySize) detail.sizeBytes = Number.parseInt(arraySize[1]!, 10) * 1024; // KiB → bytes
+  const state = stdout.match(/State\s*:\s*(.+)/);
+  if (state) detail.state = state[1]!.trim();
+  const level = stdout.match(/Raid Level\s*:\s*(\S+)/);
+  if (level) detail.level = level[1]!;
+
+  // Member table rows end in a device path; spare rows carry the "spare" state.
+  for (const line of stdout.split("\n")) {
+    if (!/\bspare\b/i.test(line)) continue;
+    const dev = line.match(/\/dev\/(\S+)\s*$/);
+    if (dev) detail.spares.push(dev[1]!);
+  }
+  return detail;
 }
 
 /** Parse /proc/mdstat for active arrays, then enrich each with mdadm --detail. */
@@ -112,6 +145,7 @@ export async function listRaidArrays(): Promise<RaidArray[]> {
       sizeBytes: 0,
       active,
       total,
+      spares: [],
     };
     if (sync) arr.syncPct = Number.parseFloat(sync[1]!);
 
@@ -123,18 +157,47 @@ export async function listRaidArrays(): Promise<RaidArray[]> {
     arrays.map(async (arr) => {
       try {
         const { stdout } = await run("mdadm", ["--detail", arr.device]);
-        const arraySize = stdout.match(/Array Size\s*:\s*(\d+)/);
-        if (arraySize) arr.sizeBytes = Number.parseInt(arraySize[1]!, 10) * 1024; // KiB → bytes
-        const detailState = stdout.match(/State\s*:\s*(.+)/);
-        if (detailState) arr.state = detailState[1]!.trim();
-        const detailLevel = stdout.match(/Raid Level\s*:\s*(\S+)/);
-        if (detailLevel) arr.level = detailLevel[1]!;
+        const detail = parseMdadmDetail(stdout);
+        if (detail.sizeBytes !== undefined) arr.sizeBytes = detail.sizeBytes;
+        if (detail.state) arr.state = detail.state;
+        if (detail.level) arr.level = detail.level;
+        arr.spares = detail.spares;
       } catch {
         /* mdadm missing or array not detailed — keep mdstat-derived values */
       }
     }),
   );
   return arrays;
+}
+
+// md array / device names are constrained before they reach mdadm.
+const ARRAY_RE = /^md\d+$/;
+const DEVICE_RE = /^[a-zA-Z0-9]([a-zA-Z0-9_-]*[a-zA-Z0-9])?$/;
+
+/** Confirm `array` (e.g. "md0") is a real md array before it reaches mdadm. */
+async function assertKnownArray(array: string): Promise<void> {
+  if (!ARRAY_RE.test(array)) throw ApiError.badRequest(`Invalid array name: ${array}`);
+  const arrays = await listRaidArrays();
+  if (!arrays.some((a) => a.device === `/dev/${array}`)) {
+    throw ApiError.notFound(`RAID array not found: ${array}`);
+  }
+}
+
+/** `mdadm --add /dev/<md> /dev/<device>` — add a hot spare. Returns updated array. */
+export async function addSpare(array: string, device: string): Promise<RaidArray> {
+  await assertKnownArray(array);
+  if (!DEVICE_RE.test(device)) throw ApiError.badRequest(`Invalid device name: ${device}`);
+  await run("mdadm", ["--add", `/dev/${array}`, `/dev/${device}`]);
+  const updated = (await listRaidArrays()).find((a) => a.device === `/dev/${array}`);
+  if (!updated) throw ApiError.internal(`Array ${array} vanished after adding spare`);
+  return updated;
+}
+
+/** `mdadm --remove /dev/<md> /dev/<device>` — release a spare from the array. */
+export async function removeSpare(array: string, device: string): Promise<void> {
+  await assertKnownArray(array);
+  if (!DEVICE_RE.test(device)) throw ApiError.badRequest(`Invalid device name: ${device}`);
+  await run("mdadm", ["--remove", `/dev/${array}`, `/dev/${device}`]);
 }
 
 // ---------------------------------------------------------------------------
