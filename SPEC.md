@@ -458,6 +458,15 @@ In-browser noVNC console for a qemu VM or LXC, app key `console` surfaced as the
   `credentials.password = ticket`. `node` rejects `..`; vite build target `es2022`
   (noVNC's entry uses top-level await).
 
+**SPICE (qemu only).** Alongside the embedded VNC, the Console tab shows an **Open
+in SPICE** button for VMs. There is no robust in-browser SPICE client, so — exactly
+like the Proxmox UI — `POST /api/console/spice {node,vmid}` calls the local Proxmox
+`spiceproxy` API (same authkey-minted ticket) and returns `{vv, filename}`: a
+virt-viewer `.vv` INI the browser downloads to launch the user's **native** SPICE
+client (remote-viewer / virt-viewer), which connects through the node's spiceproxy
+(:3128). `proxy` is set from the request host so the client dials the address the user
+reached proxsyno on. Writers only; the CA PEM's newlines are escaped to literal `\n`.
+
 ---
 
 # Addendum: Synology Station apps

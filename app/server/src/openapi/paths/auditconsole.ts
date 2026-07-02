@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { registry, secured, json, jsonRes } from "../registry.js";
-import { schema as vncSchema } from "../../routes/console.js";
+import { schema as vncSchema, spiceSchema } from "../../routes/console.js";
 
 // audit (mounted /audit)
 registry.registerPath({
@@ -25,6 +25,23 @@ registry.registerPath({
     200: jsonRes(
       z.object({ ticket: z.string(), token: z.string() }),
       "VNC password (ticket) and single-use WebSocket token",
+    ),
+  },
+});
+registry.registerPath({
+  method: "post",
+  path: "/console/spice",
+  tags: ["console"],
+  summary: "Open a SPICE proxy for a qemu guest; returns a virt-viewer .vv file",
+  description:
+    "Returns a virt-viewer `.vv` connection file body the browser downloads to " +
+    "launch the user's native SPICE client (remote-viewer). qemu only. Writers only.",
+  security: secured,
+  request: { body: json(spiceSchema) },
+  responses: {
+    200: jsonRes(
+      z.object({ vv: z.string(), filename: z.string() }),
+      "The .vv file body and a suggested filename",
     ),
   },
 });

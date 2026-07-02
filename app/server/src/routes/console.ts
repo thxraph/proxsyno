@@ -8,17 +8,25 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { createVncProxy, registerProxy } from "../services/pveconsole.js";
+import { createVncProxy, createSpiceProxy, registerProxy } from "../services/pveconsole.js";
 import { asyncHandler } from "../util/errors.js";
 
 export const consoleRouter = Router();
 
+const nodeSchema = z
+  .string()
+  .regex(/^[a-zA-Z0-9._-]+$/)
+  .refine((v) => !v.includes(".."), "Invalid node");
+
 export const schema = z.object({
-  node: z
-    .string()
-    .regex(/^[a-zA-Z0-9._-]+$/)
-    .refine((v) => !v.includes(".."), "Invalid node"),
+  node: nodeSchema,
   type: z.enum(["qemu", "lxc"]),
+  vmid: z.number().int().positive(),
+});
+
+// SPICE is qemu-only (LXC has no SPICE display).
+export const spiceSchema = z.object({
+  node: nodeSchema,
   vmid: z.number().int().positive(),
 });
 
@@ -30,5 +38,19 @@ consoleRouter.post(
     const proxy = await createVncProxy(params);
     const token = registerProxy(proxy);
     res.json({ ticket: proxy.ticket, token });
+  }),
+);
+
+// POST /api/console/spice → { vv, filename } — a virt-viewer connection file the
+// browser downloads to launch the user's native SPICE client. `proxy` is the
+// host the user reached us on, so the client dials the right node address.
+consoleRouter.post(
+  "/spice",
+  asyncHandler(async (req, res) => {
+    const params = spiceSchema.parse(req.body);
+    const host = req.hostname;
+    const proxy = host && /^[a-zA-Z0-9.:-]+$/.test(host) ? host : undefined;
+    const result = await createSpiceProxy({ ...params, proxy });
+    res.json(result);
   }),
 );

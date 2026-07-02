@@ -152,6 +152,54 @@ export async function createVncProxy(params: ConsoleParams): Promise<VncProxy> {
 }
 
 // ---------------------------------------------------------------------------
+// SPICE console (qemu only).
+//
+// Unlike VNC there is no robust in-browser SPICE client, so — exactly like the
+// Proxmox web UI — we hand the user a virt-viewer `.vv` connection file that
+// launches their native SPICE client (remote-viewer / virt-viewer). Proxmox's
+// `spiceproxy` API returns the full set of virt-viewer settings (host, tls-port,
+// short-lived password, CA, host-subject, …); we serialise them into the `.vv`
+// INI. The client then connects through the node's spiceproxy (:3128).
+// ---------------------------------------------------------------------------
+
+/**
+ * Serialise Proxmox's spiceproxy response into a virt-viewer `.vv` file. The
+ * `.vv` is single-line INI, so embedded newlines (the `ca` PEM) are escaped to
+ * the literal `\n` that virt-viewer expects.
+ */
+export function buildSpiceVvFile(data: Record<string, unknown>): string {
+  const lines = ["[virt-viewer]"];
+  for (const [k, v] of Object.entries(data)) {
+    if (v === null || v === undefined) continue;
+    lines.push(`${k}=${String(v).replace(/\r?\n/g, "\\n")}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Ask Proxmox to open a SPICE proxy for a qemu guest and return the `.vv` file
+ * body + a filename. `proxy` is the address the CLIENT should reach the node's
+ * spiceproxy on (normally the host the user loaded proxsyno from) — Proxmox bakes
+ * it into the `.vv` proxy field. Throws if the VM has no SPICE display.
+ */
+export async function createSpiceProxy(params: {
+  node: string;
+  vmid: number;
+  proxy?: string;
+}): Promise<{ vv: string; filename: string }> {
+  const { node, vmid, proxy } = params;
+  const auth = await mintPveAuth();
+  const body = proxy ? new URLSearchParams({ proxy }).toString() : "";
+  const data = await pveApiPost(`/api2/json/nodes/${node}/qemu/${vmid}/spiceproxy`, auth, body);
+  if (typeof data.type !== "string" || !("password" in data)) {
+    throw new Error(
+      "spiceproxy returned an unexpected payload (is the VM's display set to SPICE/qxl?)",
+    );
+  }
+  return { vv: buildSpiceVvFile(data), filename: `spice-${vmid}.vv` };
+}
+
+// ---------------------------------------------------------------------------
 // One-time token store correlating the REST mint step to the WS bridge.
 //
 // noVNC must own the WebSocket from the moment it opens (it starts the RFB

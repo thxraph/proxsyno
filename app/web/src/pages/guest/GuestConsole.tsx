@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, MonitorPlay, RefreshCw } from 'lucide-react';
+import { ExternalLink, Keyboard, MonitorPlay, RefreshCw } from 'lucide-react';
 import RFB from '@novnc/novnc';
 import type { Guest } from '../../lib/types';
-import { api, wsUrl } from '../../api/client';
+import { api, errMsg, wsUrl } from '../../api/client';
 import { Badge } from '../../components/Badge';
 import { cx } from '../../lib/format';
 
@@ -129,6 +129,34 @@ export function GuestConsole({ guest }: { guest: Guest }) {
   const reconnect = useCallback(() => setAttempt((n) => n + 1), []);
   const sendCtrlAltDel = useCallback(() => rfbRef.current?.sendCtrlAltDel(), []);
 
+  // SPICE (qemu only): download a virt-viewer .vv file that launches the user's
+  // native SPICE client. There is no robust in-browser SPICE client, so — like
+  // the Proxmox UI — we hand off to remote-viewer rather than embedding it.
+  const [spiceBusy, setSpiceBusy] = useState(false);
+  const [spiceErr, setSpiceErr] = useState<string | null>(null);
+  const openSpice = useCallback(async () => {
+    setSpiceBusy(true);
+    setSpiceErr(null);
+    try {
+      const { vv, filename } = await api.post<{ vv: string; filename: string }>('/console/spice', {
+        node: guest.node,
+        vmid: guest.vmid,
+      });
+      const url = URL.createObjectURL(new Blob([vv], { type: 'application/x-virt-viewer' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      setSpiceErr(errMsg(err, 'Failed to start SPICE'));
+    } finally {
+      setSpiceBusy(false);
+    }
+  }, [guest.node, guest.vmid]);
+
   const overlay = status === 'connecting' || status === 'error' || status === 'disconnected';
 
   return (
@@ -148,11 +176,28 @@ export function GuestConsole({ guest }: { guest: Guest }) {
           >
             <Keyboard className="h-4 w-4" /> Ctrl-Alt-Del
           </button>
+          {guest.type === 'qemu' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={openSpice}
+              disabled={spiceBusy}
+              title="Download a .vv file to open in your native SPICE client (virt-viewer / remote-viewer)"
+            >
+              <ExternalLink className="h-4 w-4" /> {spiceBusy ? 'Opening…' : 'Open in SPICE'}
+            </button>
+          )}
           <button type="button" className="btn-secondary" onClick={reconnect}>
             <RefreshCw className="h-4 w-4" /> Reconnect
           </button>
         </div>
       </div>
+
+      {spiceErr && (
+        <div className="border-b border-slate-200 bg-rose-50 px-4 py-2 text-xs text-rose-700 dark:border-slate-800 dark:bg-rose-500/10 dark:text-rose-300">
+          {spiceErr}
+        </div>
+      )}
 
       <div className="relative bg-black">
         <div ref={screenRef} className="h-[60vh] w-full" />
