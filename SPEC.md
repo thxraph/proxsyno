@@ -315,6 +315,18 @@ wrapper. The docker command is itself an **argv array** (e.g.
   zod-validate: image `^[a-z0-9][a-z0-9._/:@-]*$`, ports numeric 1..65535, env keys
   `^[A-Za-z_][A-Za-z0-9_]*$`, paths absolute. Reject anything else.
 - `GET  /images` → `DockerImage[]` (`docker images --format "{{json .}}"`). (optional)
+- `GET  /compose` → `ComposeProject[]` (`docker compose ls --all --format json`).
+  `ComposeProject = { project, status, configFiles?:string[], services?:number }`.
+- `POST /compose/:project/update` → `{ pull, up }`. Pulls + recreates the project:
+  `docker compose -p <project> [-f <file>…] pull` then `up -d`. The `-f` config files
+  are resolved from `compose ls` (docker's own output), not the client. Validate
+  `project` as `^[a-z0-9][a-z0-9_.-]*$` (anchored, blocks option-injection).
+- `GET  /updates` → `ImageUpdate[]`. On-demand registry digest check for each running
+  container's image: local `docker image inspect --format "{{json .RepoDigests}}"` vs
+  remote `docker buildx imagetools inspect --format "{{json .Manifest.Digest}}"`.
+  `ImageUpdate = { image, localDigest:string|null, remoteDigest:string|null, updateAvailable:boolean|null }`
+  (`null` = could not determine → no badge). Best-effort and bounded (≤40 images);
+  per-image failures degrade to `null` rather than 500-ing.
 
 ## Frontend
 - Guests that report `dockerInstalled` get a **Docker** affordance (badge on the row +
@@ -326,10 +338,15 @@ wrapper. The docker command is itself an **argv array** (e.g.
 - **+ Run container**: a form matching the `POST /containers` body — image, name,
   port mappings (repeatable rows), volume mounts (repeatable), env vars (repeatable),
   restart policy, optional network/command. Client-validate; server is source of truth.
+- **Check for updates** (toolbar, on-demand): calls `GET /updates` and shows an
+  accent **Update** badge next to each container image whose registry digest differs.
+- **Compose projects** (section under the table): lists `GET /compose` with status +
+  service count, and a per-project **Pull & recreate** button (`POST /compose/:project/update`,
+  ConfirmDialog + spinner + inline result).
 - Follows `docs/ui-conventions.md` like every other page.
 
 ## Out of scope (MVP, leave TODOs)
-docker compose, exec-into-container terminal, live log streaming (use tail), image
+exec-into-container terminal, live log streaming (use tail), image
 pull/build UI, registry auth, swarm/k8s.
 
 ---

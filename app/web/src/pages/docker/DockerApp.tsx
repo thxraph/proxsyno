@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowUpCircle,
   Boxes,
   Container as ContainerIcon,
   FileText,
+  Layers,
   Play,
   Plus,
   RefreshCw,
@@ -12,7 +14,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { api } from '../../api/client';
+import { api, errMsg } from '../../api/client';
 import type { Guest } from '../../lib/types';
 import { capitalize, formatDate } from '../../lib/format';
 import { PageHeader } from '../../components/PageHeader';
@@ -23,7 +25,14 @@ import { Modal } from '../../components/Modal';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, ErrorState, LoadingState } from '../../components/states';
 import { RunContainerModal } from './RunContainerModal';
-import type { ContainerAction, DockerContainer, DockerStatus } from './types';
+import type {
+  ComposeProject,
+  ComposeUpdateResult,
+  ContainerAction,
+  DockerContainer,
+  DockerStatus,
+  ImageUpdate,
+} from './types';
 
 const CONTAINERS_REFETCH_MS = 5000;
 // Disruptive actions confirm first.
@@ -114,6 +123,18 @@ function GuestDocker({ guest }: { guest: Guest }) {
   const [detailFor, setDetailFor] = useState<DockerContainer | null>(null);
   const [pending, setPending] = useState<{ c: DockerContainer; action: ContainerAction } | null>(null);
 
+  // On-demand registry digest check (slow/flaky) — fetched only when asked.
+  const updatesQ = useQuery({
+    queryKey: ['docker', 'updates', guest.type, guest.vmid],
+    queryFn: () => api.get<ImageUpdate[]>(`/docker/${guest.type}/${guest.vmid}/updates`),
+    enabled: false,
+  });
+  const updatesMap = useMemo(() => {
+    const m = new Map<string, boolean | null>();
+    for (const u of updatesQ.data ?? []) m.set(u.image, u.updateAvailable);
+    return m;
+  }, [updatesQ.data]);
+
   const actionMut = useMutation({
     mutationFn: ({ c, action }: { c: DockerContainer; action: ContainerAction }) =>
       api.post<{ ok: true }>(`/docker/${guest.type}/${guest.vmid}/containers/${c.id}/${action}`, undefined),
@@ -161,7 +182,20 @@ function GuestDocker({ guest }: { guest: Guest }) {
         </span>
       ),
     },
-    { key: 'image', header: 'Image', render: (c) => <span className="font-mono text-xs">{c.image}</span> },
+    {
+      key: 'image',
+      header: 'Image',
+      render: (c) => (
+        <span className="flex items-center gap-2">
+          <span className="font-mono text-xs">{c.image}</span>
+          {updatesMap.get(c.image) === true && (
+            <Badge tone="accent">
+              <ArrowUpCircle className="h-3 w-3" /> Update
+            </Badge>
+          )}
+        </span>
+      ),
+    },
     { key: 'state', header: 'State', render: (c) => <StateBadge state={c.state} /> },
     {
       key: 'ports',
@@ -239,6 +273,15 @@ function GuestDocker({ guest }: { guest: Guest }) {
           )}
         </p>
         <div className="flex gap-2">
+          <button
+            className="btn-secondary"
+            onClick={() => updatesQ.refetch()}
+            disabled={updatesQ.isFetching}
+            title="Compare each running image against its registry digest"
+          >
+            <ArrowUpCircle className={`h-4 w-4 ${updatesQ.isFetching ? 'animate-pulse' : ''}`} />
+            {updatesQ.isFetching ? 'Checking…' : 'Check for updates'}
+          </button>
           <button className="btn-secondary" onClick={() => containersQ.refetch()}>
             <RefreshCw className="h-4 w-4" /> Refresh
           </button>
@@ -247,6 +290,12 @@ function GuestDocker({ guest }: { guest: Guest }) {
           </button>
         </div>
       </div>
+
+      {updatesQ.isError && (
+        <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">
+          {errMsg(updatesQ.error, 'Failed to check for updates')}
+        </div>
+      )}
 
       {containersQ.isLoading ? (
         <LoadingState label="Loading containers…" />
@@ -261,6 +310,8 @@ function GuestDocker({ guest }: { guest: Guest }) {
           emptyMessage="No containers in this guest yet."
         />
       )}
+
+      <ComposeSection guest={guest} />
 
       {running && <RunContainerModal guest={guest} onClose={() => setRunning(false)} />}
 
@@ -304,6 +355,143 @@ const STATE_TONES: Record<DockerContainer['state'], BadgeTone> = {
 
 function StateBadge({ state }: { state: DockerContainer['state'] }) {
   return <Badge tone={STATE_TONES[state]}>{state}</Badge>;
+}
+
+function composeTone(status: string): BadgeTone {
+  const s = status.toLowerCase();
+  if (s.startsWith('running')) return 'success';
+  if (s.includes('exit') || s.includes('dead') || s.includes('stopped')) return 'neutral';
+  return 'warning';
+}
+
+function ComposeSection({ guest }: { guest: Guest }) {
+  const qc = useQueryClient();
+  const projectsQ = useQuery({
+    queryKey: ['docker', 'compose', guest.type, guest.vmid],
+    queryFn: () => api.get<ComposeProject[]>(`/docker/${guest.type}/${guest.vmid}/compose`),
+  });
+
+  const [pending, setPending] = useState<ComposeProject | null>(null);
+  const [result, setResult] = useState<{ project: string; ok: boolean; msg: string } | null>(null);
+
+  const updateMut = useMutation({
+    mutationFn: (project: string) =>
+      api.post<ComposeUpdateResult>(`/docker/${guest.type}/${guest.vmid}/compose/${project}/update`, undefined),
+    onSuccess: (_data, project) => {
+      setResult({ project, ok: true, msg: `${project} pulled and recreated.` });
+      qc.invalidateQueries({ queryKey: ['docker', 'compose', guest.type, guest.vmid] });
+      qc.invalidateQueries({ queryKey: ['docker', 'containers', guest.type, guest.vmid] });
+    },
+    onError: (e, project) => setResult({ project, ok: false, msg: errMsg(e, `Failed to update ${project}`) }),
+    onSettled: () => setPending(null),
+  });
+
+  const columns: Column<ComposeProject>[] = [
+    {
+      key: 'project',
+      header: 'Project',
+      render: (p) => (
+        <div className="flex flex-col">
+          <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+            <Layers className="h-4 w-4 text-slate-400" />
+            {p.project}
+          </span>
+          {p.configFiles?.length ? (
+            <span className="mt-0.5 font-mono text-[11px] text-slate-400">{p.configFiles.join(', ')}</span>
+          ) : null}
+        </div>
+      ),
+    },
+    { key: 'status', header: 'Status', render: (p) => <Badge tone={composeTone(p.status)}>{p.status || '—'}</Badge> },
+    {
+      key: 'services',
+      header: 'Services',
+      render: (p) => (
+        <span className="text-xs text-slate-500 dark:text-slate-400">{p.services ?? '—'}</span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (p) => {
+        const busy = updateMut.isPending && updateMut.variables === p.project;
+        return (
+          <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+            <button
+              className="btn-secondary"
+              disabled={updateMut.isPending}
+              onClick={() => setPending(p)}
+              title="docker compose pull && up -d"
+            >
+              <ArrowUpCircle className={`h-4 w-4 ${busy ? 'animate-pulse' : ''}`} />
+              {busy ? 'Updating…' : 'Pull & recreate'}
+            </button>
+          </div>
+        );
+      },
+    },
+  ];
+
+  return (
+    <div className="mt-8">
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+          <Layers className="h-4 w-4 text-slate-400" /> Compose projects
+        </h3>
+        <button className="btn-secondary" onClick={() => projectsQ.refetch()} disabled={projectsQ.isFetching}>
+          <RefreshCw className={`h-4 w-4 ${projectsQ.isFetching ? 'animate-spin' : ''}`} /> Refresh
+        </button>
+      </div>
+
+      {result && (
+        <div
+          className={`mb-4 rounded-lg px-3 py-2 text-sm ${
+            result.ok
+              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+              : 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400'
+          }`}
+        >
+          {result.msg}
+        </div>
+      )}
+
+      {projectsQ.isLoading ? (
+        <LoadingState label="Loading compose projects…" />
+      ) : projectsQ.isError ? (
+        <ErrorState error={projectsQ.error} onRetry={() => projectsQ.refetch()} />
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={projectsQ.data ?? []}
+          rowKey={(p) => p.project}
+          emptyMessage="No compose projects in this guest."
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!pending}
+        destructive={false}
+        title="Pull & recreate"
+        message={
+          pending ? (
+            <>
+              Pull the latest images for <strong>{pending.project}</strong> and recreate its containers
+              (<code className="font-mono">docker compose pull &amp;&amp; up -d</code>)?
+            </>
+          ) : (
+            ''
+          )
+        }
+        confirmLabel="Pull & recreate"
+        busy={updateMut.isPending}
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending) updateMut.mutate(pending.project);
+        }}
+      />
+    </div>
+  );
 }
 
 function LogsModal({

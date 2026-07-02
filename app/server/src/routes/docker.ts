@@ -7,12 +7,15 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  checkImageUpdates,
   containerAction,
   getLogs,
   getStatus,
   inspectContainer,
+  listComposeProjects,
   listContainers,
   runContainer,
+  updateComposeProject,
   type RunContainerInput,
 } from "../services/dockerguest.js";
 import { asyncHandler } from "../util/errors.js";
@@ -29,6 +32,9 @@ const vmidParam = z.coerce.number().int().positive();
 // start with a dash.
 const idParam = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, "invalid container id").max(128);
 const actionParam = z.enum(["start", "stop", "restart", "remove"]);
+// Compose project name. Constrained (docker's own charset) and anchored so it can
+// never be parsed as a docker option when passed as a bare `-p <project>` argv.
+const projectParam = z.string().regex(/^[a-z0-9][a-z0-9_.-]*$/, "invalid compose project").max(128);
 
 // `docker run` create body (mirrors the SPEC addendum). Every interpolated token
 // is constrained so it cannot smuggle extra options into a docker argv element.
@@ -141,5 +147,36 @@ dockerRouter.post(
     const body = createSchema.parse(req.body) as RunContainerInput;
     const id = await runContainer(type, vmid, body);
     res.status(201).json({ id });
+  }),
+);
+
+// GET /api/docker/:type/:vmid/compose  (list compose projects)
+dockerRouter.get(
+  "/:type/:vmid/compose",
+  asyncHandler(async (req, res) => {
+    const type = typeParam.parse(req.params.type);
+    const vmid = vmidParam.parse(req.params.vmid);
+    res.json(await listComposeProjects(type, vmid));
+  }),
+);
+
+// POST /api/docker/:type/:vmid/compose/:project/update  (pull + up -d)
+dockerRouter.post(
+  "/:type/:vmid/compose/:project/update",
+  asyncHandler(async (req, res) => {
+    const type = typeParam.parse(req.params.type);
+    const vmid = vmidParam.parse(req.params.vmid);
+    const project = projectParam.parse(req.params.project);
+    res.json(await updateComposeProject(type, vmid, project));
+  }),
+);
+
+// GET /api/docker/:type/:vmid/updates  (on-demand registry digest check)
+dockerRouter.get(
+  "/:type/:vmid/updates",
+  asyncHandler(async (req, res) => {
+    const type = typeParam.parse(req.params.type);
+    const vmid = vmidParam.parse(req.params.vmid);
+    res.json(await checkImageUpdates(type, vmid));
   }),
 );
