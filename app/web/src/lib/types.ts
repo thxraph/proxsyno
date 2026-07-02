@@ -128,6 +128,26 @@ export interface MetricsHistory {
   points: MetricsPoint[];
 }
 
+// ---- UPS (NUT) ----
+export interface UpsStatus {
+  available: boolean;
+  name?: string;
+  model?: string;
+  batteryPct?: number;
+  loadPct?: number;
+  runtimeSec?: number;
+  status?: string; // raw ups.status, e.g. "OL", "OB DISCHRG", "OB LB"
+  online?: boolean;
+  onBattery?: boolean;
+  lowBattery?: boolean;
+}
+
+export interface UpsPolicy {
+  enabled: boolean;
+  onBatterySeconds: number;
+  minBatteryPct: number;
+}
+
 // ---- Backups (scheduled rsync jobs) ----
 export type BackupFrequency = 'disabled' | 'daily' | 'weekly' | 'monthly';
 

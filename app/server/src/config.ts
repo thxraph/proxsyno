@@ -102,6 +102,10 @@ export const config = {
   smbConfPath: envStr("SMB_CONF", "/etc/samba/smb.conf"),
   nfsExportsPath: envStr("NFS_EXPORTS", "/etc/exports"),
   scrubStatePath: envStr("SCRUB_STATE", "/etc/proxsyno/scrub.json"),
+  // UPS (NUT) shutdown policy (persisted; enforcement deferred) and an optional
+  // override for the NUT UPS name (else auto-detected via `upsc -l`).
+  upsPolicyPath: envStr("UPS_POLICY", "/etc/proxsyno/ups.json"),
+  nutUps: envStr("NUT_UPS", ""),
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),
   notificationsStatePath: envStr("NOTIFY_STATE", "/etc/proxsyno/notifications-state.json"),

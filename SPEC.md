@@ -116,6 +116,9 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 - `GET /api/system/self-update/status` → `{running:boolean, log:string}` — `running` reflects the transient unit's liveness (survives the restart); `log` is the tail (≤64 KiB) of the update log. Poll this for progress; when the request starts failing the service is restarting — poll `/api/health` until it returns, then reload.
 - `GET /api/system/services/watchdog` → `{units:[...]}` — base unit names with a proxsyno "restart on failure" drop-in.
 - `PUT /api/system/services/:unit/watchdog` `{enabled, restartSec?}` → `{unit, enabled}`. Writes/removes `<unit>.service.d/proxsyno-restart.conf` (`Restart=on-failure`) and runs `systemctl daemon-reload`. Unit name is charset-validated (no path escape).
+- `GET /api/system/ups` → `{available:boolean, name?, model?, batteryPct?, loadPct?, runtimeSec?, status?, online?, onBattery?, lowBattery?}` — live UPS status via NUT's `upsc <ups>` (`battery.charge`/`ups.load`/`battery.runtime`, and `ups.status` split into `online`=OL / `onBattery`=OB / `lowBattery`=LB flags). The UPS name is the `NUT_UPS` env override or the first entry of `upsc -l`. Degrades to `{available:false}` when NUT/`upsc` is missing or no UPS is configured.
+- `GET /api/system/ups/policy` → `{enabled, onBatterySeconds, minBatteryPct}` — persisted shutdown policy (default `{false, 300, 20}`).
+- `PUT /api/system/ups/policy` `{enabled:boolean, onBatterySeconds:0-86400, minBatteryPct:0-100}` → writes the policy to `/etc/proxsyno/ups.json` and returns it. **Note:** the policy is only persisted + exposed here; actual auto-shutdown enforcement (a daemon/timer running `shutdown`) is deferred.
 
 ### Storage (read-only in MVP)
 - `GET /api/storage/disks` → `[{name, sizeBytes, model?, type:"disk"|"part"|"raid"|"lvm"|"crypt", fstype?, mountpoint?, children?:[...]}]` (from `lsblk -J -b -O`).
