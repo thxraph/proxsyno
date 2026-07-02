@@ -9,8 +9,9 @@
  * db.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { resolveInsideJail } from "./fsbrowse.js";
 import { withLock } from "../util/asyncLock.js";
 import { ApiError } from "../util/errors.js";
 
@@ -22,18 +23,34 @@ const NOTES_DIR = path.resolve(
 const DB_PATH = path.join(NOTES_DIR, "notes.json");
 const DEFAULT_NOTEBOOK = "My Notebook";
 
+// Attachments live INSIDE the file-browser jail (FILES_ROOT) so the same
+// realpath containment guarantees apply. Each note gets its own directory keyed
+// by the note's server UUID; each attachment file is stored under its own
+// server UUID (never a client-supplied name), so nothing the client sends is
+// ever used to build a filesystem path.
+const ATTACHMENTS_SUBDIR = path.join(".proxsyno", "note-attachments");
+
+export interface NoteAttachment {
+  id: string;
+  /** Display filename (sanitized); the on-disk name is the attachment `id`. */
+  filename: string;
+  sizeBytes: number;
+  addedMs: number;
+}
+
 export interface Note {
   id: string;
   title: string;
   notebook: string;
   tags: string[];
   body: string;
+  attachments: NoteAttachment[];
   createdAt: number;
   updatedAt: number;
 }
 
-/** List/tree projection — everything except the (potentially large) body. */
-export type NoteSummary = Omit<Note, "body">;
+/** List/tree projection — everything except the body and attachment list. */
+export type NoteSummary = Omit<Note, "body" | "attachments">;
 
 interface Db {
   notes: Note[];
@@ -48,6 +65,11 @@ async function readDb(): Promise<Db> {
     const raw = await readFile(DB_PATH, "utf8");
     const parsed = JSON.parse(raw) as Db;
     if (!parsed || !Array.isArray(parsed.notes)) return { notes: [] };
+    // Backfill fields added after a note was first written so older dbs load.
+    for (const n of parsed.notes) {
+      if (!Array.isArray(n.tags)) n.tags = [];
+      if (!Array.isArray(n.attachments)) n.attachments = [];
+    }
     return parsed;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return { notes: [] };
@@ -71,8 +93,9 @@ async function writeDb(db: Db): Promise<void> {
 // ---------------------------------------------------------------------------
 
 function toSummary(n: Note): NoteSummary {
-  const { body: _body, ...rest } = n;
+  const { body: _body, attachments: _attachments, ...rest } = n;
   void _body;
+  void _attachments;
   return rest;
 }
 
@@ -80,16 +103,27 @@ function byUpdatedDesc(a: NoteSummary, b: NoteSummary): number {
   return b.updatedAt - a.updatedAt;
 }
 
+/**
+ * Keep only notes carrying `tag` (case-insensitive exact match on a whole tag).
+ * Pure — no I/O — so it is unit-tested directly.
+ */
+export function filterNotesByTag<T extends { tags: string[] }>(notes: T[], tag: string): T[] {
+  const needle = tag.trim().toLowerCase();
+  if (needle === "") return notes;
+  return notes.filter((n) => n.tags.some((t) => t.toLowerCase() === needle));
+}
+
 /** All notes as summaries, newest first. Optional case-insensitive search over
- *  title + body. */
-export async function listNotes(query?: string): Promise<NoteSummary[]> {
+ *  title + body, and optional exact-tag filter. */
+export async function listNotes(query?: string, tag?: string): Promise<NoteSummary[]> {
   const { notes } = await readDb();
   const q = query?.trim().toLowerCase();
-  const matched = q
+  let matched = q
     ? notes.filter(
         (n) => n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q),
       )
     : notes;
+  if (tag && tag.trim() !== "") matched = filterNotesByTag(matched, tag);
   return matched.map(toSummary).sort(byUpdatedDesc);
 }
 
@@ -129,6 +163,7 @@ export async function createNote(input: CreateNoteInput): Promise<Note> {
       notebook: input.notebook?.trim() || DEFAULT_NOTEBOOK,
       tags: input.tags ?? [],
       body: input.body ?? "",
+      attachments: [],
       createdAt: now,
       updatedAt: now,
     };
@@ -161,7 +196,7 @@ export async function updateNote(id: string, input: UpdateNoteInput): Promise<No
 }
 
 export async function deleteNote(id: string): Promise<void> {
-  return withLock(DB_PATH, async () => {
+  await withLock(DB_PATH, async () => {
     const db = await readDb();
     const next = db.notes.filter((n) => n.id !== id);
     if (next.length === db.notes.length) {
@@ -170,4 +205,89 @@ export async function deleteNote(id: string): Promise<void> {
     db.notes = next;
     await writeDb(db);
   });
+  // Best-effort cleanup of the note's attachment directory (outside the lock —
+  // it lives in the jail, not the db). A leftover dir would only waste space.
+  await rm(attachmentDir(id), { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
+// Attachments (files stored inside the FILES_ROOT jail)
+// ---------------------------------------------------------------------------
+
+/** Absolute path of a note's attachment directory (jailed). */
+function attachmentDir(noteId: string): string {
+  return resolveInsideJail(path.join(ATTACHMENTS_SUBDIR, noteId));
+}
+
+/** Absolute path of one attachment file (jailed). `storedName` is a server UUID. */
+function attachmentPath(noteId: string, storedName: string): string {
+  return resolveInsideJail(path.join(ATTACHMENTS_SUBDIR, noteId, storedName));
+}
+
+/**
+ * Resolve (and create) the jailed directory an upload for `noteId` should land
+ * in. Verifies the note exists first so we never create dirs for phantom ids.
+ * Used as the multer destination callback.
+ */
+export async function resolveAttachmentUploadDir(noteId: string): Promise<string> {
+  await getNote(noteId); // 404s if absent
+  const dir = attachmentDir(noteId);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** Record an already-stored file (on disk as `storedName`) as an attachment. */
+export async function addAttachment(
+  noteId: string,
+  input: { storedName: string; filename: string; sizeBytes: number },
+): Promise<NoteAttachment> {
+  return withLock(DB_PATH, async () => {
+    const db = await readDb();
+    const note = db.notes.find((n) => n.id === noteId);
+    if (!note) throw ApiError.notFound(`Note not found: ${noteId}`);
+    const attachment: NoteAttachment = {
+      id: input.storedName,
+      filename: input.filename,
+      sizeBytes: input.sizeBytes,
+      addedMs: Date.now(),
+    };
+    note.attachments.push(attachment);
+    note.updatedAt = Date.now();
+    await writeDb(db);
+    return attachment;
+  });
+}
+
+/** Resolve an attachment for download: its jailed path + display filename. */
+export async function resolveAttachmentForDownload(
+  noteId: string,
+  attachmentId: string,
+): Promise<{ absPath: string; filename: string }> {
+  const note = await getNote(noteId);
+  const meta = note.attachments.find((a) => a.id === attachmentId);
+  if (!meta) throw ApiError.notFound(`Attachment not found: ${attachmentId}`);
+  const absPath = attachmentPath(noteId, meta.id);
+  try {
+    await stat(absPath);
+  } catch {
+    throw ApiError.notFound(`Attachment file missing: ${attachmentId}`);
+  }
+  return { absPath, filename: meta.filename };
+}
+
+/** Remove an attachment: delete the file and drop its metadata. */
+export async function deleteAttachment(noteId: string, attachmentId: string): Promise<void> {
+  await withLock(DB_PATH, async () => {
+    const db = await readDb();
+    const note = db.notes.find((n) => n.id === noteId);
+    if (!note) throw ApiError.notFound(`Note not found: ${noteId}`);
+    const before = note.attachments.length;
+    note.attachments = note.attachments.filter((a) => a.id !== attachmentId);
+    if (note.attachments.length === before) {
+      throw ApiError.notFound(`Attachment not found: ${attachmentId}`);
+    }
+    note.updatedAt = Date.now();
+    await writeDb(db);
+  });
+  await rm(attachmentPath(noteId, attachmentId), { force: true });
 }

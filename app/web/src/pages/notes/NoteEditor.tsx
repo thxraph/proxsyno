@@ -1,19 +1,35 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Columns2, Eye, Pencil, Save, Tag, Trash2 } from 'lucide-react';
+import {
+  Columns2,
+  Download,
+  Eye,
+  Paperclip,
+  Pencil,
+  Save,
+  Tag,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { api, errMsg } from '../../api/client';
-import { cx } from '../../lib/format';
+import { cx, formatBytes } from '../../lib/format';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { MARKDOWN_CSS, renderMarkdown } from './markdown';
-import type { Note } from './types';
+import type { Note, NoteAttachment } from './types';
 
 type ViewMode = 'edit' | 'split' | 'preview';
 
-function tagsToText(tags: string[]): string {
-  return tags.join(', ');
+// Split a typed fragment into one-or-more tags on comma; caller dedupes/caps.
+function splitTags(text: string): string[] {
+  return text
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
-function textToTags(text: string): string[] {
-  return [...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))].slice(0, 64);
+
+function sameTags(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((t, i) => t === b[i]);
 }
 
 export function NoteEditor({
@@ -28,22 +44,36 @@ export function NoteEditor({
   const qc = useQueryClient();
   const [title, setTitle] = useState(note.title);
   const [notebook, setNotebook] = useState(note.notebook);
-  const [tagsText, setTagsText] = useState(tagsToText(note.tags));
+  const [tags, setTags] = useState<string[]>(note.tags);
+  const [tagInput, setTagInput] = useState('');
   const [body, setBody] = useState(note.body);
   const [view, setView] = useState<ViewMode>('split');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<NoteAttachment | null>(null);
+  const [uploadPct, setUploadPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const tags = textToTags(tagsText);
-  // Compare with the same normalization the save applies, so e.g. a trailing
-  // space doesn't leave the editor permanently dirty.
   const dirty =
     (title.trim() || 'Untitled') !== note.title ||
     (notebook.trim() || 'My Notebook') !== note.notebook ||
     body !== note.body ||
-    tagsToText(tags) !== tagsToText(note.tags);
+    !sameTags(tags, note.tags);
 
   const preview = useMemo(() => renderMarkdown(body), [body]);
+
+  function addTags(text: string) {
+    const next = [...tags];
+    for (const t of splitTags(text)) {
+      if (t.length > 50) continue;
+      if (!next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
+    }
+    setTags(next.slice(0, 64));
+    setTagInput('');
+  }
+
+  function removeTag(tag: string) {
+    setTags(tags.filter((t) => t !== tag));
+  }
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -70,6 +100,29 @@ export function NoteEditor({
       onDeleted();
     },
     onError: (e) => setError(errMsg(e, 'Failed to delete note')),
+  });
+
+  const uploadMut = useMutation({
+    mutationFn: (files: File[]) => {
+      setUploadPct(0);
+      return api.upload(`/notes/${note.id}/attachments`, files, { onProgress: setUploadPct });
+    },
+    onSuccess: () => {
+      setError(null);
+      qc.invalidateQueries({ queryKey: ['note', note.id] });
+      qc.invalidateQueries({ queryKey: ['notes'] });
+    },
+    onError: (e) => setError(errMsg(e, 'Failed to upload attachment')),
+  });
+
+  const removeAttMut = useMutation({
+    mutationFn: (att: NoteAttachment) => api.del<void>(`/notes/${note.id}/attachments/${att.id}`),
+    onSuccess: () => {
+      setRemoveTarget(null);
+      qc.invalidateQueries({ queryKey: ['note', note.id] });
+      qc.invalidateQueries({ queryKey: ['notes'] });
+    },
+    onError: (e) => setError(errMsg(e, 'Failed to remove attachment')),
   });
 
   return (
@@ -100,7 +153,7 @@ export function NoteEditor({
         </button>
       </div>
 
-      {/* Meta row */}
+      {/* Meta row — notebook + tag chip editor */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2">
         <input
           className="input h-8 w-44 py-0"
@@ -108,15 +161,102 @@ export function NoteEditor({
           onChange={(e) => setNotebook(e.target.value)}
           placeholder="Notebook"
         />
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1">
           <Tag className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
+          {tags.map((t) => (
+            <span
+              key={t}
+              className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-200"
+            >
+              {t}
+              <button
+                type="button"
+                onClick={() => removeTag(t)}
+                className="text-zinc-500 hover:text-rose-400"
+                title={`Remove ${t}`}
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </span>
+          ))}
           <input
-            className="input h-8 min-w-0 flex-1 py-0"
-            value={tagsText}
-            onChange={(e) => setTagsText(e.target.value)}
-            placeholder="tags, comma, separated"
+            className="min-w-[6rem] flex-1 bg-transparent py-0.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+            value={tagInput}
+            onChange={(e) => setTagInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                if (tagInput.trim()) addTags(tagInput);
+              } else if (e.key === 'Backspace' && tagInput === '' && tags.length > 0) {
+                removeTag(tags[tags.length - 1]);
+              }
+            }}
+            onBlur={() => tagInput.trim() && addTags(tagInput)}
+            placeholder={tags.length === 0 ? 'Add tags…' : ''}
           />
         </div>
+      </div>
+
+      {/* Attachments row */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2">
+        <label className="btn-ghost h-7 cursor-pointer px-2 py-0 text-xs" title="Add attachment">
+          <Paperclip className="h-3.5 w-3.5" aria-hidden />
+          Attach
+          <input
+            type="file"
+            multiple
+            className="hidden"
+            disabled={uploadMut.isPending}
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (files.length) uploadMut.mutate(files);
+              e.target.value = '';
+            }}
+          />
+        </label>
+        {uploadMut.isPending ? (
+          <div className="flex min-w-[8rem] flex-1 items-center gap-2 text-xs text-zinc-400">
+            <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-orange-500 transition-all"
+                style={{ width: `${uploadPct}%` }}
+              />
+            </div>
+            <span className="tabular-nums">{uploadPct}%</span>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+            {note.attachments.length === 0 ? (
+              <span className="text-xs text-zinc-600">No attachments</span>
+            ) : (
+              note.attachments.map((a) => (
+                <span
+                  key={a.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 py-0.5 pl-2 pr-1 text-xs"
+                >
+                  <a
+                    href={`/api/notes/${note.id}/attachments/${a.id}`}
+                    className="inline-flex items-center gap-1 text-zinc-200 hover:text-orange-300"
+                    title={`Download ${a.filename}`}
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden />
+                    <span className="max-w-[12rem] truncate">{a.filename}</span>
+                    <span className="shrink-0 text-zinc-500">{formatBytes(a.sizeBytes)}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveTarget(a)}
+                    className="text-zinc-500 hover:text-rose-400"
+                    title={`Remove ${a.filename}`}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </span>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -157,6 +297,20 @@ export function NoteEditor({
         busy={delMut.isPending}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => delMut.mutate()}
+      />
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Remove attachment"
+        message={
+          <p>
+            Remove <strong>{removeTarget?.filename}</strong>? This deletes the file.
+          </p>
+        }
+        confirmLabel="Remove"
+        busy={removeAttMut.isPending}
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={() => removeTarget && removeAttMut.mutate(removeTarget)}
       />
     </div>
   );

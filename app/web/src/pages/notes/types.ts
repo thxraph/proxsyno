@@ -10,8 +10,16 @@ export interface NoteSummary {
   updatedAt: number;
 }
 
+export interface NoteAttachment {
+  id: string;
+  filename: string;
+  sizeBytes: number;
+  addedMs: number;
+}
+
 export interface Note extends NoteSummary {
   body: string;
+  attachments: NoteAttachment[];
 }
 
 export interface NotesIndex {

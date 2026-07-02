@@ -476,10 +476,25 @@ that touch the filesystem resolve through the `/mnt` realpath jail (`fsbrowse.ts
   and videos, the file mtime. Powers the grid/timeline (group-by-month) toggle.
 
 ## Note Station — `/api/notes`
-- Markdown notebooks. `GET /?q=` → `{notebooks, notes}` (body-less summaries);
-  `GET/POST/PUT/DELETE /:id`. Server-generated UUID ids (never a client path); atomic
-  tmp-then-rename store under `${NOTES_DIR|/var/lib/proxsyno/notes}`; body ≤ 200k.
-  3-pane UI, dependency-free markdown→HTML (escaped, href-whitelisted).
+- Markdown notebooks. `GET /?q=&tag=` → `{notebooks, notes}` (body-less summaries;
+  each summary carries `tags:string[]`). `q` is a case-insensitive title+body search;
+  `tag` filters to notes carrying that whole tag (case-insensitive exact match).
+  `GET/POST/PUT/DELETE /:id`. A full note is
+  `{id, title, notebook, tags:string[], body, attachments:NoteAttachment[], createdAt, updatedAt}`.
+  Server-generated UUID ids (never a client path); atomic tmp-then-rename store under
+  `${NOTES_DIR|/var/lib/proxsyno/notes}`; body ≤ 200k. Tags: each ≤ 50 chars, no
+  control characters, ≤ 64 per note. 3-pane UI (notebook + tag filters, tag chip
+  editor), dependency-free markdown→HTML (escaped, href-whitelisted).
+- **Attachments** (`NoteAttachment = {id, filename, sizeBytes, addedMs}`) are stored
+  **inside the FILES_ROOT jail** at `<FILES_ROOT>/.proxsyno/note-attachments/<noteId>/<attachmentId>`
+  — both path components are server UUIDs, never a client-supplied name (so the same
+  realpath jail guarantees apply). The metadata `filename` is the sanitized upload
+  name (reuses the file-browser upload sanitizer); `id` is the on-disk name.
+  - `POST   /:id/attachments` (multipart field `files`, 1+ files, ≤ `MAX_UPLOAD_BYTES` each)
+    → `201 {attachments:[NoteAttachment]}`. 404 if the note is absent.
+  - `GET    /:id/attachments/:attId` → streams the file (`Content-Disposition`).
+  - `DELETE /:id/attachments/:attId` → `204` (removes the file + metadata). Deleting a
+    note also removes its attachment directory.
 
 ## Surveillance — `/api/surveillance` (Frigate)
 - Authenticated reverse proxy to a Frigate NVR (`FRIGATE_URL`, default
