@@ -117,10 +117,14 @@ export function ControlPanel() {
   if (active) {
     const Body = APP_MAP[active.app]?.component;
     return (
-      <div className="flex h-full min-h-0 gap-px overflow-hidden rounded-xl bg-zinc-800">
+      // Break out of the window body's padding (p-3 on the mobile shell, p-4 on
+      // desktop) so the two-pane fills the whole window content edge-to-edge
+      // instead of reading as an inset rounded card. Margin-box stays 100%, so
+      // the body itself never scrolls — the panes below do.
+      <div className="-m-3 flex h-[calc(100%+1.5rem)] min-h-0 gap-px overflow-hidden bg-zinc-800 md:-m-4 md:h-[calc(100%+2rem)]">
         {/* Desktop: a persistent category sidebar. Hidden on mobile, where the
             picker below takes over so the setting gets the full width. */}
-        <aside className="hidden w-52 shrink-0 flex-col overflow-y-auto bg-zinc-900 py-2 sm:flex">
+        <aside className="hidden w-52 shrink-0 flex-col overflow-y-auto bg-zinc-900 py-2 md:flex">
           <button
             type="button"
             onClick={() => setActive(null)}
@@ -159,7 +163,7 @@ export function ControlPanel() {
 
         <div className="flex min-w-0 flex-1 flex-col bg-zinc-950">
           {/* Mobile: the collapsed sidebar as a back button + grouped picker. */}
-          <div className="flex items-center gap-2 border-b border-zinc-800 p-2 sm:hidden">
+          <div className="flex items-center gap-2 border-b border-zinc-800 p-2 md:hidden">
             <button
               type="button"
               onClick={() => setActive(null)}
