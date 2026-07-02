@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   Network,
+  Package,
   Server,
   ShieldCheck,
   StickyNote,
@@ -42,6 +43,9 @@ const DatacenterApp = lazy(() =>
 );
 const DockerApp = lazy(() =>
   import('../../pages/docker/DockerApp').then((m) => ({ default: m.DockerApp })),
+);
+const AppCenter = lazy(() =>
+  import('../../pages/apps/AppCenter').then((m) => ({ default: m.AppCenter })),
 );
 const DownloadStation = lazy(() =>
   import('../../pages/downloads/DownloadStation').then((m) => ({ default: m.DownloadStation })),
@@ -157,6 +161,13 @@ export const APPS: AppDef[] = [
     defaultSize: { w: 1040, h: 700 },
   },
   {
+    key: 'appcenter',
+    title: 'Package Center',
+    icon: Package,
+    component: AppCenter,
+    defaultSize: { w: 1040, h: 720 },
+  },
+  {
     key: 'downloads',
     title: 'Download Station',
     icon: Download,
@@ -187,7 +198,7 @@ export const APPS: AppDef[] = [
 ];
 
 // Apps that only make sense on a Proxmox host (hidden otherwise).
-const PROXMOX_APPS = new Set(['virtualization', 'node', 'datacenter', 'docker']);
+const PROXMOX_APPS = new Set(['virtualization', 'node', 'datacenter', 'docker', 'appcenter']);
 
 export const APP_MAP: Record<string, AppDef> = Object.fromEntries(
   APPS.map((a) => [a.key, a]),

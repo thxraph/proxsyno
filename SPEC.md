@@ -364,6 +364,14 @@ wrapper. The docker command is itself an **argv array** (e.g.
   ConfirmDialog + spinner + inline result).
 - Follows `docs/ui-conventions.md` like every other page.
 
+## Package Center (base `/api/apps`)
+A curated catalog of docker-compose app templates deployed into a chosen guest via
+the dockerguest transport. Install/upgrade/remove reuse the compose lifecycle above.
+- `GET  /catalog` → `CatalogAppMeta[]`, `CatalogAppMeta = { slug, name, description, category, defaultPort, defaultDataPath, notes? }`. Static, curated (`services/appcatalog.ts`); metadata only (render fn stays server-side).
+- `POST /:type/:vmid/install` body `{ slug, port:1..65535, dataPath }` → `{ project, secrets:Record<string,string> }`. Renders the app's compose from `port` + `dataPath` (generating any secrets with node:crypto), writes it to `/opt/proxsyno-apps/<slug>/docker-compose.yml` inside the guest (base64-via-argv, no shell string built from data), then `docker compose -p <slug> -f <path> up -d`. `dataPath` validated `^/[A-Za-z0-9._/-]{0,200}$` and rejects `..`; `slug` must exist in the catalog. `secrets` (e.g. a generated admin password) are surfaced once by the UI.
+- `POST /:type/:vmid/remove` body `{ project, removeData?:boolean }` → 204. `docker compose -p <project> down` (adds `-v` and deletes the managed app dir when `removeData`). **Upgrade** reuses `POST /api/docker/:type/:vmid/compose/:project/update`.
+- **Frontend** — a Proxmox-gated **Package Center** desktop app: guest picker, category-grouped catalog cards with an Install modal (port + data path; surfaces generated credentials once with copy), and an **Installed** list (from `GET /compose`) with Upgrade + Remove (remove offers a "delete data" checkbox).
+
 ## Out of scope (MVP, leave TODOs)
 exec-into-container terminal, live log streaming (use tail), image
 pull/build UI, registry auth, swarm/k8s.

@@ -211,12 +211,12 @@ async function runInGuest(
 }
 
 /**
- * Run `docker <args>` inside the guest, mapping transport problems to ApiErrors.
- * Callers inspect `exitCode` to decide whether the docker command itself failed.
+ * Run an argv inside the guest, mapping transport problems to ApiErrors. Callers
+ * inspect `exitCode` to decide whether the inner command itself failed.
  */
-async function docker(type: GuestType, vmid: number, args: string[], timeoutMs?: number): Promise<GuestExecResult> {
+async function guestRun(type: GuestType, vmid: number, argv: string[], timeoutMs?: number): Promise<GuestExecResult> {
   try {
-    return await runInGuest(type, vmid, ["docker", ...args], timeoutMs);
+    return await runInGuest(type, vmid, argv, timeoutMs);
   } catch (err) {
     if (err instanceof CommandNotFoundError) {
       throw ApiError.internal(`${err.file} is not available on this host`);
@@ -226,6 +226,14 @@ async function docker(type: GuestType, vmid: number, args: string[], timeoutMs?:
     }
     throw err;
   }
+}
+
+/**
+ * Run `docker <args>` inside the guest, mapping transport problems to ApiErrors.
+ * Callers inspect `exitCode` to decide whether the docker command itself failed.
+ */
+async function docker(type: GuestType, vmid: number, args: string[], timeoutMs?: number): Promise<GuestExecResult> {
+  return guestRun(type, vmid, ["docker", ...args], timeoutMs);
 }
 
 /** Throw a clean ApiError when a docker command exited non-zero. */
@@ -544,6 +552,73 @@ export async function updateComposeProject(
     pull: `${rp.stdout}${rp.stderr}`.trim(),
     up: `${ru.stdout}${ru.stderr}`.trim(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Package Center: deploy / remove a curated compose project into the guest
+// ---------------------------------------------------------------------------
+
+/** Where proxsyno writes the compose files it manages inside a guest. */
+const APP_ROOT = "/opt/proxsyno-apps";
+
+/** The managed compose-file path for a catalog app (slug is charset-validated). */
+export function appComposePath(slug: string): string {
+  return `${APP_ROOT}/${slug}/docker-compose.yml`;
+}
+
+/**
+ * Write a file inside the guest. The content is base64-encoded and passed as a
+ * positional argv token ($2); the sh script itself is a constant string, so no
+ * caller data is ever interpolated into a shell command. base64's alphabet is
+ * shell-safe regardless.
+ */
+async function writeGuestFile(type: GuestType, vmid: number, path: string, content: string): Promise<void> {
+  const b64 = Buffer.from(content, "utf8").toString("base64");
+  const script = 'mkdir -p "$(dirname "$1")" && printf %s "$2" | base64 -d > "$1"';
+  const r = await guestRun(type, vmid, ["sh", "-c", script, "sh", path, b64], 30_000);
+  if (r.exitCode !== 0) {
+    throw ApiError.badRequest(r.stderr.trim() || r.stdout.trim() || "Failed to write compose file in guest.");
+  }
+}
+
+/**
+ * Deploy a curated app: write its rendered compose file into the guest, then
+ * `docker compose -p <slug> -f <path> up -d`. The project name is the slug so it
+ * shows up in the compose list and reuses the pull-&-recreate / remove lifecycle.
+ */
+export async function deployComposeProject(
+  type: GuestType,
+  vmid: number,
+  slug: string,
+  composeYaml: string,
+): Promise<void> {
+  const path = appComposePath(slug);
+  await writeGuestFile(type, vmid, path, composeYaml);
+  const r = await docker(type, vmid, ["compose", "-p", slug, "-f", path, "up", "-d"], 600_000);
+  assertDockerOk(r, "docker compose up failed.");
+}
+
+/**
+ * Remove a compose project: `docker compose -p <project> down` (adds `-v` and
+ * deletes the managed app directory when removeData is set). Config files are
+ * looked up from `compose ls` so `down` uses the project's real definition.
+ */
+export async function removeComposeProject(
+  type: GuestType,
+  vmid: number,
+  project: string,
+  removeData: boolean,
+): Promise<void> {
+  const match = (await listComposeProjects(type, vmid)).find((p) => p.project === project);
+  const files = match?.configFiles ?? [];
+  const sub = removeData ? ["down", "-v"] : ["down"];
+  const r = await docker(type, vmid, buildComposeArgs(project, files, sub), 300_000);
+  assertDockerOk(r, "docker compose down failed.");
+  if (removeData) {
+    // Best-effort: drop the managed app dir. `project` is charset-validated and
+    // passed as a single argv token (no shell), so no path traversal is possible.
+    await guestRun(type, vmid, ["rm", "-rf", `${APP_ROOT}/${project}`], 30_000).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------
