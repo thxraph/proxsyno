@@ -197,7 +197,9 @@ function NutPolicyCard() {
       </div>
 
       <p className="mt-3 text-xs text-zinc-500">
-        The policy is saved now; automatic shutdown enforcement is not yet active.
+        When enabled and a NUT UPS is present, proxsyno powers the host off once it has been on
+        battery past the time limit, the charge drops below the percentage, or the UPS signals low
+        battery.
       </p>
     </div>
   );

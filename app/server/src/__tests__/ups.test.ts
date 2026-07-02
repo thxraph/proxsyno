@@ -4,7 +4,9 @@ import {
   parseApcaccess,
   parseApcupsdConf,
   editApcupsdConf,
+  evaluateUpsShutdown,
 } from "../services/ups.js";
+import type { UpsPolicy, UpsStatus } from "../services/ups.js";
 
 // Captured `upsc ups` output for an APC Back-UPS on mains, battery charging.
 const ONLINE = `battery.charge: 100
@@ -162,5 +164,65 @@ describe("editApcupsdConf", () => {
     const next = editApcupsdConf(APCUPSD_CONF, { timeoutSeconds: 0, batteryLevelPct: 15, minutes: 5 });
     expect(next).toContain("UPSCABLE usb");
     expect(next).toContain("UPSTYPE usb");
+  });
+});
+
+describe("evaluateUpsShutdown (NUT enforcement)", () => {
+  const ON = (over: Partial<UpsStatus> = {}): UpsStatus => ({
+    available: true,
+    provider: "nut",
+    onBattery: true,
+    online: false,
+    lowBattery: false,
+    ...over,
+  });
+  const policy = (over: Partial<UpsPolicy> = {}): UpsPolicy => ({
+    enabled: true,
+    onBatterySeconds: 300,
+    minBatteryPct: 20,
+    ...over,
+  });
+
+  it("does nothing when the policy is disabled", () => {
+    const d = evaluateUpsShutdown(ON({ lowBattery: true }), policy({ enabled: false }), 1000, 999_999);
+    expect(d.shutdown).toBe(false);
+    expect(d.onBatterySince).toBeNull();
+  });
+
+  it("ignores apcupsd (it self-enforces) and offline/absent UPS", () => {
+    expect(evaluateUpsShutdown(ON({ provider: "apcupsd", lowBattery: true }), policy(), 0, 10).shutdown).toBe(false);
+    expect(evaluateUpsShutdown({ available: false }, policy(), 0, 10).shutdown).toBe(false);
+    expect(evaluateUpsShutdown(ON({ onBattery: false }), policy(), 0, 10).shutdown).toBe(false);
+  });
+
+  it("starts the on-battery clock and does not fire before the time limit", () => {
+    const d = evaluateUpsShutdown(ON({ batteryPct: 90 }), policy(), null, 1_000_000);
+    expect(d.onBatterySince).toBe(1_000_000);
+    expect(d.shutdown).toBe(false);
+  });
+
+  it("fires after onBatterySeconds elapsed", () => {
+    const since = 1_000_000;
+    const d = evaluateUpsShutdown(ON({ batteryPct: 90 }), policy({ onBatterySeconds: 300 }), since, since + 300_000);
+    expect(d.shutdown).toBe(true);
+    expect(d.reason).toMatch(/on battery/);
+  });
+
+  it("fires when battery drops to/below the percentage", () => {
+    const d = evaluateUpsShutdown(ON({ batteryPct: 20 }), policy({ minBatteryPct: 20 }), 0, 10);
+    expect(d.shutdown).toBe(true);
+    expect(d.reason).toMatch(/20%/);
+  });
+
+  it("fires immediately on the UPS low-battery flag", () => {
+    const d = evaluateUpsShutdown(ON({ batteryPct: 55, lowBattery: true }), policy(), 0, 10);
+    expect(d.shutdown).toBe(true);
+    expect(d.reason).toMatch(/low battery/);
+  });
+
+  it("treats a 0 threshold as opting that trigger out", () => {
+    // Time trigger off, percent trigger off, still on battery at 5% → no shutdown.
+    const d = evaluateUpsShutdown(ON({ batteryPct: 5 }), policy({ onBatterySeconds: 0, minBatteryPct: 0 }), 0, 999_999_999);
+    expect(d.shutdown).toBe(false);
   });
 });

@@ -300,3 +300,93 @@ export async function saveUpsPolicy(policy: UpsPolicy): Promise<UpsPolicy> {
     return policy;
   });
 }
+
+// ---------------------------------------------------------------------------
+// Auto-shutdown enforcement (NUT only — apcupsd enforces its own thresholds)
+// ---------------------------------------------------------------------------
+
+export interface UpsShutdownDecision {
+  /** Carry-forward: when the host was first seen on battery (null = online/off). */
+  onBatterySince: number | null;
+  /** Whether the host should be shut down now. */
+  shutdown: boolean;
+  /** Human-readable trigger, for the log. */
+  reason?: string;
+}
+
+/**
+ * Decide whether the host should shut down, given the live status, the policy,
+ * the timestamp the host first went on battery, and now. Pure (no I/O) so the
+ * trigger logic is unit-testable. Only acts for a NUT UPS: apcupsd runs its own
+ * shutdown, so proxsyno must not double-enforce it. A `0` threshold opts that
+ * specific trigger out; the UPS's own low-battery (LB) flag always triggers.
+ */
+export function evaluateUpsShutdown(
+  status: UpsStatus,
+  policy: UpsPolicy,
+  onBatterySince: number | null,
+  now: number,
+): UpsShutdownDecision {
+  if (!policy.enabled) return { onBatterySince: null, shutdown: false };
+  if (!status.available || status.provider !== "nut") return { onBatterySince: null, shutdown: false };
+  if (!status.onBattery) return { onBatterySince: null, shutdown: false };
+
+  const since = onBatterySince ?? now;
+  const elapsedMs = now - since;
+
+  const timeTrigger = policy.onBatterySeconds > 0 && elapsedMs >= policy.onBatterySeconds * 1000;
+  const pctTrigger =
+    policy.minBatteryPct > 0 &&
+    status.batteryPct !== undefined &&
+    status.batteryPct <= policy.minBatteryPct;
+  const lbTrigger = status.lowBattery === true;
+
+  let reason: string | undefined;
+  if (lbTrigger) reason = "UPS reports low battery (LB)";
+  else if (pctTrigger) reason = `battery ${status.batteryPct}% ≤ ${policy.minBatteryPct}%`;
+  else if (timeTrigger) reason = `on battery ${Math.round(elapsedMs / 1000)}s ≥ ${policy.onBatterySeconds}s`;
+
+  return { onBatterySince: since, shutdown: lbTrigger || pctTrigger || timeTrigger, reason };
+}
+
+/**
+ * Background monitor: polls UPS status and, per the persisted policy, shuts the
+ * host down when a NUT UPS crosses a threshold on battery. Returns a stop fn
+ * (mirrors the other recorders). apcupsd installations self-enforce and are
+ * skipped by `evaluateUpsShutdown`.
+ */
+export function startUpsMonitor(shutdown: () => Promise<void>): () => void {
+  let onBatterySince: number | null = null;
+  let triggered = false;
+
+  const tick = async (): Promise<void> => {
+    const [policy, status] = await Promise.all([getUpsPolicy(), getUpsStatus()]);
+    const decision = evaluateUpsShutdown(status, policy, onBatterySince, Date.now());
+    onBatterySince = decision.onBatterySince;
+    // Back online / disabled → clear the latch so a later event can fire again.
+    if (decision.onBatterySince === null) triggered = false;
+
+    if (decision.shutdown && !triggered) {
+      triggered = true;
+      // eslint-disable-next-line no-console
+      console.warn(`[proxsyno] UPS auto-shutdown: ${decision.reason ?? "policy threshold reached"}`);
+      try {
+        await shutdown();
+      } catch (err) {
+        // Retry next tick if scheduling the shutdown failed.
+        triggered = false;
+        // eslint-disable-next-line no-console
+        console.error("[proxsyno] UPS auto-shutdown failed to start:", err);
+      }
+    }
+  };
+
+  const timer = setInterval(() => {
+    tick().catch((err) => {
+      // eslint-disable-next-line no-console
+      console.error("[proxsyno] UPS monitor tick failed:", err);
+    });
+  }, config.upsMonitorIntervalSec * 1000);
+
+  return () => clearInterval(timer);
+}

@@ -39,6 +39,8 @@ import { auditRouter, auditMutations } from "./routes/audit.js";
 import { startNotificationEvaluator } from "./services/notifications.js";
 import { startMetricsRecorder } from "./services/metrics.js";
 import { startSmartHistoryRecorder } from "./services/smarthistory.js";
+import { startUpsMonitor } from "./services/ups.js";
+import { shutdownHost } from "./services/hostpower.js";
 import { consoleRouter } from "./routes/console.js";
 import { SystemSampler } from "./services/system.js";
 import {
@@ -432,6 +434,10 @@ const stopMetrics = startMetricsRecorder();
 // Background SMART recorder feeding the Storage temperature/reallocated graphs.
 const stopSmartHistory = startSmartHistoryRecorder();
 
+// UPS auto-shutdown monitor: powers the host off per the persisted policy when a
+// NUT UPS is on battery past a threshold (apcupsd self-enforces and is skipped).
+const stopUpsMonitor = startUpsMonitor(shutdownHost);
+
 const scheme = config.tlsEnabled ? "https" : "http";
 server.listen(config.port, config.host, () => {
   // eslint-disable-next-line no-console
@@ -462,6 +468,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     stopNotifications();
     stopMetrics();
     stopSmartHistory();
+    stopUpsMonitor();
     wss.clients.forEach((c) => c.close());
     consoleWss.clients.forEach((c) => c.close());
     pveConsoleWss.clients.forEach((c) => c.close());

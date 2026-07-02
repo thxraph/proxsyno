@@ -109,13 +109,15 @@ export const config = {
   // the secrets env, TLS certs). Backed up wholesale by config export/import.
   configDir: path.resolve(envStr("PROXSYNO_CONFIG_DIR", "/etc/proxsyno")),
   scrubStatePath: envStr("SCRUB_STATE", "/etc/proxsyno/scrub.json"),
-  // UPS (NUT) shutdown policy (persisted; enforcement deferred) and an optional
-  // override for the NUT UPS name (else auto-detected via `upsc -l`).
+  // UPS (NUT) shutdown policy (persisted + enforced by the UPS monitor) and an
+  // optional override for the NUT UPS name (else auto-detected via `upsc -l`).
   upsPolicyPath: envStr("UPS_POLICY", "/etc/proxsyno/ups.json"),
   nutUps: envStr("NUT_UPS", ""),
   // apcupsd config file — read/edited to surface its shutdown thresholds when
   // apcupsd (rather than NUT) is the active UPS daemon.
   apcupsdConf: envStr("APCUPSD_CONF", "/etc/apcupsd/apcupsd.conf"),
+  // How often the NUT auto-shutdown monitor samples UPS status (seconds).
+  upsMonitorIntervalSec: envInt("UPS_MONITOR_INTERVAL_SEC", 20),
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),
   notificationsStatePath: envStr("NOTIFY_STATE", "/etc/proxsyno/notifications-state.json"),
