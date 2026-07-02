@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Box,
+  Boxes,
   CalendarClock,
   Database,
   HardDrive,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api, errMsg } from '../api/client';
 import type {
+  BtrfsFilesystem,
   Disk,
   RaidArray,
   RaidMember,
@@ -32,6 +34,7 @@ import type {
   SmartTestStatus,
   SmartTestType,
   ZfsPool,
+  ZfsScrub,
 } from '../lib/types';
 import { cx, formatBytes, formatDate } from '../lib/format';
 import { PageHeader } from '../components/PageHeader';
@@ -231,6 +234,17 @@ export function Storage() {
   const zfsQ = useQuery({
     queryKey: ['storage', 'zfs'],
     queryFn: () => api.get<ZfsPool[]>('/storage/zfs'),
+    // Poll faster while a scrub/resilver is running so the progress bar advances.
+    refetchInterval: (query) =>
+      query.state.data?.some((p) => p.scrub?.state === 'scrubbing' || p.scrub?.state === 'resilvering')
+        ? 5000
+        : false,
+  });
+  const btrfsQ = useQuery({
+    queryKey: ['storage', 'btrfs'],
+    queryFn: () => api.get<BtrfsFilesystem[]>('/storage/btrfs'),
+    refetchInterval: (query) =>
+      query.state.data?.some((f) => f.scrub?.state === 'running') ? 5000 : false,
   });
 
   const flatDisks = disksQ.data ? flatten(disksQ.data) : [];
@@ -382,6 +396,72 @@ export function Storage() {
       align: 'right',
       render: (p) => <span className="tabular-nums">{formatBytes(p.sizeBytes)}</span>,
     },
+    {
+      key: 'scrub',
+      header: 'Scrub',
+      render: (p) => <ZfsScrubCell scrub={p.scrub} />,
+    },
+  ];
+
+  const btrfsColumns: Column<BtrfsFilesystem>[] = [
+    {
+      key: 'fs',
+      header: 'Filesystem',
+      render: (f) => (
+        <span className="flex items-center gap-2 font-medium">
+          <Boxes className="h-4 w-4 text-slate-400" />
+          <span className="flex flex-col">
+            <span>{f.label ?? f.mountpoint ?? f.uuid}</span>
+            <span className="font-mono text-[10px] text-slate-400">{f.uuid}</span>
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: 'mount',
+      header: 'Mount point',
+      render: (f) => (
+        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+          {f.mountpoint ?? '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'usage',
+      header: 'Usage',
+      render: (f) => (
+        <div className="w-48">
+          <ProgressBar
+            value={f.sizeBytes > 0 ? Math.round((f.usedBytes / f.sizeBytes) * 100) : 0}
+            autoTone
+            showLabel
+          />
+        </div>
+      ),
+    },
+    {
+      key: 'used',
+      header: 'Used',
+      align: 'right',
+      render: (f) => <span className="tabular-nums">{formatBytes(f.usedBytes)}</span>,
+    },
+    {
+      key: 'size',
+      header: 'Size',
+      align: 'right',
+      render: (f) => <span className="tabular-nums">{formatBytes(f.sizeBytes)}</span>,
+    },
+    {
+      key: 'devices',
+      header: 'Devices',
+      align: 'right',
+      render: (f) => <span className="tabular-nums">{f.devices.length}</span>,
+    },
+    {
+      key: 'scrub',
+      header: 'Scrub',
+      render: (f) => <BtrfsScrubCell scrub={f.scrub} />,
+    },
   ];
 
   return (
@@ -397,6 +477,7 @@ export function Storage() {
               disksQ.refetch();
               raidQ.refetch();
               zfsQ.refetch();
+              btrfsQ.refetch();
             }}
           >
             <RefreshCw className="h-4 w-4" /> Refresh
@@ -453,7 +534,7 @@ export function Storage() {
       <SelfTestSection />
 
       {/* ZFS */}
-      <section>
+      <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
           ZFS pools
         </h2>
@@ -470,6 +551,69 @@ export function Storage() {
           />
         )}
       </section>
+
+      {/* btrfs */}
+      <section>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          btrfs filesystems
+        </h2>
+        {btrfsQ.isLoading ? (
+          <LoadingState label="Reading btrfs filesystems…" />
+        ) : btrfsQ.isError ? (
+          <ErrorState error={btrfsQ.error} onRetry={() => btrfsQ.refetch()} />
+        ) : (
+          <DataTable
+            columns={btrfsColumns}
+            rows={btrfsQ.data ?? []}
+            rowKey={(f) => f.uuid}
+            emptyMessage="No btrfs filesystems detected."
+          />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ZfsScrubCell({ scrub }: { scrub?: ZfsScrub }) {
+  if (!scrub || scrub.state === 'none')
+    return <span className="text-xs text-slate-400">Never scrubbed</span>;
+
+  if (scrub.state === 'scrubbing' || scrub.state === 'resilvering')
+    return (
+      <div className="flex items-center gap-2">
+        <Badge tone="warning">{scrub.state === 'resilvering' ? 'Resilvering' : 'Scrubbing'}</Badge>
+        <ProgressBar value={scrub.progressPct ?? 0} tone="warning" showLabel className="w-32" />
+      </div>
+    );
+
+  const hasErrors = (scrub.errors ?? 0) > 0;
+  return (
+    <div className="flex flex-col gap-0.5 text-xs">
+      <span className={hasErrors ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}>
+        {hasErrors ? `${scrub.errors} errors` : '0 errors'}
+      </span>
+      {scrub.completedMs != null && (
+        <span className="text-slate-500 dark:text-slate-400">{formatDate(scrub.completedMs)}</span>
+      )}
+    </div>
+  );
+}
+
+function BtrfsScrubCell({ scrub }: { scrub?: BtrfsFilesystem['scrub'] }) {
+  if (!scrub || scrub.state === 'never' || scrub.state === 'unknown')
+    return <span className="text-xs text-slate-400">Never scrubbed</span>;
+
+  if (scrub.state === 'running')
+    return <Badge tone="warning">Scrubbing</Badge>;
+
+  return (
+    <div className="flex flex-col gap-0.5 text-xs">
+      <span className={scrub.hasErrors ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}>
+        {scrub.errorSummary ?? scrub.state}
+      </span>
+      {scrub.startedMs != null && (
+        <span className="text-slate-500 dark:text-slate-400">{formatDate(scrub.startedMs)}</span>
+      )}
     </div>
   );
 }

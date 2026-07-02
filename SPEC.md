@@ -126,7 +126,8 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
   - `POST /api/storage/raid/:array/fail` body `{device}` → `mdadm --fail`. Rejected unless the level is redundant (raid1/4/5/6/10), the array is currently optimal + idle, and `device` is an active member. Returns the updated array.
   - `POST /api/storage/raid/:array/remove` body `{device}` → `mdadm --remove` a faulty/detached member (must be failed first). Returns the updated array.
   - `POST /api/storage/raid/:array/replace` body `{device, confirm:true}` → `mdadm --add` a replacement (starts the rebuild). The disk is overwritten, so it's refused unless it is not mounted, not backing LVM/ZFS/swap, not a member of any array, and ≥ `usedDevSizeBytes`; `confirm` must be literal `true`. Returns the updated array.
-- `GET /api/storage/zfs` → `[{pool, sizeBytes, allocBytes, freeBytes, health, capPct}]` (`zpool list -Hp`); empty if no zfs.
+- `GET /api/storage/zfs` → `[{pool, sizeBytes, allocBytes, freeBytes, health, capPct, scrub?, vdevs?, errors?}]` (`zpool list -Hp`, enriched per pool with `zpool status <pool>`); empty if no zfs. `scrub` = `{state:"none"|"scrubbing"|"resilvering"|"finished"|"canceled", progressPct?, completedMs?, errors?}` parsed from the `scan:` line; `vdevs` = the config tree `[{name, state, read, write, cksum, depth}]` (depth 0 = pool root); `errors` = the pool-level `errors:` summary. Read-only.
+- `GET /api/storage/btrfs` → `[{uuid, label?, sizeBytes, usedBytes, mountpoint?, devices:[{devid, sizeBytes, usedBytes, path}], scrub?}]` (`btrfs filesystem show --raw`, `sizeBytes` = sum of member device sizes; each fs enriched with its mountpoint from `/proc/mounts` and `btrfs scrub status <mnt>`). `scrub` = `{state, startedMs?, errorSummary?, hasErrors}`. Read-only; empty if btrfs absent.
 - `GET /api/storage/smart/:disk` → `{device, healthy:boolean, temperatureC?, powerOnHours?, reallocatedSectors?, raw?:string}` (`smartctl -H -A`); degrade gracefully if smartctl missing.
 - `GET /api/storage/smart/history?range=7d|30d` → `{range, intervalSec, disks:[{disk, points:[{t, tempC?, realloc?}]}]}` — per-disk temperature / reallocated-sector ring, sampled server-side every `smartHistoryIntervalSec` (1800s), retained 30d, downsampled to ≤300 points (temp averaged, realloc = last per bucket). Registered before `/smart/:disk`.
 - `GET  /api/storage/scrub` → `[{array, syncAction, progressPct?, mismatchCnt, schedule:{frequency:"disabled"|"weekly"|"monthly", weekday, day, hour, minute}, lastRunMs?, nextRunMs?}]` — per md array: live scrub state from `/sys/block/<md>/md/{sync_action,sync_completed,mismatch_cnt}`, plus the managed schedule and systemd timer's last/next run.
@@ -198,8 +199,9 @@ DSM-like but clean and modern (don't pixel-copy Synology — own look):
   (hostname, logged-in user, logout). Responsive; collapsible sidebar on mobile.
 - **Dashboard:** live CPU/mem/net cards (from `/ws/system`), uptime, OS/Proxmox
   badge, storage usage summary, quick links.
-- **Storage:** disk tree table, RAID status (with sync progress bar), ZFS pools,
-  SMART health badges, per-array RAID scrub scheduling (frequency/time), run-now
+- **Storage:** disk tree table, RAID status (with sync progress bar), ZFS pools
+  (with scrub/resilver progress and last-scrub state), btrfs filesystems (usage +
+  scrub state), SMART health badges, per-array RAID scrub scheduling (frequency/time), run-now
   and cancel, with live check progress and mismatch count; per-disk SMART
   self-test scheduling (short/long) with run-now, cancel, and pass/fail history;
   failed tests surfaced on the Dashboard.

@@ -212,6 +212,22 @@ export interface RaidArray {
   usedDevSizeBytes?: number;
 }
 
+export interface ZfsScrub {
+  state: 'none' | 'scrubbing' | 'resilvering' | 'finished' | 'canceled';
+  progressPct?: number;
+  completedMs?: number;
+  errors?: number;
+}
+
+export interface ZfsVdev {
+  name: string;
+  state: string;
+  read: number;
+  write: number;
+  cksum: number;
+  depth: number;
+}
+
 export interface ZfsPool {
   pool: string;
   sizeBytes: number;
@@ -219,6 +235,33 @@ export interface ZfsPool {
   freeBytes: number;
   health: string;
   capPct: number;
+  scrub?: ZfsScrub;
+  vdevs?: ZfsVdev[];
+  errors?: string;
+}
+
+export interface BtrfsDevice {
+  devid: number;
+  sizeBytes: number;
+  usedBytes: number;
+  path: string;
+}
+
+export interface BtrfsScrubStatus {
+  state: string;
+  startedMs?: number;
+  errorSummary?: string;
+  hasErrors: boolean;
+}
+
+export interface BtrfsFilesystem {
+  uuid: string;
+  label?: string;
+  sizeBytes: number;
+  usedBytes: number;
+  mountpoint?: string;
+  devices: BtrfsDevice[];
+  scrub?: BtrfsScrubStatus;
 }
 
 export interface Smart {
