@@ -254,6 +254,8 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
 ### Types
 - Guest: `{ vmid:number, type:"qemu"|"lxc", name:string, status:"running"|"stopped"|"paused"|"unknown", node:string, cpu:number /*0..1*/, maxcpu:number, mem:number, maxmem:number, disk:number, maxdisk:number, uptimeSec:number, template:boolean }`
 - ScriptMeta: `{ slug:string, name:string, description?:string, category?:string, source:string /* "ct/<slug>.sh" */, url:string }`
+- BackupArchive: `{ volid:string, format:string, sizeBytes:number, ctime:number /* epoch s */, vmid?:number }`
+- RestoreInput: `{ volid:string, storage:string, vmid:number, type:"qemu"|"lxc", force?:boolean }`
 
 ### REST (base `/api/proxmox`)
 - `GET  /available` → `{ isProxmox:boolean, node:string, pveVersion?:string }`
@@ -268,6 +270,8 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
 - `POST /lxc` body `{ hostname, templateVolid, cores, memoryMB, diskGB, storage, bridge, password, unprivileged?=true, startOnCreate?=false }` →
   `pct create <nextid> <templateVolid> --hostname … --cores … --memory … --rootfs <storage>:<diskGB> --net0 name=eth0,bridge=<bridge>,ip=dhcp --password <pw> [--unprivileged 1]`, then optional `pct start`. → `201 {vmid}`.
   (NOTE the password is on argv — visible only to root via /proc; acceptable for MVP, leave a `// TODO(security)` to switch to a no-leak method.)
+- `GET  /backups?storage=<storage>` → `BackupArchive[]` — restorable vzdump archives on a storage (from `pvesm list <storage> --content backup --output-format json`, newest-first by ctime). `storage` charset-validated.
+- `POST /restore` body `{ volid, storage, vmid, type, force? }` → `202 {vmid}`. QEMU → `qmrestore <volid> <vmid> --storage <storage> [--force]`; LXC → `pct restore <vmid> <volid> --storage <storage> [--force]` (note the differing binary + arg order). `vmid` a positive int; `volid`/`storage` anchored charset (no leading dash — option-injection safe). Refuses with `409` if the target `vmid` already exists unless `force` (which maps to `--force`, overwriting the guest). Long timeout (a restore can run for hours). Args arrays only — no shell.
 - `GET  /scripts` → `ScriptMeta[]` — catalog of community scripts. Build from the
   official repo metadata; **cache** in memory (TTL ~6h). Robust source discovery:
   try the repo's JSON metadata; fall back to deriving slug+name from the `ct/*.sh`

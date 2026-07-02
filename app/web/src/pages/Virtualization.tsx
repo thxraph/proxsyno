@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  ArchiveRestore,
   Boxes,
   ChevronDown,
   ChevronLeft,
@@ -20,15 +21,18 @@ import {
 } from 'lucide-react';
 import { api, errMsg } from '../api/client';
 import type {
+  BackupArchive,
   Guest,
   GuestAction,
+  GuestType,
   LxcCreateInput,
   ProxmoxAvailable,
   ProxmoxOptions,
+  RestoreInput,
   ScriptMeta,
   VmCreateInput,
 } from '../lib/types';
-import { capitalize, cx, formatBytes, formatUptime } from '../lib/format';
+import { capitalize, cx, formatBytes, formatUnix, formatUptime } from '../lib/format';
 import { PageHeader } from '../components/PageHeader';
 import { IconBtn } from '../components/IconBtn';
 import { SubmitError } from '../components/SubmitError';
@@ -141,6 +145,7 @@ function GuestsView({
   });
 
   const [creating, setCreating] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [selected, setSelected] = useState<Guest | null>(null);
   const [selectedTab, setSelectedTab] = useState<TabId>('summary');
   const [pendingAction, setPendingAction] = useState<{ guest: Guest; action: GuestAction } | null>(
@@ -287,6 +292,9 @@ function GuestsView({
             <button className="btn-secondary" onClick={() => guestsQ.refetch()}>
               <RefreshCw className="h-4 w-4" /> Refresh
             </button>
+            <button className="btn-secondary" onClick={() => setRestoring(true)}>
+              <ArchiveRestore className="h-4 w-4" /> Restore
+            </button>
             <button className="btn-primary" onClick={() => setCreating(true)}>
               <Plus className="h-4 w-4" /> Create
             </button>
@@ -314,6 +322,16 @@ function GuestsView({
           onLaunchScript={(s) => {
             setCreating(false);
             onLaunchScript(s);
+          }}
+        />
+      )}
+
+      {restoring && (
+        <RestoreWizard
+          onClose={() => setRestoring(false)}
+          onRestored={() => {
+            setRestoring(false);
+            qc.invalidateQueries({ queryKey: ['proxmox', 'guests'] });
           }}
         />
       )}
@@ -787,6 +805,247 @@ function GuestForm({
             {mut.isPending ? 'Creating…' : isVm ? 'Create VM' : 'Create container'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ restore wizard ---------------------------- */
+
+// Backup archives encode their guest kind in the volid (vzdump-qemu-… / vzdump-lxc-…).
+function inferGuestType(volid: string): GuestType {
+  return /lxc|openvz/i.test(volid) ? 'lxc' : 'qemu';
+}
+
+function RestoreWizard({
+  onClose,
+  onRestored,
+}: {
+  onClose: () => void;
+  onRestored: () => void;
+}) {
+  const optionsQ = useQuery({
+    queryKey: ['proxmox', 'options'],
+    queryFn: () => api.get<ProxmoxOptions>('/proxmox/options'),
+    staleTime: 30_000,
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={
+        <span className="flex items-center gap-2">
+          <ArchiveRestore className="h-4 w-4 text-accent-500" aria-hidden /> Restore backup
+        </span>
+      }
+    >
+      {optionsQ.isLoading ? (
+        <LoadingState label="Loading Proxmox options…" />
+      ) : optionsQ.isError ? (
+        <ErrorState error={optionsQ.error} onRetry={() => optionsQ.refetch()} />
+      ) : optionsQ.data ? (
+        <RestoreForm options={optionsQ.data} onClose={onClose} onRestored={onRestored} />
+      ) : null}
+    </Modal>
+  );
+}
+
+function RestoreForm({
+  options,
+  onClose,
+  onRestored,
+}: {
+  options: ProxmoxOptions;
+  onClose: () => void;
+  onRestored: () => void;
+}) {
+  const backupStorages = useMemo(() => storagesFor(options, 'backup'), [options]);
+
+  const [sourceStorage, setSourceStorage] = useState(backupStorages[0]?.name ?? '');
+  const [volid, setVolid] = useState('');
+  const [type, setType] = useState<GuestType>('qemu');
+  const [vmid, setVmid] = useState(String(options.nextId));
+  const [targetStorage, setTargetStorage] = useState('');
+  const [force, setForce] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const backupsQ = useQuery({
+    queryKey: ['proxmox', 'backups', sourceStorage],
+    queryFn: () =>
+      api.get<BackupArchive[]>(`/proxmox/backups?storage=${encodeURIComponent(sourceStorage)}`),
+    enabled: !!sourceStorage,
+  });
+
+  const archives = backupsQ.data ?? [];
+  const selected = archives.find((a) => a.volid === volid) ?? null;
+
+  // Seed type/vmid from the chosen archive (both stay editable afterwards).
+  const onSelectArchive = (v: string) => {
+    setVolid(v);
+    const a = archives.find((x) => x.volid === v);
+    if (a) {
+      setType(inferGuestType(a.volid));
+      if (a.vmid) setVmid(String(a.vmid));
+    }
+  };
+
+  const targetStorages = useMemo(
+    () => storagesFor(options, type === 'qemu' ? 'images' : 'rootdir'),
+    [options, type],
+  );
+  const effectiveTargetStorage = targetStorage || targetStorages[0]?.name || '';
+
+  const mut = useMutation({
+    mutationFn: (payload: RestoreInput) => api.post<{ vmid: number }>('/proxmox/restore', payload),
+    onSuccess: onRestored,
+    onError: (e) => setSubmitError(errMsg(e, 'Restore failed')),
+  });
+
+  const vmidNum = Number(vmid);
+  const canSubmit =
+    !!volid &&
+    Number.isInteger(vmidNum) &&
+    vmidNum > 0 &&
+    !!effectiveTargetStorage &&
+    (!force || confirmText === vmid) &&
+    !mut.isPending;
+
+  const onSubmit = () => {
+    setSubmitError(null);
+    const payload: RestoreInput = {
+      volid,
+      storage: effectiveTargetStorage,
+      vmid: vmidNum,
+      type,
+    };
+    if (force) payload.force = true;
+    mut.mutate(payload);
+  };
+
+  return (
+    <div>
+      {submitError && <SubmitError message={submitError} />}
+
+      <FormField label="Source storage" hint="Backup-capable Proxmox storage to restore from.">
+        <select
+          className="input"
+          value={sourceStorage}
+          onChange={(e) => {
+            setSourceStorage(e.target.value);
+            setVolid('');
+          }}
+        >
+          {backupStorages.length === 0 && <option value="">No backup-capable storage</option>}
+          {backupStorages.map((s) => (
+            <option key={s.name} value={s.name}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </FormField>
+
+      <FormField label="Backup archive" required>
+        {backupsQ.isLoading ? (
+          <p className="py-2 text-xs text-slate-400">Loading archives…</p>
+        ) : (
+          <select className="input" value={volid} onChange={(e) => onSelectArchive(e.target.value)}>
+            <option value="">Select an archive…</option>
+            {archives.map((a) => (
+              <option key={a.volid} value={a.volid}>
+                {a.volid} · {formatBytes(a.sizeBytes)} · {formatUnix(a.ctime)}
+              </option>
+            ))}
+          </select>
+        )}
+        {!backupsQ.isLoading && archives.length === 0 && (
+          <p className="mt-1 text-xs text-slate-400">No backups found on this storage.</p>
+        )}
+      </FormField>
+
+      {selected && (
+        <>
+          <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+            <FormField label="Guest type" hint="Detected from the archive; override if needed.">
+              <select
+                className="input"
+                value={type}
+                onChange={(e) => setType(e.target.value as GuestType)}
+              >
+                <option value="qemu">Virtual Machine (QEMU)</option>
+                <option value="lxc">LXC Container</option>
+              </select>
+            </FormField>
+            <FormField label="Target VMID" required hint="The id the restored guest will get.">
+              <input
+                className="input"
+                type="number"
+                min={1}
+                value={vmid}
+                onChange={(e) => setVmid(e.target.value)}
+              />
+            </FormField>
+          </div>
+
+          <FormField label="Target storage" required hint="Where the restored disk(s) are created.">
+            <select
+              className="input"
+              value={effectiveTargetStorage}
+              onChange={(e) => setTargetStorage(e.target.value)}
+            >
+              {targetStorages.length === 0 && <option value="">No compatible storage</option>}
+              {targetStorages.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.name} ({formatBytes(s.availBytes)} free)
+                </option>
+              ))}
+            </select>
+          </FormField>
+
+          <div className="mt-1 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+            <Toggle
+              label="Overwrite an existing guest with this VMID (force)"
+              checked={force}
+              onChange={(v) => {
+                setForce(v);
+                setConfirmText('');
+              }}
+            />
+            {force && (
+              <>
+                <div className="mt-2 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  <span>
+                    A force restore <strong>destroys</strong> guest {vmid} and replaces it with the
+                    archive. Type <span className="font-mono font-semibold">{vmid}</span> to confirm.
+                  </span>
+                </div>
+                <input
+                  className="input mt-2"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  placeholder={`Type ${vmid} to confirm`}
+                />
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
+          Cancel
+        </button>
+        <button
+          className={force ? 'btn-danger' : 'btn-primary'}
+          onClick={onSubmit}
+          disabled={!canSubmit}
+        >
+          <ArchiveRestore className="h-4 w-4" />
+          {mut.isPending ? 'Restoring…' : 'Restore'}
+        </button>
       </div>
     </div>
   );

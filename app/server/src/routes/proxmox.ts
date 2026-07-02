@@ -17,8 +17,10 @@ import {
   getOptions,
   getScripts,
   guestAction,
+  listBackups,
   listGuests,
   OS_TYPES,
+  restoreBackup,
 } from "../services/proxmox.js";
 import { asyncHandler } from "../util/errors.js";
 
@@ -66,6 +68,14 @@ const vmBodySchema = z.object({
   ciuser: ciuser.optional(),
   sshkeys: sshkeys.optional(),
   ipconfig0: ipconfig0.optional(),
+});
+
+const restoreBodySchema = z.object({
+  volid,
+  storage: storageName,
+  vmid: z.number().int().positive(),
+  type: typeParam,
+  force: z.boolean().optional(),
 });
 
 const lxcBodySchema = z.object({
@@ -148,6 +158,25 @@ proxmoxRouter.post(
     const body = lxcBodySchema.parse(req.body);
     const vmid = await createLxc(body);
     res.status(201).json({ vmid });
+  }),
+);
+
+// GET /api/proxmox/backups?storage=<storage>
+proxmoxRouter.get(
+  "/backups",
+  asyncHandler(async (req, res) => {
+    const storage = storageName.parse(req.query.storage);
+    res.json(await listBackups(storage));
+  }),
+);
+
+// POST /api/proxmox/restore
+proxmoxRouter.post(
+  "/restore",
+  asyncHandler(async (req, res) => {
+    const body = restoreBodySchema.parse(req.body);
+    await restoreBackup(body);
+    res.status(202).json({ vmid: body.vmid });
   }),
 );
 
