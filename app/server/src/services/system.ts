@@ -55,45 +55,74 @@ async function readMemInfoKb(): Promise<{ totalKb: number; freeKb: number; usedK
 }
 
 /**
- * CPU temperature from sysfs (no exec). Resolves a single temp file once —
- * preferring the CPU hwmon chips (coretemp/k10temp) and their package sensor,
- * falling back to the x86_pkg_temp/cpu thermal zone — then reads it per sample.
- * Cached: `undefined` = not yet resolved, `null` = none available on this host.
+ * CPU temperature from sysfs (no exec). Resolves a single temp file once, then
+ * reads it per sample. Cached: `undefined` = unresolved, `null` = none found.
+ *
+ * Sensor choice is scored by label so it generalizes across platforms: on-die
+ * readings (coretemp "Package id", k10temp "Tdie"/"Tctl", "Core N") win, then a
+ * Super-I/O CPU header ("CPUTIN") — which on older AMD boards is the accurate
+ * value, since bare k10temp there reports an unreliable offset — then an
+ * unlabeled reading from a known CPU chip, then the cpu/x86_pkg thermal zone.
  */
 let cpuTempPath: string | null | undefined;
 
+const CPU_CHIPS = new Set(["coretemp", "k10temp", "zenpower", "cpu_thermal"]);
+
+/** Higher = better CPU-temperature candidate; 0 = not a CPU sensor. */
+function scoreCpuSensor(label: string, chip: string): number {
+  const l = label.toLowerCase();
+  if (/package id|tdie|tccd/.test(l)) return 100; // on-die package
+  if (/tctl/.test(l)) return 90;
+  if (/^core\s*\d+/.test(l)) return 80;
+  if (/cputin|cpu/.test(l)) return 70; // Super-I/O CPU header (e.g. nct6776 CPUTIN)
+  if (label === "" && CPU_CHIPS.has(chip)) return 50; // bare k10temp/coretemp input
+  return 0;
+}
+
 async function resolveCpuTempPath(): Promise<string | null> {
   const HWMON = "/sys/class/hwmon";
-  const CPU_CHIPS = new Set(["coretemp", "k10temp", "zenpower", "cpu_thermal"]);
+  let best: { score: number; path: string } | null = null;
   try {
     for (const dir of await fs.readdir(HWMON)) {
-      let name: string;
+      let chip: string;
       try {
-        name = (await fs.readFile(`${HWMON}/${dir}/name`, "utf8")).trim();
+        chip = (await fs.readFile(`${HWMON}/${dir}/name`, "utf8")).trim();
       } catch {
         continue;
       }
-      if (!CPU_CHIPS.has(name)) continue;
-      const files = await fs.readdir(`${HWMON}/${dir}`);
-      const inputs = files.filter((f) => /^temp\d+_input$/.test(f)).sort();
-      let fallback: string | null = null;
-      for (const inp of inputs) {
-        const idx = inp.match(/^temp(\d+)_input$/)![1]!;
-        if (fallback === null) fallback = `${HWMON}/${dir}/${inp}`;
+      let files: string[];
+      try {
+        files = await fs.readdir(`${HWMON}/${dir}`);
+      } catch {
+        continue;
+      }
+      for (const inp of files) {
+        const m = inp.match(/^temp(\d+)_input$/);
+        if (!m) continue;
+        let raw: number;
+        try {
+          raw = Number.parseInt(await fs.readFile(`${HWMON}/${dir}/${inp}`, "utf8"), 10);
+        } catch {
+          continue;
+        }
+        const c = raw / 1000;
+        if (!Number.isFinite(c) || c <= 0 || c >= 150) continue; // disabled/implausible
         let label = "";
         try {
-          label = (await fs.readFile(`${HWMON}/${dir}/temp${idx}_label`, "utf8")).trim();
+          label = (await fs.readFile(`${HWMON}/${dir}/temp${m[1]}_label`, "utf8")).trim();
         } catch {
           /* no label file */
         }
-        // Package (Intel) / Tctl / Tdie (AMD) is the whole-CPU reading.
-        if (/package|tctl|tdie/i.test(label)) return `${HWMON}/${dir}/${inp}`;
+        const score = scoreCpuSensor(label, chip);
+        if (score > 0 && (!best || score > best.score)) {
+          best = { score, path: `${HWMON}/${dir}/${inp}` };
+        }
       }
-      if (fallback) return fallback;
     }
   } catch {
     /* no hwmon — fall through to thermal zones */
   }
+  if (best) return best.path;
   const THERMAL = "/sys/class/thermal";
   try {
     for (const zone of await fs.readdir(THERMAL)) {
