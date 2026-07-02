@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BatteryCharging, Gauge, Plug, Power, RotateCcw, Save, Timer } from 'lucide-react';
+import { BatteryCharging, Gauge, Plug, Save, Timer } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import type { UpsPolicy, UpsStatus } from '../../lib/types';
 import { PageHeader } from '../../components/PageHeader';
@@ -8,8 +8,7 @@ import { Badge, type BadgeTone } from '../../components/Badge';
 import { ProgressBar } from '../../components/ProgressBar';
 import { FormField } from '../../components/FormField';
 import { SubmitError } from '../../components/SubmitError';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { cx, formatUptime } from '../../lib/format';
+import { formatUptime } from '../../lib/format';
 
 function upsBadge(ups: UpsStatus): { tone: BadgeTone; label: string } {
   if (ups.lowBattery) return { tone: 'danger', label: 'Low battery' };
@@ -50,26 +49,6 @@ export function UpsSettings() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [powerAction, setPowerAction] = useState<null | 'reboot' | 'shutdown'>(null);
-  const [powerMsg, setPowerMsg] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
-
-  const powerMut = useMutation({
-    mutationFn: (a: 'reboot' | 'shutdown') => api.post(`/system/power/${a}`, undefined),
-    onSuccess: (_d, a) => {
-      setPowerAction(null);
-      setPowerMsg({
-        tone: 'info',
-        text:
-          a === 'reboot'
-            ? 'The host is restarting — this connection will drop shortly.'
-            : 'The host is shutting down — this connection will drop shortly.',
-      });
-    },
-    onError: (e) => {
-      setPowerAction(null);
-      setPowerMsg({ tone: 'error', text: errMsg(e) });
-    },
-  });
 
   // Seed the form once from the fetched policy.
   if (policyQ.data && !loaded) {
@@ -207,60 +186,6 @@ export function UpsSettings() {
           The policy is saved now; automatic shutdown enforcement is not yet active.
         </p>
       </div>
-
-      <div className="card mt-4 p-5">
-        <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <Power className="h-4 w-4 text-zinc-400" aria-hidden /> Host power
-        </h3>
-        <p className="mb-4 text-sm text-zinc-400">
-          Restart or shut down the physical host. All running VMs and containers will be stopped.
-        </p>
-
-        {powerMsg && (
-          <p
-            className={cx(
-              'mb-3 rounded-lg px-3 py-2 text-sm',
-              powerMsg.tone === 'error' ? 'bg-rose-500/10 text-rose-300' : 'bg-zinc-800/60 text-zinc-300',
-            )}
-          >
-            {powerMsg.text}
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setPowerAction('reboot')}
-            disabled={powerMut.isPending}
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden /> Restart
-          </button>
-          <button
-            type="button"
-            className="btn-danger"
-            onClick={() => setPowerAction('shutdown')}
-            disabled={powerMut.isPending}
-          >
-            <Power className="h-4 w-4" aria-hidden /> Shut down
-          </button>
-        </div>
-      </div>
-
-      <ConfirmDialog
-        open={powerAction !== null}
-        destructive
-        title={powerAction === 'shutdown' ? 'Shut down host' : 'Restart host'}
-        message={
-          powerAction === 'shutdown'
-            ? 'Power off the physical host now? All VMs and containers will be stopped and the machine will need to be powered back on manually.'
-            : 'Restart the physical host now? All VMs and containers will be stopped and this connection will drop until it comes back up.'
-        }
-        confirmLabel={powerAction === 'shutdown' ? 'Shut down' : 'Restart'}
-        busy={powerMut.isPending}
-        onCancel={() => setPowerAction(null)}
-        onConfirm={() => powerAction && powerMut.mutate(powerAction)}
-      />
     </div>
   );
 }
