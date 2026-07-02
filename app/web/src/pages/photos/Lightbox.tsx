@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
 import { formatBytes, formatDate } from '../../lib/format';
 import type { MediaItem } from './types';
@@ -29,9 +30,11 @@ export function Lightbox({ items, index, rawUrl, onIndex, onClose, onDelete }: L
 
   if (!item) return null;
 
-  return (
+  // Portal to <body> so the fullscreen overlay is viewport-anchored and stacks
+  // above the taskbar (z 100000), not trapped in its AppWindow's stacking context.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm"
+      className="fixed inset-0 z-[100001] flex flex-col bg-black/90 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
     >
@@ -108,6 +111,7 @@ export function Lightbox({ items, index, rawUrl, onIndex, onClose, onDelete }: L
           </button>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
