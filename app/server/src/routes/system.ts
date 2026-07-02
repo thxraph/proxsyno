@@ -5,6 +5,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { getSystemInfo } from "../services/system.js";
+import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
 import { asyncHandler } from "../util/errors.js";
 
@@ -15,6 +16,17 @@ systemRouter.get(
   "/",
   asyncHandler(async (_req, res) => {
     res.json(await getSystemInfo());
+  }),
+);
+
+// GET /api/system/metrics?range=1h|24h|7d → persisted CPU/mem/net history
+systemRouter.get(
+  "/metrics",
+  asyncHandler(async (req, res) => {
+    const { range } = z
+      .object({ range: z.enum(["1h", "24h", "7d"]).default("1h") })
+      .parse(req.query);
+    res.json(getHistory(range));
   }),
 );
 

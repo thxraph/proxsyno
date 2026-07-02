@@ -114,6 +114,10 @@ export const config = {
   // How often the health evaluator runs (seconds). Kept modest so SMART reads
   // don't wake spun-down drives too often.
   notifyIntervalSec: envInt("NOTIFY_INTERVAL_SEC", 300),
+  // Background system-metrics recorder: persisted ring of CPU/mem/net samples
+  // so Dashboard graphs survive reloads and cover 24h/7d (not just the live WS).
+  metricsStatePath: envStr("METRICS_STATE", "/etc/proxsyno/metrics.json"),
+  metricsIntervalSec: envInt("METRICS_INTERVAL_SEC", 60),
 
   // Base URL of the Frigate NVR (LXC 100). Proxied by /api/surveillance/*; the
   // browser never talks to Frigate directly. Defaults to loopback — override

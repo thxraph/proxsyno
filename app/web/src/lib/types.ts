@@ -78,6 +78,23 @@ export interface SystemLiveSample {
   load: number[];
 }
 
+// Persisted metrics history (GET /api/system/metrics)
+export type MetricsRange = '1h' | '24h' | '7d';
+
+export interface MetricsPoint {
+  t: number; // epoch ms
+  cpu: number; // 0-100
+  memPct: number; // 0-100
+  rxBps: number;
+  txBps: number;
+}
+
+export interface MetricsHistory {
+  range: MetricsRange;
+  intervalSec: number;
+  points: MetricsPoint[];
+}
+
 // ---- Storage ----
 export type DiskType = 'disk' | 'part' | 'raid' | 'lvm' | 'crypt';
 

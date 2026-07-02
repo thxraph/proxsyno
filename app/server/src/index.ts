@@ -33,6 +33,7 @@ import { prefsRouter } from "./routes/prefs.js";
 import { notificationsRouter } from "./routes/notifications.js";
 import { auditRouter, auditMutations } from "./routes/audit.js";
 import { startNotificationEvaluator } from "./services/notifications.js";
+import { startMetricsRecorder } from "./services/metrics.js";
 import { consoleRouter } from "./routes/console.js";
 import { SystemSampler } from "./services/system.js";
 import {
@@ -402,6 +403,9 @@ pveConsoleWss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 // Periodic health evaluator feeding the notification center.
 const stopNotifications = startNotificationEvaluator();
 
+// Background metrics recorder feeding the Dashboard history graphs.
+const stopMetrics = startMetricsRecorder();
+
 const scheme = config.tlsEnabled ? "https" : "http";
 server.listen(config.port, config.host, () => {
   // eslint-disable-next-line no-console
@@ -430,6 +434,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     // eslint-disable-next-line no-console
     console.log(`[proxsyno] ${sig} received, shutting down`);
     stopNotifications();
+    stopMetrics();
     wss.clients.forEach((c) => c.close());
     consoleWss.clients.forEach((c) => c.close());
     pveConsoleWss.clients.forEach((c) => c.close());

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useWindows } from '../components/desktop/windowManager';
 import {
@@ -10,11 +10,18 @@ import {
   Cpu,
   Database,
   HardDrive,
+  LineChart,
   MemoryStick,
   Network,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { SmartTestStatus, System, ZfsPool } from '../lib/types';
+import type {
+  MetricsHistory,
+  MetricsRange,
+  SmartTestStatus,
+  System,
+  ZfsPool,
+} from '../lib/types';
 import { useSystemWs } from '../hooks/useSystemWs';
 import {
   cx,
@@ -206,6 +213,9 @@ export function Dashboard() {
         </div>
       )}
 
+      {/* Metrics history */}
+      <MetricsHistoryCard />
+
       {/* Storage usage summary */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="card p-5 lg:col-span-2">
@@ -257,6 +267,109 @@ export function Dashboard() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+const RANGES: { key: MetricsRange; label: string }[] = [
+  { key: '1h', label: '1h' },
+  { key: '24h', label: '24h' },
+  { key: '7d', label: '7d' },
+];
+
+function HistoryChart({
+  label,
+  values,
+  color,
+  caption,
+}: {
+  label: string;
+  values: number[];
+  color: string;
+  caption: string;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between">
+        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</span>
+        <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{caption}</span>
+      </div>
+      <div className={color}>
+        <Sparkline values={values} />
+      </div>
+    </div>
+  );
+}
+
+function MetricsHistoryCard() {
+  const [range, setRange] = useState<MetricsRange>('1h');
+  const historyQ = useQuery({
+    queryKey: ['system', 'metrics', range],
+    queryFn: () => api.get<MetricsHistory>(`/system/metrics?range=${range}`),
+    refetchInterval: 60_000,
+  });
+
+  const points = historyQ.data?.points ?? [];
+  const cpu = points.map((p) => p.cpu);
+  const mem = points.map((p) => p.memPct);
+  const net = points.map((p) => p.rxBps + p.txBps);
+  const peakCpu = cpu.length ? Math.max(...cpu) : 0;
+  const peakMem = mem.length ? Math.max(...mem) : 0;
+  const peakNet = net.length ? Math.max(...net) : 0;
+
+  return (
+    <div className="card mt-6 p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
+          <LineChart className="h-4 w-4 text-slate-400" /> History
+        </h2>
+        <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+          {RANGES.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => setRange(r.key)}
+              className={cx(
+                'px-3 py-1 text-xs font-medium transition-colors',
+                range === r.key
+                  ? 'bg-accent-500 text-white'
+                  : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800',
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {historyQ.isLoading ? (
+        <LoadingState label="Loading history…" />
+      ) : points.length < 2 ? (
+        <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          Collecting data… metrics are sampled every minute.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+          <HistoryChart
+            label="CPU"
+            values={cpu}
+            color="text-accent-500"
+            caption={`peak ${peakCpu.toFixed(0)}%`}
+          />
+          <HistoryChart
+            label="Memory"
+            values={mem}
+            color="text-violet-500"
+            caption={`peak ${peakMem.toFixed(0)}%`}
+          />
+          <HistoryChart
+            label="Network"
+            values={net}
+            color="text-emerald-500"
+            caption={`peak ${formatBitrate(peakNet)}`}
+          />
+        </div>
+      )}
     </div>
   );
 }
