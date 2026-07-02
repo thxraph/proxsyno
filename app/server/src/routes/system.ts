@@ -2,16 +2,38 @@
  * System info route. The live WebSocket sampler is wired up in index.ts since
  * it attaches to the HTTP server, not the Express router.
  */
+import os from "node:os";
+import { promises as fs } from "node:fs";
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { getSystemInfo } from "../services/system.js";
 import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
 import { getVersion, getStatus, startUpdate } from "../services/selfupdate.js";
 import { getUpsStatus, getUpsPolicy, saveUpsPolicy, type UpsPolicy } from "../services/ups.js";
-import { asyncHandler } from "../util/errors.js";
+import {
+  streamConfigExport,
+  importConfigArchive,
+  IMPORT_MAX_BYTES,
+} from "../services/configbackup.js";
+import { ApiError, asyncHandler } from "../util/errors.js";
 
 export const systemRouter = Router();
+
+// Multer sink for the config-import upload: stream to a private temp file so the
+// service can validate it with `tar -tzf` before extracting.
+const configImportUpload = multer({
+  limits: { fileSize: IMPORT_MAX_BYTES },
+  storage: multer.diskStorage({
+    destination(_req, _file, cb) {
+      cb(null, os.tmpdir());
+    },
+    filename(_req, _file, cb) {
+      cb(null, `proxsyno-import-${process.pid}-${Date.now()}.tar.gz`);
+    },
+  }),
+});
 
 // GET /api/system
 systemRouter.get(
@@ -110,5 +132,33 @@ systemRouter.put(
   asyncHandler(async (req, res) => {
     const body: UpsPolicy = upsPolicySchema.parse(req.body);
     res.json(await saveUpsPolicy(body));
+  }),
+);
+
+// GET /api/system/config-export → stream a tar.gz of /etc/proxsyno + smb.conf + exports
+systemRouter.get(
+  "/config-export",
+  asyncHandler(async (_req, res) => {
+    await streamConfigExport(res);
+  }),
+);
+
+// POST /api/system/config-import?confirm=true  (multipart field "file", a .tar.gz)
+// Restores the config in place. Destructive — requires explicit confirm=true.
+// A service restart is needed to apply; this route never restarts on its own.
+systemRouter.post(
+  "/config-import",
+  configImportUpload.single("file"),
+  asyncHandler(async (req, res) => {
+    const file = req.file;
+    try {
+      z.object({ confirm: z.literal("true") }).parse(req.query);
+      if (!file) {
+        throw ApiError.badRequest("No archive provided (expected multipart field 'file')");
+      }
+      res.json(await importConfigArchive(file.path));
+    } finally {
+      if (file) await fs.rm(file.path, { force: true }).catch(() => {});
+    }
   }),
 );

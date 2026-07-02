@@ -101,6 +101,9 @@ export const config = {
 
   smbConfPath: envStr("SMB_CONF", "/etc/samba/smb.conf"),
   nfsExportsPath: envStr("NFS_EXPORTS", "/etc/exports"),
+  // Root directory holding ALL proxsyno-managed state (the JSON stores below,
+  // the secrets env, TLS certs). Backed up wholesale by config export/import.
+  configDir: path.resolve(envStr("PROXSYNO_CONFIG_DIR", "/etc/proxsyno")),
   scrubStatePath: envStr("SCRUB_STATE", "/etc/proxsyno/scrub.json"),
   // UPS (NUT) shutdown policy (persisted; enforcement deferred) and an optional
   // override for the NUT UPS name (else auto-detected via `upsc -l`).

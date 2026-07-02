@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Archive,
   DownloadCloud,
   GitBranch,
   KeyRound,
@@ -9,11 +10,13 @@ import {
   ScrollText,
   ShieldCheck,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import type {
   AuditEntry,
+  ConfigImportResult,
   HealthResponse,
   SelfUpdateStatus,
   SessionInfo,
@@ -42,6 +45,7 @@ const TABS: TabDef[] = [
   { key: 'sessions', label: 'Sessions', icon: Monitor, render: () => <SessionsTab /> },
   { key: '2fa', label: 'Two-factor', icon: KeyRound, render: () => <TwoFactorTab /> },
   { key: 'audit', label: 'Audit log', icon: ScrollText, render: () => <AuditTab /> },
+  { key: 'backup', label: 'Backup config', icon: Archive, render: () => <BackupTab /> },
   { key: 'update', label: 'Update', icon: DownloadCloud, render: () => <UpdateTab /> },
 ];
 
@@ -448,6 +452,127 @@ function AuditTab() {
           emptyMessage="No recorded actions yet."
         />
       )}
+    </div>
+  );
+}
+
+function BackupTab() {
+  const [file, setFile] = useState<File | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ConfigImportResult | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const doImport = async () => {
+    if (!file) return;
+    setConfirmOpen(false);
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/system/config-import?confirm=true', {
+        method: 'POST',
+        credentials: 'include',
+        body: form,
+      });
+      if (!res.ok) {
+        let message = 'Import failed';
+        try {
+          const body = await res.json();
+          message = body?.error?.message ?? message;
+        } catch {
+          /* non-JSON error body */
+        }
+        throw new Error(message);
+      }
+      setResult((await res.json()) as ConfigImportResult);
+      setFile(null);
+      if (fileRef.current) fileRef.current.value = '';
+    } catch (e) {
+      setError(errMsg(e, 'Import failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="max-w-2xl space-y-4">
+      <div className="card p-5">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+          <DownloadCloud className="h-4 w-4 text-zinc-400" aria-hidden /> Download config backup
+        </h3>
+        <p className="mt-2 text-sm text-zinc-400">
+          Download a <span className="font-mono">.tar.gz</span> of proxsyno&apos;s configuration —
+          all settings under <span className="font-mono">/etc/proxsyno</span> plus the managed
+          Samba (<span className="font-mono">smb.conf</span>) and NFS
+          (<span className="font-mono">/etc/exports</span>) entries. Keep it somewhere safe for
+          disaster recovery. It contains secrets, so store it securely.
+        </p>
+        <a className="btn-primary mt-4 inline-flex" href="/api/system/config-export" download>
+          <DownloadCloud className="h-4 w-4" aria-hidden /> Download backup
+        </a>
+      </div>
+
+      <div className="card p-5">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+          <Upload className="h-4 w-4 text-zinc-400" aria-hidden /> Import config backup
+        </h3>
+        <p className="mt-2 text-sm text-zinc-400">
+          Restore a previously downloaded backup. This <strong className="text-rose-400">overwrites
+          the current configuration</strong> in place. A service restart is required afterwards for
+          the restored settings to take effect — proxsyno will not restart on its own.
+        </p>
+
+        {error && <SubmitError message={error} />}
+        {result && (
+          <div className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+            Restored {result.restored.length} item{result.restored.length === 1 ? '' : 's'}. Restart
+            proxsyno (<span className="font-mono">systemctl restart proxsyno</span>) to apply.
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".gz,.tgz,application/gzip"
+            disabled={busy}
+            onChange={(e) => {
+              setError(null);
+              setResult(null);
+              setFile(e.target.files?.[0] ?? null);
+            }}
+            className="block max-w-xs text-sm text-zinc-400 file:mr-3 file:rounded-md file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-sm file:text-zinc-200 hover:file:bg-zinc-700"
+          />
+          <button
+            className="btn-danger"
+            disabled={!file || busy}
+            onClick={() => setConfirmOpen(true)}
+          >
+            <Upload className="h-4 w-4" aria-hidden /> {busy ? 'Importing…' : 'Import & overwrite'}
+          </button>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        destructive
+        title="Overwrite configuration"
+        message={
+          <>
+            Restore from <strong>{file?.name}</strong>? This replaces the current proxsyno
+            configuration (and the managed smb.conf / exports entries) with the archive&apos;s
+            contents. A restart is required afterwards. This cannot be undone.
+          </>
+        }
+        confirmLabel="Overwrite"
+        busy={busy}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={doImport}
+      />
     </div>
   );
 }
