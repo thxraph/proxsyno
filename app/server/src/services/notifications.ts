@@ -17,6 +17,7 @@ import { run } from "../util/exec.js";
 import { listBlockDevices, listRaidArrays, listZfsPools, getSmart } from "./storage.js";
 import { getScrubStatus } from "./scrub.js";
 import { getSelfTestStatus } from "./smarttest.js";
+import { listBackupJobs } from "./backup.js";
 
 export type Severity = "info" | "warning" | "critical";
 
@@ -388,6 +389,24 @@ async function gatherAlerts(settings: NotificationSettings): Promise<Alert[]> {
     }
   } catch {
     /* zfs unavailable */
+  }
+
+  try {
+    for (const job of await listBackupJobs()) {
+      if (job.lastRun && !job.lastRun.ok) {
+        push({
+          key: `backup:${job.name}`,
+          severity: "critical",
+          source: "Backup",
+          title: `Backup "${job.name}" failed`,
+          message: job.lastRun.message
+            ? `Job "${job.name}" failed: ${job.lastRun.message}`
+            : `Job "${job.name}" last run failed (exit ${job.lastRun.exitCode}).`,
+        });
+      }
+    }
+  } catch {
+    /* backups unavailable */
   }
 
   return alerts;

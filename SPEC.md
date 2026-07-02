@@ -127,7 +127,7 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 - `PUT  /api/notifications/settings` (same shape) → saves to `/etc/proxsyno/notifications.json`.
 - `POST /api/notifications/test` → `{results:[{sink, ok, error?}]}`, sends a test to every enabled sink.
 
-A server-side evaluator runs every `NOTIFY_INTERVAL_SEC` (default 300s) and edge-triggers alerts on: RAID degraded, scrub mismatches, SMART self-test failure / health-not-PASSED / over-temperature, filesystem or ZFS pool usage over threshold, ZFS pool not ONLINE. Each condition fires ONCE when it appears and logs a resolution when it clears; events at/above `minSeverity` are dispatched to the configured sinks (ntfy / webhook / Telegram, all HTTP POST). SSRF note: sink URLs are admin-configured by design.
+A server-side evaluator runs every `NOTIFY_INTERVAL_SEC` (default 300s) and edge-triggers alerts on: RAID degraded, scrub mismatches, SMART self-test failure / health-not-PASSED / over-temperature, filesystem or ZFS pool usage over threshold, ZFS pool not ONLINE, backup job whose last run failed. Each condition fires ONCE when it appears and logs a resolution when it clears; events at/above `minSeverity` are dispatched to the configured sinks (ntfy / webhook / Telegram, all HTTP POST). SSRF note: sink URLs are admin-configured by design.
 
 ### Backups (scheduled rsync jobs)
 - `GET    /api/backups` → `[{name, source, dest, mirror, schedule:{frequency:"disabled"|"daily"|"weekly"|"monthly", weekday:0-6, day:1-28, hour:0-23, minute:0-59}, history:[{startMs, endMs, ok, exitCode, bytes?, message?}], lastRun?, nextRunMs?}]` — per job: config plus its recent run history (newest-first, capped 20) and the systemd timer's next fire. `mirror` = rsync `--delete`.

@@ -31,6 +31,9 @@ vi.mock("../services/scrub.js", () => ({
 vi.mock("../services/smarttest.js", () => ({
   getSelfTestStatus: vi.fn(),
 }));
+vi.mock("../services/backup.js", () => ({
+  listBackupJobs: vi.fn(),
+}));
 vi.mock("../util/exec.js", () => ({
   run: vi.fn(),
 }));
@@ -40,6 +43,7 @@ let svc: typeof import("../services/notifications.js");
 let storage: typeof import("../services/storage.js");
 let scrub: typeof import("../services/scrub.js");
 let smarttest: typeof import("../services/smarttest.js");
+let backup: typeof import("../services/backup.js");
 let exec: typeof import("../util/exec.js");
 
 // Healthy fixtures ---------------------------------------------------------
@@ -60,6 +64,7 @@ function setHealthy(): void {
   vi.mocked(storage.getSmart).mockResolvedValue(healthySmart as never);
   vi.mocked(scrub.getScrubStatus).mockResolvedValue(healthyScrub as never);
   vi.mocked(smarttest.getSelfTestStatus).mockResolvedValue(healthySelfTest as never);
+  vi.mocked(backup.listBackupJobs).mockResolvedValue([] as never);
   // `df` returns no data rows => no disk-usage alerts.
   vi.mocked(exec.run).mockResolvedValue({ stdout: "", stderr: "", code: 0 } as never);
 }
@@ -68,6 +73,7 @@ beforeAll(async () => {
   storage = await import("../services/storage.js");
   scrub = await import("../services/scrub.js");
   smarttest = await import("../services/smarttest.js");
+  backup = await import("../services/backup.js");
   exec = await import("../util/exec.js");
   svc = await import("../services/notifications.js");
 });
@@ -148,6 +154,28 @@ describe("notification evaluator", () => {
       (n) => n.severity === "critical" && n.source === "SMART" && n.title.includes("sda"),
     );
     expect(selftestAlert).toBeDefined();
+  });
+
+  it("fires a critical alert when a backup job's last run failed", async () => {
+    vi.mocked(backup.listBackupJobs).mockResolvedValue([
+      {
+        name: "nightly",
+        source: "/mnt/data",
+        dest: "/mnt/backup",
+        mirror: false,
+        schedule: { frequency: "daily", weekday: 0, day: 1, hour: 2, minute: 0 },
+        history: [],
+        lastRun: { startMs: 1, endMs: 2, ok: false, exitCode: 23, message: "rsync failed" },
+      },
+    ] as never);
+
+    await svc.runNotificationCheck();
+    const { items } = await svc.getNotifications();
+
+    const backupAlert = items.find(
+      (n) => n.severity === "critical" && n.source === "Backup" && n.title.includes("nightly"),
+    );
+    expect(backupAlert).toBeDefined();
   });
 
   it("markAllRead() resets unreadCount to 0", async () => {
