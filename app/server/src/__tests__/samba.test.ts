@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 // renderSmbBlock and hasUnmanagedSection are pure; safe to import statically.
-import { renderSmbBlock, hasUnmanagedSection } from "../services/samba.js";
+import { renderSmbBlock, hasUnmanagedSection, parseDuBytes } from "../services/samba.js";
 import type { SmbShare } from "../services/samba.js";
 
 describe("renderSmbBlock", () => {
@@ -109,6 +109,51 @@ describe("renderSmbBlock", () => {
     expect(out).toContain("fruit:time machine = yes");
     expect(out).toContain("recycle:repository = .recycle");
   });
+
+  it("renders a proxsyno:quota-bytes comment when quotaBytes is set", () => {
+    const out = renderSmbBlock({
+      name: "q",
+      path: "/mnt/q",
+      readOnly: false,
+      guestOk: false,
+      validUsers: [],
+      readList: [],
+      recycle: false,
+      timeMachine: false,
+      quotaBytes: 5368709120,
+      managed: true,
+    });
+    expect(out).toContain("# proxsyno:quota-bytes = 5368709120");
+  });
+
+  it("omits the quota comment when quotaBytes is 0 or undefined", () => {
+    const none = renderSmbBlock({
+      name: "q0",
+      path: "/mnt/q0",
+      readOnly: false,
+      guestOk: false,
+      validUsers: [],
+      readList: [],
+      recycle: false,
+      timeMachine: false,
+      quotaBytes: 0,
+      managed: true,
+    });
+    expect(none).not.toContain("proxsyno:quota-bytes");
+  });
+});
+
+describe("parseDuBytes", () => {
+  it("parses the leading byte count from `du -sb` output", () => {
+    expect(parseDuBytes("123456\t/mnt/media\n")).toBe(123456);
+    expect(parseDuBytes("0\t/mnt/empty\n")).toBe(0);
+    expect(parseDuBytes("  789  /mnt/x")).toBe(789);
+  });
+
+  it("throws on output without a leading number", () => {
+    expect(() => parseDuBytes("du: cannot access '/nope'")).toThrow();
+    expect(() => parseDuBytes("")).toThrow();
+  });
 });
 
 describe("hasUnmanagedSection", () => {
@@ -165,6 +210,7 @@ describe("listSmbShares (via SMB_CONF fixture)", () => {
       readList: [],
       recycle: true,
       timeMachine: true,
+      quotaBytes: 10737418240,
       managed: true,
     });
 
@@ -221,6 +267,10 @@ describe("listSmbShares (via SMB_CONF fixture)", () => {
     // The managed media block was rendered with recycle + Time Machine enabled.
     expect(media.recycle).toBe(true);
     expect(media.timeMachine).toBe(true);
+    // Soft quota round-trips via the proxsyno:quota-bytes comment.
+    expect(media.quotaBytes).toBe(10737418240);
+    // Unmanaged shares carry no quota comment.
+    expect(raid.quotaBytes).toBeUndefined();
   });
 
   it("treats 'writable = yes' as the inverse of read only (readOnly === false)", async () => {

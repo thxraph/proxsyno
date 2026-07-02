@@ -303,8 +303,15 @@ export interface SmbShare {
   recycle: boolean;
   /** Advertised to macOS Time Machine via the fruit VFS. */
   timeMachine: boolean;
+  /** Optional soft usage limit in bytes (0/undefined = none). Display-only, not enforced. */
+  quotaBytes?: number;
   /** false for hand-authored shares defined outside proxsyno (read-only in UI). */
   managed: boolean;
+}
+
+/** GET /api/shares/smb/:name/usage — measured disk usage of the share path. */
+export interface ShareUsage {
+  usedBytes: number;
 }
 
 export interface NfsClient {
@@ -333,6 +340,7 @@ export interface SmbShareInput {
   readList?: string[];
   recycle?: boolean;
   timeMachine?: boolean;
+  quotaBytes?: number;
 }
 
 export interface NfsExportInput {

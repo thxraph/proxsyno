@@ -37,6 +37,13 @@ export interface SmbShare {
   recycle: boolean;
   /** When true, advertise the share to macOS Time Machine via the fruit VFS. */
   timeMachine: boolean;
+  /**
+   * Optional soft usage limit in bytes (0/undefined = none). Advisory only:
+   * surfaced as a usage bar / over-limit warning and NOT enforced by the kernel
+   * or filesystem. Persisted as a `# proxsyno:quota-bytes = N` comment inside the
+   * managed marker block (testparm ignores comments).
+   */
+  quotaBytes?: number;
   /** true if inside proxsyno markers (editable); false for hand-authored shares. */
   managed: boolean;
 }
@@ -102,6 +109,11 @@ export function renderSmbBlock(s: SmbShare): string {
     lines.push("   recycle:versions = yes");
     lines.push("   recycle:touch = no");
     lines.push("   recycle:exclude_dir = .recycle");
+  }
+  // Soft quota is proxsyno metadata, not a Samba directive — store it as a comment
+  // so it round-trips through the managed block without upsetting testparm.
+  if (s.quotaBytes && s.quotaBytes > 0) {
+    lines.push(`   # proxsyno:quota-bytes = ${s.quotaBytes}`);
   }
   lines.push(MARK_END(s.name));
   return lines.join("\n");
@@ -197,6 +209,13 @@ export async function listSmbShares(): Promise<SmbShare[]> {
     };
     const comment = getVal("comment");
     if (comment) share.comment = comment;
+    // Soft quota lives in a `# proxsyno:quota-bytes = N` comment (only ever
+    // written into managed blocks); ignore zero/absent.
+    const quotaRaw = body.match(/^\s*#\s*proxsyno:quota-bytes\s*=\s*(\d+)\s*$/im);
+    if (quotaRaw) {
+      const q = Number(quotaRaw[1]);
+      if (q > 0) share.quotaBytes = q;
+    }
     shares.push(share);
   }
   return shares;
@@ -300,6 +319,38 @@ export function deleteSmbShare(name: string): Promise<void> {
     await writeAndValidateSmbConf(next);
     await reloadSmbd();
   });
+}
+
+/**
+ * Parse the byte count from `du -sb` output. Format is `<bytes>\t<path>\n`, so we
+ * take the leading integer. Pure/synchronous for unit testing.
+ */
+export function parseDuBytes(stdout: string): number {
+  const m = stdout.match(/^\s*(\d+)/);
+  if (!m) throw new Error(`unexpected du output: ${JSON.stringify(stdout.slice(0, 80))}`);
+  return Number(m[1]);
+}
+
+/**
+ * Measure current disk usage (bytes) of a share's configured path via `du -sb`.
+ * The path is taken from the share's own smb.conf section (never from the
+ * caller), so usage is jailed to the configured directory. This is a display-only
+ * measurement — quota ENFORCEMENT (kernel/FS quotas) is deliberately out of scope.
+ */
+export async function smbShareUsage(name: string): Promise<number> {
+  const share = (await listSmbShares()).find((s) => s.name === name);
+  if (!share) throw ApiError.notFound(`SMB share not found: ${name}`);
+  if (!share.path) throw ApiError.badRequest(`SMB share "${name}" has no path`);
+  try {
+    // `--` guards against a path that begins with `-`; `-b` reports apparent bytes.
+    const { stdout } = await run("du", ["-sb", "--", share.path], { timeoutMs: 120_000 });
+    return parseDuBytes(stdout);
+  } catch (err) {
+    if (err instanceof CommandNotFoundError) {
+      throw ApiError.internal("du not found — install coreutils");
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
