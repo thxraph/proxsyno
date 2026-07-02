@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { registry, secured, json, jsonRes } from "../registry.js";
 import { jobStatus, scheduled, started } from "./common.js";
-import { upsPolicySchema } from "../../routes/system.js";
+import { upsPolicySchema, apcupsdConfigSchema } from "../../routes/system.js";
 
 const okStatus = z.object({ status: z.string(), version: z.string() });
 
@@ -21,6 +21,7 @@ const versionInfo = z
 const upsStatus = z
   .object({
     available: z.boolean(),
+    provider: z.enum(["nut", "apcupsd"]).optional(),
     name: z.string().optional(),
     model: z.string().optional(),
     batteryPct: z.number().optional(),
@@ -34,6 +35,7 @@ const upsStatus = z
   .openapi("UpsStatus");
 
 const upsPolicy = upsPolicySchema.openapi("UpsPolicy");
+const apcupsdConfig = apcupsdConfigSchema.openapi("ApcupsdConfig");
 
 registry.registerPath({
   method: "get",
@@ -75,6 +77,23 @@ registry.registerPath({
   security: secured,
   request: { body: json(upsPolicySchema) },
   responses: { 200: jsonRes(upsPolicy), 403: { description: "Read-only (viewer)" } },
+});
+registry.registerPath({
+  method: "get",
+  path: "/system/ups/apcupsd",
+  tags: ["system"],
+  summary: "apcupsd shutdown thresholds (from apcupsd.conf)",
+  security: secured,
+  responses: { 200: jsonRes(apcupsdConfig), 404: { description: "apcupsd is not installed" } },
+});
+registry.registerPath({
+  method: "put",
+  path: "/system/ups/apcupsd",
+  tags: ["system"],
+  summary: "Update apcupsd thresholds (rewrites apcupsd.conf, restarts apcupsd)",
+  security: secured,
+  request: { body: json(apcupsdConfigSchema) },
+  responses: { 200: jsonRes(apcupsdConfig), 403: { description: "Read-only (viewer)" } },
 });
 registry.registerPath({
   method: "post",

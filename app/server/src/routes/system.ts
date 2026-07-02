@@ -12,7 +12,15 @@ import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
 import { getVersion, getStatus, startUpdate } from "../services/selfupdate.js";
 import { getAptUpgradeStatus, startAptUpgrade } from "../services/hostupdate.js";
-import { getUpsStatus, getUpsPolicy, saveUpsPolicy, type UpsPolicy } from "../services/ups.js";
+import {
+  getUpsStatus,
+  getUpsPolicy,
+  saveUpsPolicy,
+  getApcupsdConfig,
+  saveApcupsdConfig,
+  type UpsPolicy,
+  type ApcupsdConfig,
+} from "../services/ups.js";
 import { rebootHost, shutdownHost } from "../services/hostpower.js";
 import {
   streamConfigExport,
@@ -170,6 +178,34 @@ systemRouter.put(
   asyncHandler(async (req, res) => {
     const body: UpsPolicy = upsPolicySchema.parse(req.body);
     res.json(await saveUpsPolicy(body));
+  }),
+);
+
+// GET /api/system/ups/apcupsd → apcupsd's shutdown thresholds from apcupsd.conf.
+// 404 when apcupsd is not installed (no config file).
+systemRouter.get(
+  "/ups/apcupsd",
+  asyncHandler(async (_req, res) => {
+    try {
+      res.json(await getApcupsdConfig());
+    } catch {
+      throw ApiError.notFound("apcupsd is not installed");
+    }
+  }),
+);
+
+// PUT /api/system/ups/apcupsd { timeoutSeconds, batteryLevelPct, minutes }
+// Rewrites apcupsd.conf and restarts apcupsd so the thresholds take effect.
+export const apcupsdConfigSchema = z.object({
+  timeoutSeconds: z.number().int().min(0).max(86400),
+  batteryLevelPct: z.number().int().min(0).max(100),
+  minutes: z.number().int().min(0).max(1440),
+});
+systemRouter.put(
+  "/ups/apcupsd",
+  asyncHandler(async (req, res) => {
+    const body: ApcupsdConfig = apcupsdConfigSchema.parse(req.body);
+    res.json(await saveApcupsdConfig(body));
   }),
 );
 

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { parseUpsc } from "../services/ups.js";
+import {
+  parseUpsc,
+  parseApcaccess,
+  parseApcupsdConf,
+  editApcupsdConf,
+} from "../services/ups.js";
 
 // Captured `upsc ups` output for an APC Back-UPS on mains, battery charging.
 const ONLINE = `battery.charge: 100
@@ -79,5 +84,83 @@ describe("parseUpsc", () => {
   it("ignores blank lines and lines without a colon", () => {
     const s = parseUpsc("\ngarbage line\nups.status: OB\n\n");
     expect(s.onBattery).toBe(true);
+  });
+});
+
+// Captured `apcaccess status` output (units on values; STATUS token flags).
+const APCACCESS = `APC      : 001,036,0879
+UPSNAME  : nasups
+MODEL    : Back-UPS ES 700G
+STATUS   : ONBATT
+LINEV    : 0.0 Volts
+LOADPCT  : 23.0 Percent
+BCHARGE  : 76.0 Percent
+TIMELEFT : 12.5 Minutes
+`;
+
+describe("parseApcaccess", () => {
+  it("parses status flags, units, and converts TIMELEFT minutes to seconds", () => {
+    const s = parseApcaccess(APCACCESS);
+    expect(s.onBattery).toBe(true);
+    expect(s.online).toBe(false);
+    expect(s.lowBattery).toBe(false);
+    expect(s.batteryPct).toBe(76);
+    expect(s.loadPct).toBe(23);
+    expect(s.runtimeSec).toBe(750); // 12.5 min * 60
+    expect(s.model).toBe("Back-UPS ES 700G");
+    expect(s.name).toBe("nasups");
+    expect(s.status).toBe("ONBATT");
+  });
+
+  it("detects ONLINE and multi-token LOWBATT", () => {
+    const online = parseApcaccess("STATUS   : ONLINE\n");
+    expect(online.online).toBe(true);
+    const low = parseApcaccess("STATUS   : ONBATT LOWBATT\n");
+    expect(low.onBattery).toBe(true);
+    expect(low.lowBattery).toBe(true);
+  });
+});
+
+const APCUPSD_CONF = `## apcupsd.conf v1.1 ##
+UPSCABLE usb
+UPSTYPE usb
+#TIMEOUT 60
+BATTERYLEVEL 15
+MINUTES 5
+`;
+
+describe("parseApcupsdConf", () => {
+  it("reads uncommented directives and ignores commented ones", () => {
+    const c = parseApcupsdConf(APCUPSD_CONF);
+    expect(c.batteryLevelPct).toBe(15);
+    expect(c.minutes).toBe(5);
+    expect(c.timeoutSeconds).toBe(0); // TIMEOUT is commented → default 0
+  });
+
+  it("uses compiled-in defaults when directives are absent", () => {
+    const c = parseApcupsdConf("UPSCABLE usb\n");
+    expect(c).toEqual({ timeoutSeconds: 0, batteryLevelPct: 5, minutes: 3 });
+  });
+});
+
+describe("editApcupsdConf", () => {
+  it("rewrites existing directives in place and round-trips through the parser", () => {
+    const next = editApcupsdConf(APCUPSD_CONF, {
+      timeoutSeconds: 90,
+      batteryLevelPct: 20,
+      minutes: 8,
+    });
+    expect(parseApcupsdConf(next)).toEqual({ timeoutSeconds: 90, batteryLevelPct: 20, minutes: 8 });
+    // Existing BATTERYLEVEL line was edited, not duplicated.
+    expect(next.match(/^BATTERYLEVEL /gm)?.length).toBe(1);
+    // Commented "#TIMEOUT 60" is left intact; a real TIMEOUT is appended.
+    expect(next).toContain("#TIMEOUT 60");
+    expect(next.match(/^TIMEOUT 90$/m)).toBeTruthy();
+  });
+
+  it("does not touch unrelated lines", () => {
+    const next = editApcupsdConf(APCUPSD_CONF, { timeoutSeconds: 0, batteryLevelPct: 15, minutes: 5 });
+    expect(next).toContain("UPSCABLE usb");
+    expect(next).toContain("UPSTYPE usb");
   });
 });

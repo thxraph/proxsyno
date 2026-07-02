@@ -16,12 +16,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
 import { withLock } from "../util/asyncLock.js";
-import { run, CommandNotFoundError } from "../util/exec.js";
+import { run } from "../util/exec.js";
 
 export interface UpsStatus {
-  /** false when NUT/upsc is missing or no UPS is configured. */
+  /** false when neither NUT nor apcupsd reports a UPS. */
   available: boolean;
-  /** NUT UPS name (e.g. "ups"), when available. */
+  /** Which daemon reported the status. */
+  provider?: "nut" | "apcupsd";
+  /** UPS name (NUT section label, or apcupsd UPSNAME), when available. */
   name?: string;
   model?: string;
   /** battery.charge, 0..100. */
@@ -114,13 +116,12 @@ async function detectUpsName(): Promise<string | undefined> {
     .find(Boolean);
 }
 
-export async function getUpsStatus(): Promise<UpsStatus> {
+async function getNutStatus(): Promise<UpsStatus> {
   let name: string | undefined;
   try {
     name = await detectUpsName();
-  } catch (err) {
+  } catch {
     // upsc missing, upsd not running, or no UPS listed → nothing to report.
-    if (err instanceof CommandNotFoundError) return { available: false };
     return { available: false };
   }
   if (!name || !NAME_RE.test(name)) return { available: false };
@@ -128,10 +129,148 @@ export async function getUpsStatus(): Promise<UpsStatus> {
   try {
     const { stdout } = await run("upsc", [name], { timeoutMs: 5000 });
     return { available: true, name, ...parseUpsc(stdout) };
-  } catch (err) {
-    if (err instanceof CommandNotFoundError) return { available: false };
+  } catch {
     return { available: false };
   }
+}
+
+/**
+ * Live status, trying NUT first then apcupsd. Whichever daemon actually reports
+ * a UPS wins; `provider` records which one so the UI can offer the right editor.
+ */
+export async function getUpsStatus(): Promise<UpsStatus> {
+  const nut = await getNutStatus();
+  if (nut.available) return { ...nut, provider: "nut" };
+  const apc = await getApcupsdStatus();
+  if (apc.available) return { ...apc, provider: "apcupsd" };
+  return { available: false };
+}
+
+// ---------------------------------------------------------------------------
+// apcupsd — status via `apcaccess`, thresholds via /etc/apcupsd/apcupsd.conf
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse `apcaccess status` output (` KEY      : VALUE ` lines, values often
+ * carrying a unit like "12.0 Percent" / "45.0 Minutes"). Pure, for testing.
+ */
+export function parseApcaccess(stdout: string): Omit<UpsStatus, "available" | "provider"> {
+  const vars = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const idx = line.indexOf(":");
+    if (idx === -1) continue;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (key) vars.set(key, value);
+  }
+  const num = (key: string): number | undefined => {
+    const v = vars.get(key);
+    if (v === undefined) return undefined;
+    const n = Number.parseFloat(v); // leading number, ignoring the trailing unit
+    return Number.isFinite(n) ? n : undefined;
+  };
+
+  const status = vars.get("STATUS");
+  const tokens = status ? status.split(/\s+/) : [];
+  const out: Omit<UpsStatus, "available" | "provider"> = {
+    online: tokens.includes("ONLINE"),
+    onBattery: tokens.includes("ONBATT"),
+    lowBattery: tokens.includes("LOWBATT"),
+  };
+  const bcharge = num("BCHARGE");
+  if (bcharge !== undefined) out.batteryPct = Math.round(bcharge);
+  const load = num("LOADPCT");
+  if (load !== undefined) out.loadPct = Math.round(load);
+  const timeleft = num("TIMELEFT"); // reported in minutes
+  if (timeleft !== undefined) out.runtimeSec = Math.round(timeleft * 60);
+  if (status) out.status = status;
+  const model = vars.get("MODEL");
+  if (model) out.model = model;
+  const upsname = vars.get("UPSNAME");
+  if (upsname) out.name = upsname;
+  return out;
+}
+
+async function getApcupsdStatus(): Promise<UpsStatus> {
+  try {
+    const { stdout } = await run("apcaccess", ["status"], { timeoutMs: 5000 });
+    if (!stdout.includes("STATUS")) return { available: false };
+    return { available: true, ...parseApcaccess(stdout) };
+  } catch {
+    // apcaccess missing or apcupsd not running.
+    return { available: false };
+  }
+}
+
+export interface ApcupsdConfig {
+  /** TIMEOUT: shut down this many seconds after going on battery (0 = disabled). */
+  timeoutSeconds: number;
+  /** BATTERYLEVEL: shut down when battery charge drops below this percent. */
+  batteryLevelPct: number;
+  /** MINUTES: shut down when remaining runtime drops below this many minutes. */
+  minutes: number;
+}
+
+// apcupsd's compiled-in defaults, used when a directive is absent/commented.
+const APCUPSD_DEFAULTS: ApcupsdConfig = { timeoutSeconds: 0, batteryLevelPct: 5, minutes: 3 };
+
+/** Read a single uncommented `KEYWORD <int>` directive (last one wins). */
+function readDirective(text: string, kw: string, dflt: number): number {
+  let val = dflt;
+  const re = new RegExp(`^\\s*${kw}\\s+(\\d+)\\s*$`);
+  for (const line of text.split("\n")) {
+    const m = line.match(re);
+    if (m) val = Number.parseInt(m[1], 10);
+  }
+  return val;
+}
+
+/** Parse apcupsd.conf into the three shutdown thresholds. Pure, for testing. */
+export function parseApcupsdConf(text: string): ApcupsdConfig {
+  return {
+    timeoutSeconds: readDirective(text, "TIMEOUT", APCUPSD_DEFAULTS.timeoutSeconds),
+    batteryLevelPct: readDirective(text, "BATTERYLEVEL", APCUPSD_DEFAULTS.batteryLevelPct),
+    minutes: readDirective(text, "MINUTES", APCUPSD_DEFAULTS.minutes),
+  };
+}
+
+/** Rewrite the three directives in-place (or append if absent). Pure, for testing. */
+export function editApcupsdConf(text: string, cfg: ApcupsdConfig): string {
+  const set = (body: string, kw: string, value: number): string => {
+    const re = new RegExp(`^\\s*${kw}\\s+\\d+\\s*$`, "m");
+    if (re.test(body)) return body.replace(re, `${kw} ${value}`);
+    const nl = body.length === 0 || body.endsWith("\n") ? "" : "\n";
+    return `${body}${nl}${kw} ${value}\n`;
+  };
+  let out = editableText(text);
+  out = set(out, "TIMEOUT", cfg.timeoutSeconds);
+  out = set(out, "BATTERYLEVEL", cfg.batteryLevelPct);
+  out = set(out, "MINUTES", cfg.minutes);
+  return out;
+}
+
+// Guard against a non-string sneaking through.
+function editableText(text: string): string {
+  return typeof text === "string" ? text : "";
+}
+
+export async function getApcupsdConfig(): Promise<ApcupsdConfig> {
+  const text = await fs.readFile(config.apcupsdConf, "utf8");
+  return parseApcupsdConf(text);
+}
+
+export async function saveApcupsdConfig(cfg: ApcupsdConfig): Promise<ApcupsdConfig> {
+  return withLock(config.apcupsdConf, async () => {
+    const text = await fs.readFile(config.apcupsdConf, "utf8");
+    const stat = await fs.stat(config.apcupsdConf);
+    const next = editApcupsdConf(text, cfg);
+    const tmp = `${config.apcupsdConf}.proxsyno.tmp`;
+    await fs.writeFile(tmp, next, { mode: stat.mode & 0o777 });
+    await fs.rename(tmp, config.apcupsdConf);
+    // Apply immediately: apcupsd re-reads its config on restart.
+    await run("systemctl", ["restart", "apcupsd"]);
+    return parseApcupsdConf(next);
+  });
 }
 
 // ---------------------------------------------------------------------------

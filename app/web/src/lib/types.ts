@@ -146,6 +146,7 @@ export interface MetricsHistory {
 // ---- UPS (NUT) ----
 export interface UpsStatus {
   available: boolean;
+  provider?: 'nut' | 'apcupsd';
   name?: string;
   model?: string;
   batteryPct?: number;
@@ -161,6 +162,13 @@ export interface UpsPolicy {
   enabled: boolean;
   onBatterySeconds: number;
   minBatteryPct: number;
+}
+
+// apcupsd's own shutdown thresholds, read/written in /etc/apcupsd/apcupsd.conf.
+export interface ApcupsdConfig {
+  timeoutSeconds: number;
+  batteryLevelPct: number;
+  minutes: number;
 }
 
 // ---- Backups (scheduled rsync jobs) ----

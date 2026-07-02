@@ -113,6 +113,9 @@ export const config = {
   // override for the NUT UPS name (else auto-detected via `upsc -l`).
   upsPolicyPath: envStr("UPS_POLICY", "/etc/proxsyno/ups.json"),
   nutUps: envStr("NUT_UPS", ""),
+  // apcupsd config file — read/edited to surface its shutdown thresholds when
+  // apcupsd (rather than NUT) is the active UPS daemon.
+  apcupsdConf: envStr("APCUPSD_CONF", "/etc/apcupsd/apcupsd.conf"),
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),
   notificationsStatePath: envStr("NOTIFY_STATE", "/etc/proxsyno/notifications-state.json"),
