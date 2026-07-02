@@ -36,6 +36,7 @@ const smbBodySchema = z.object({
   validUsers: z.array(principalSchema).max(256).optional(),
   readList: z.array(principalSchema).max(256).optional(),
   recycle: z.boolean().optional(),
+  timeMachine: z.boolean().optional(),
 });
 
 // Body for PUT does not include the name (taken from the URL param).
@@ -63,6 +64,7 @@ function toSmbShare(name: string, body: z.infer<typeof smbUpdateSchema>): SmbSha
     validUsers: body.validUsers ?? [],
     readList: body.readList ?? [],
     recycle: body.recycle ?? false,
+    timeMachine: body.timeMachine ?? false,
     managed: true, // anything written through this path lives inside our markers
   };
 }

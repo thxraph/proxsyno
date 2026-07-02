@@ -222,6 +222,7 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
   const [readOnly, setReadOnly] = useState(share?.readOnly ?? false);
   const [guestOk, setGuestOk] = useState(share?.guestOk ?? false);
   const [recycle, setRecycle] = useState(share?.recycle ?? false);
+  const [timeMachine, setTimeMachine] = useState(share?.timeMachine ?? false);
   const [validUsers, setValidUsers] = useState<string[]>(share?.validUsers ?? []);
   const [readList, setReadList] = useState<string[]>(share?.readList ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -265,6 +266,7 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
       validUsers,
       readList,
       recycle,
+      timeMachine,
     };
     mut.mutate(payload);
   };
@@ -340,6 +342,7 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
         <Toggle label="Read only" checked={readOnly} onChange={setReadOnly} />
         <Toggle label="Allow guest access" checked={guestOk} onChange={setGuestOk} />
         <Toggle label="Recycle bin" checked={recycle} onChange={setRecycle} />
+        <Toggle label="Time Machine" checked={timeMachine} onChange={setTimeMachine} />
       </div>
     </Modal>
   );
