@@ -64,3 +64,22 @@ body {
     @apply mb-1 block text-[11px] font-medium uppercase tracking-wide text-zinc-500;
   }
 }
+
+@layer utilities {
+  /* Notch / home-indicator insets for full-bleed (installed) mobile use. */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* On touch devices, guarantee comfortable ≥44px tap targets for the shared
+   button/input primitives without changing their look on desktop. */
+@media (pointer: coarse) {
+  .btn,
+  .input {
+    min-height: 44px;
+  }
+}

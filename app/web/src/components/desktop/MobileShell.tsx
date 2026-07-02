@@ -26,7 +26,7 @@ export function MobileShell({ me }: { me: User }) {
     const Body = active.component;
     const Icon = active.icon;
     return (
-      <div className="fixed inset-0 flex flex-col bg-zinc-950 text-zinc-100">
+      <div className="fixed inset-0 flex flex-col bg-zinc-950 pt-safe text-zinc-100">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-2">
           <button
             type="button"
@@ -44,7 +44,7 @@ export function MobileShell({ me }: { me: User }) {
           {/* Spacer to keep the title visually centered against the back button. */}
           <div className="h-10 w-16 shrink-0" aria-hidden />
         </header>
-        <main className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-3">
+        <main className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-3 pb-safe">
           <Suspense fallback={<LoadingState label="Loading…" />}>
             <Body />
           </Suspense>
@@ -82,7 +82,7 @@ function MobileHome({
   };
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-zinc-950 text-zinc-100">
+    <div className="fixed inset-0 flex flex-col bg-zinc-950 pt-safe text-zinc-100">
       {/* Subtle wallpaper glow, matching the desktop shell. */}
       <div
         className="pointer-events-none absolute inset-0"
@@ -109,7 +109,7 @@ function MobileHome({
         </div>
       </header>
 
-      <main className="relative min-h-0 flex-1 overflow-auto p-4">
+      <main className="relative min-h-0 flex-1 overflow-auto p-4 pb-safe">
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
           {apps.map((app) => {
             const Icon = app.icon;

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Full-bleed background so the icon survives any maskable crop. -->
+  <rect width="32" height="32" fill="#ea580c" />
+  <!-- Logo scaled into the ~80% safe zone (centered). -->
+  <g transform="translate(6.4 6.4) scale(0.6)">
+    <rect x="7" y="8" width="18" height="4.5" rx="1.5" fill="#fff" />
+    <rect x="7" y="14" width="18" height="4.5" rx="1.5" fill="#fed7aa" />
+    <rect x="7" y="20" width="18" height="4.5" rx="1.5" fill="#fdba74" />
+    <circle cx="10.5" cy="10.25" r="1" fill="#ea580c" />
+    <circle cx="10.5" cy="16.25" r="1" fill="#ea580c" />
+    <circle cx="10.5" cy="22.25" r="1" fill="#ea580c" />
+  </g>
+</svg>
