@@ -498,6 +498,23 @@ export interface GuestCreateResponse {
   vmid: number;
 }
 
+// A restorable vzdump archive on a Proxmox storage.
+export interface BackupArchive {
+  volid: string;
+  format: string;
+  sizeBytes: number;
+  ctime: number; // epoch seconds
+  vmid?: number;
+}
+
+export interface RestoreInput {
+  volid: string;
+  storage: string;
+  vmid: number;
+  type: GuestType;
+  force?: boolean;
+}
+
 // ---- Guest detail (raw Proxmox proxy shapes) ----
 // Proxmox returns dynamic objects; keep these loose. `config` is an open record
 // with helper-friendly typed accessors at the call site.

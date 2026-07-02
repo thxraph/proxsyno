@@ -597,6 +597,124 @@ export async function createLxc(input: CreateLxcInput): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
+// Backup archives + restore (vzdump → qmrestore / pct restore)
+// ---------------------------------------------------------------------------
+
+/** A restorable vzdump archive on a Proxmox storage. */
+export interface BackupArchive {
+  volid: string;
+  format: string;
+  sizeBytes: number;
+  ctime: number; // epoch seconds
+  vmid?: number; // the guest the dump was taken from, when known
+}
+
+export interface RestoreInput {
+  volid: string;
+  storage: string;
+  vmid: number;
+  type: GuestType;
+  force?: boolean;
+}
+
+interface PvesmBackupVolume {
+  volid?: string;
+  format?: string;
+  size?: number;
+  ctime?: number;
+  vmid?: number | string;
+}
+
+/**
+ * Parse `pvesm list <storage> --content backup --output-format json` into
+ * `BackupArchive[]`. Pure + unit-tested. Rows without a usable volid are
+ * dropped; results are newest-first by ctime.
+ */
+export function parseBackupList(rows: unknown): BackupArchive[] {
+  if (!Array.isArray(rows)) return [];
+  const out: BackupArchive[] = [];
+  for (const v of rows as PvesmBackupVolume[]) {
+    if (!v || typeof v.volid !== "string" || !v.volid) continue;
+    const archive: BackupArchive = {
+      volid: v.volid,
+      format: typeof v.format === "string" ? v.format : "",
+      sizeBytes: typeof v.size === "number" ? v.size : 0,
+      ctime: typeof v.ctime === "number" ? v.ctime : 0,
+    };
+    const vmid = typeof v.vmid === "number" ? v.vmid : Number.parseInt(String(v.vmid ?? ""), 10);
+    if (Number.isFinite(vmid) && vmid > 0) archive.vmid = vmid;
+    out.push(archive);
+  }
+  return out.sort((a, b) => b.ctime - a.ctime);
+}
+
+/** Restorable backup archives on a storage. `storage` is charset-validated. */
+export async function listBackups(storage: string): Promise<BackupArchive[]> {
+  try {
+    const { stdout } = await run("pvesm", [
+      "list",
+      storage,
+      "--content",
+      "backup",
+      "--output-format",
+      "json",
+    ]);
+    return parseBackupList(JSON.parse(stdout));
+  } catch (err) {
+    if (err instanceof CommandNotFoundError) return [];
+    throw err;
+  }
+}
+
+/**
+ * Build the restore command for a vzdump archive. Pure (no I/O) so it can be
+ * unit-tested. QEMU dumps go through `qmrestore <volid> <vmid>`; LXC dumps go
+ * through `pct restore <vmid> <volid>` — note the differing binary, subcommand,
+ * and argument order. `force` maps to `--force` (overwrite an existing guest).
+ * volid/storage are validated (anchored, no leading dash) upstream so they can
+ * never smuggle an extra option into the CLI parser.
+ */
+export function buildRestoreArgs(input: RestoreInput): { bin: string; args: string[] } {
+  const force = input.force ? ["--force"] : [];
+  if (input.type === "lxc") {
+    return {
+      bin: "pct",
+      args: ["restore", String(input.vmid), input.volid, "--storage", input.storage, ...force],
+    };
+  }
+  return {
+    bin: "qmrestore",
+    args: [input.volid, String(input.vmid), "--storage", input.storage, ...force],
+  };
+}
+
+/** True when a guest with `vmid` already exists in the cluster. */
+async function guestExists(vmid: number): Promise<boolean> {
+  const guests = await listGuests();
+  return guests.some((g) => g.vmid === vmid);
+}
+
+/**
+ * Restore a vzdump archive into the target vmid. Refuses to overwrite an
+ * existing guest unless `force` is set. Long timeout — a restore can run for a
+ * long time on large disks.
+ */
+export async function restoreBackup(input: RestoreInput): Promise<void> {
+  if (!input.force && (await guestExists(input.vmid))) {
+    throw ApiError.conflict(`VMID ${input.vmid} already exists — enable force to overwrite it`);
+  }
+  const { bin, args } = buildRestoreArgs(input);
+  try {
+    await run(bin, args, { timeoutMs: 6 * 60 * 60 * 1000 });
+  } catch (err) {
+    if (err instanceof CommandNotFoundError) {
+      throw ApiError.internal(`${bin} is not available on this host`);
+    }
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Community-scripts catalog (community-scripts/ProxmoxVE)
 // ---------------------------------------------------------------------------
 

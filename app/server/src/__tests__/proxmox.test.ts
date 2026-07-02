@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { buildVmCreateArgs, type CreateVmInput } from "../services/proxmox.js";
+import {
+  buildRestoreArgs,
+  buildVmCreateArgs,
+  parseBackupList,
+  type CreateVmInput,
+  type RestoreInput,
+} from "../services/proxmox.js";
 
 const base: CreateVmInput = {
   name: "web01",
@@ -46,5 +52,77 @@ describe("buildVmCreateArgs", () => {
     const args = buildVmCreateArgs(102, { ...base, isoVolid: "local:iso/debian.iso" });
     expect(argOf(args, "--ide2")).toBe("local:iso/debian.iso,media=cdrom");
     expect(argOf(args, "--boot")).toBe("order=scsi0;ide2");
+  });
+});
+
+describe("parseBackupList", () => {
+  it("maps pvesm volumes and sorts newest-first by ctime", () => {
+    const rows = [
+      { volid: "local:backup/vzdump-qemu-100-a.vma.zst", format: "vma.zst", size: 100, ctime: 10, vmid: 100 },
+      { volid: "local:backup/vzdump-lxc-101-b.tar.zst", format: "tar.zst", size: 200, ctime: 20, vmid: "101" },
+    ];
+    const out = parseBackupList(rows);
+    expect(out.map((b) => b.volid)).toEqual([
+      "local:backup/vzdump-lxc-101-b.tar.zst",
+      "local:backup/vzdump-qemu-100-a.vma.zst",
+    ]);
+    expect(out[0]).toEqual({
+      volid: "local:backup/vzdump-lxc-101-b.tar.zst",
+      format: "tar.zst",
+      sizeBytes: 200,
+      ctime: 20,
+      vmid: 101, // coerced from string
+    });
+  });
+
+  it("drops rows without a usable volid and omits absent/zero vmid", () => {
+    const out = parseBackupList([
+      { format: "vma.zst", size: 5, ctime: 1 }, // no volid → dropped
+      { volid: "local:backup/orphan.vma.zst", ctime: 2 }, // no vmid → omitted
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.volid).toBe("local:backup/orphan.vma.zst");
+    expect(out[0]?.vmid).toBeUndefined();
+    expect(out[0]?.format).toBe("");
+    expect(out[0]?.sizeBytes).toBe(0);
+  });
+
+  it("returns [] for non-array input", () => {
+    expect(parseBackupList(null)).toEqual([]);
+    expect(parseBackupList({})).toEqual([]);
+  });
+});
+
+describe("buildRestoreArgs", () => {
+  const base: RestoreInput = {
+    volid: "local:backup/vzdump-qemu-100.vma.zst",
+    storage: "local-lvm",
+    vmid: 200,
+    type: "qemu",
+  };
+
+  it("builds a qmrestore command for QEMU (volid before vmid)", () => {
+    expect(buildRestoreArgs(base)).toEqual({
+      bin: "qmrestore",
+      args: ["local:backup/vzdump-qemu-100.vma.zst", "200", "--storage", "local-lvm"],
+    });
+  });
+
+  it("builds a `pct restore` command for LXC (vmid before volid)", () => {
+    const out = buildRestoreArgs({
+      ...base,
+      type: "lxc",
+      volid: "local:backup/vzdump-lxc-101.tar.zst",
+    });
+    expect(out).toEqual({
+      bin: "pct",
+      args: ["restore", "200", "local:backup/vzdump-lxc-101.tar.zst", "--storage", "local-lvm"],
+    });
+  });
+
+  it("appends --force only when force is set", () => {
+    expect(buildRestoreArgs(base).args).not.toContain("--force");
+    expect(buildRestoreArgs({ ...base, force: true }).args).toContain("--force");
+    expect(buildRestoreArgs({ ...base, type: "lxc", force: true }).args.at(-1)).toBe("--force");
   });
 });
