@@ -1,10 +1,13 @@
 import { Suspense, useEffect, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, Cpu, LogOut, MemoryStick } from 'lucide-react';
+import { ChevronLeft, Cpu, LogOut, MemoryStick, Power, RotateCcw, UserCircle2 } from 'lucide-react';
 import type { User } from '../../lib/types';
+import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
 import { useSystemWs } from '../../hooks/useSystemWs';
 import { LoadingState } from '../states';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { useLauncherApps, APP_MAP } from './appRegistry';
 
 // Full-screen mobile shell: a home launcher (app grid) and one full-screen app at
@@ -68,6 +71,13 @@ function MobileHome({
   const navigate = useNavigate();
   const logout = useLogout();
   const { sample } = useSystemWs();
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const [powerAction, setPowerAction] = useState<null | 'reboot' | 'shutdown'>(null);
+
+  const powerMut = useMutation({
+    mutationFn: (a: 'reboot' | 'shutdown') => api.post(`/system/power/${a}`, undefined),
+    onSettled: () => setPowerAction(null),
+  });
 
   const cpuPct = sample?.cpuPct ?? 0;
   const memPct =
@@ -137,16 +147,79 @@ function MobileHome({
           <p className="text-sm font-medium text-zinc-200">{me.name}</p>
           <p className="text-[10px] text-zinc-500">{me.isAdmin ? 'Administrator' : 'User'}</p>
         </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          disabled={logout.isPending}
-          className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-zinc-300 transition-colors active:bg-rose-500 active:text-white disabled:opacity-50"
-        >
-          <LogOut className="h-4 w-4" aria-hidden />
-          Log out
-        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setSessionOpen((v) => !v)}
+            aria-label="Session menu"
+            className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-zinc-300 transition-colors active:bg-zinc-800"
+          >
+            <UserCircle2 className="h-5 w-5" aria-hidden />
+            Session
+          </button>
+
+          {sessionOpen && (
+            <>
+              {/* Tap-away backdrop (touch has no click-outside). */}
+              <div className="fixed inset-0 z-10" onClick={() => setSessionOpen(false)} aria-hidden />
+              <div className="absolute bottom-12 right-0 z-20 w-48 rounded-lg bg-zinc-900 p-1 shadow-2xl shadow-black/60 ring-1 ring-zinc-800">
+                {/* Host power is a writer-only action; viewers only get log out. */}
+                {me.role !== 'viewer' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPowerAction('shutdown');
+                        setSessionOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded px-2.5 py-3 text-sm text-zinc-300 transition-colors active:bg-rose-500 active:text-white"
+                    >
+                      <Power className="h-4 w-4" aria-hidden /> Shut down
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPowerAction('reboot');
+                        setSessionOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded px-2.5 py-3 text-sm text-zinc-300 transition-colors active:bg-zinc-800"
+                    >
+                      <RotateCcw className="h-4 w-4" aria-hidden /> Restart
+                    </button>
+                    <div className="my-1 h-px bg-zinc-800" />
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSessionOpen(false);
+                    onLogout();
+                  }}
+                  disabled={logout.isPending}
+                  className="flex w-full items-center gap-2.5 rounded px-2.5 py-3 text-sm text-zinc-300 transition-colors active:bg-zinc-800 disabled:opacity-50"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden /> Log out
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </footer>
+
+      <ConfirmDialog
+        open={powerAction !== null}
+        destructive
+        title={powerAction === 'shutdown' ? 'Shut down host' : 'Restart host'}
+        message={
+          powerAction === 'shutdown'
+            ? 'Power off the physical host now? All VMs and containers will be stopped and the machine will need to be powered back on manually.'
+            : 'Restart the physical host now? All VMs and containers will be stopped and this connection will drop until it comes back up.'
+        }
+        confirmLabel={powerAction === 'shutdown' ? 'Shut down' : 'Restart'}
+        busy={powerMut.isPending}
+        onCancel={() => setPowerAction(null)}
+        onConfirm={() => powerAction && powerMut.mutate(powerAction)}
+      />
     </div>
   );
 }
