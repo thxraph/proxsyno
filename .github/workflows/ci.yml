@@ -20,6 +20,10 @@ jobs:
             app/server/package-lock.json
             app/web/package-lock.json
 
+      # authenticate-pam is a native addon that #includes <security/pam_appl.h>.
+      - name: Install PAM development headers
+        run: sudo apt-get update && sudo apt-get install -y libpam0g-dev
+
       - name: Install server deps
         working-directory: app/server
         run: npm ci
