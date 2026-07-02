@@ -712,6 +712,16 @@ export interface NotificationSettings {
     telegram: { enabled: boolean; botToken: string; chatId: string };
   };
 }
+export type ReportFrequency = 'weekly' | 'monthly';
+export interface ReportConfig {
+  enabled: boolean;
+  frequency: ReportFrequency;
+  weekday: number;
+  day: number;
+  hour: number;
+  minute: number;
+  recipient?: string;
+}
 
 // ---- Error envelope ----
 export interface ApiErrorBody {

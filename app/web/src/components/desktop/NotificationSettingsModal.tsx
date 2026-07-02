@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Save, Send } from 'lucide-react';
-import type { NotificationSettings, Severity } from '../../lib/types';
+import { CalendarClock, Save, Send } from 'lucide-react';
+import type {
+  NotificationSettings,
+  ReportConfig,
+  ReportFrequency,
+  Severity,
+} from '../../lib/types';
 import { api, errMsg } from '../../api/client';
 import { Modal } from '../Modal';
 import { FormField } from '../FormField';
@@ -10,6 +15,9 @@ import { Toggle } from '../../pages/Shares';
 import { cx } from '../../lib/format';
 
 const SEVERITIES: Severity[] = ['info', 'warning', 'critical'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
 interface TestResult {
   sink: string;
@@ -252,9 +260,189 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
               )}
             </div>
           </div>
+
+          <ReportSection />
         </>
       )}
     </Modal>
+  );
+}
+
+function ReportSection() {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ['notifications', 'report'],
+    queryFn: () => api.get<ReportConfig>('/notifications/report'),
+  });
+
+  const [form, setForm] = useState<ReportConfig | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<TestResult[] | null>(null);
+
+  useEffect(() => {
+    if (q.data && !form) setForm(structuredClone(q.data));
+  }, [q.data, form]);
+
+  const save = useMutation({
+    mutationFn: (payload: ReportConfig) => api.put<ReportConfig>('/notifications/report', payload),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications', 'report'] }),
+    onError: (e) => setError(errMsg(e, 'Failed to save report schedule')),
+  });
+  const test = useMutation({
+    mutationFn: () => api.post<{ results: TestResult[] }>('/notifications/report/test'),
+    onSuccess: (r) => setResults(r.results),
+    onError: (e) => setError(errMsg(e, 'Failed to send report')),
+  });
+
+  if (!form) return null;
+  const set = (patch: Partial<ReportConfig>) => setForm({ ...form, ...patch });
+  const minuteOpts = MINUTES.includes(form.minute)
+    ? MINUTES
+    : [...MINUTES, form.minute].sort((a, b) => a - b);
+
+  return (
+    <div className="mt-4 border-t border-zinc-800 pt-4">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="flex items-center gap-2 text-sm font-medium text-zinc-200">
+          <CalendarClock className="h-4 w-4 text-zinc-400" aria-hidden /> Scheduled report
+        </span>
+        <Toggle label="" checked={form.enabled} onChange={(v) => set({ enabled: v })} />
+      </div>
+      <p className="mb-3 text-xs text-zinc-400">
+        A recurring health summary (RAID, SMART, disk usage, backups) sent through the enabled sinks
+        above.
+      </p>
+
+      {error && <SubmitError message={error} />}
+
+      {form.enabled && (
+        <>
+          <FormField label="Frequency">
+            <select
+              className="input"
+              value={form.frequency}
+              onChange={(e) => set({ frequency: e.target.value as ReportFrequency })}
+            >
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </FormField>
+
+          {form.frequency === 'weekly' && (
+            <FormField label="Weekday">
+              <select
+                className="input"
+                value={form.weekday}
+                onChange={(e) => set({ weekday: Number(e.target.value) })}
+              >
+                {WEEKDAYS.map((w, i) => (
+                  <option key={w} value={i}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+
+          {form.frequency === 'monthly' && (
+            <FormField label="Day of month">
+              <select
+                className="input"
+                value={form.day}
+                onChange={(e) => set({ day: Number(e.target.value) })}
+              >
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <FormField label="Hour">
+              <select
+                className="input"
+                value={form.hour}
+                onChange={(e) => set({ hour: Number(e.target.value) })}
+              >
+                {Array.from({ length: 24 }, (_, i) => i).map((h) => (
+                  <option key={h} value={h}>
+                    {pad2(h)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Minute">
+              <select
+                className="input"
+                value={form.minute}
+                onChange={(e) => set({ minute: Number(e.target.value) })}
+              >
+                {minuteOpts.map((m) => (
+                  <option key={m} value={m}>
+                    {pad2(m)}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+
+          <FormField
+            label="Recipient"
+            hint="Optional label for reference; the report is delivered via the sinks above."
+            className="mb-0"
+          >
+            <input
+              className="input"
+              value={form.recipient ?? ''}
+              placeholder="ops@example.com"
+              onChange={(e) => set({ recipient: e.target.value })}
+            />
+          </FormField>
+        </>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            setError(null);
+            save.mutate(form);
+          }}
+          disabled={save.isPending}
+        >
+          <Save className="h-4 w-4" aria-hidden /> {save.isPending ? 'Saving…' : 'Save schedule'}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            setError(null);
+            setResults(null);
+            test.mutate();
+          }}
+          disabled={test.isPending}
+        >
+          <Send className="h-4 w-4" aria-hidden /> {test.isPending ? 'Sending…' : 'Send test'}
+        </button>
+        {results && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {results.length === 0 ? (
+              <span className="text-zinc-400">No sinks enabled.</span>
+            ) : (
+              results.map((r) => (
+                <span key={r.sink} className={cx(r.ok ? 'text-emerald-400' : 'text-rose-400')}>
+                  {r.sink} {r.ok ? '✓' : `✗ ${r.error ?? ''}`}
+                </span>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

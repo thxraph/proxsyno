@@ -11,6 +11,12 @@ import {
   sendTest,
   type NotificationSettings,
 } from "../services/notifications.js";
+import {
+  getReportConfig,
+  saveReportConfig,
+  sendReport,
+  type ReportConfig,
+} from "../services/report.js";
 import { asyncHandler } from "../util/errors.js";
 
 export const notificationsRouter = Router();
@@ -80,5 +86,41 @@ notificationsRouter.post(
   "/test",
   asyncHandler(async (_req, res) => {
     res.json({ results: await sendTest() });
+  }),
+);
+
+const reportConfigSchema = z.object({
+  enabled: z.boolean(),
+  frequency: z.enum(["weekly", "monthly"]),
+  weekday: z.number().int().min(0).max(6),
+  day: z.number().int().min(1).max(28),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+  recipient: z.string().max(256).optional(),
+});
+
+// GET /api/notifications/report
+notificationsRouter.get(
+  "/report",
+  asyncHandler(async (_req, res) => {
+    res.json(await getReportConfig());
+  }),
+);
+
+// PUT /api/notifications/report
+notificationsRouter.put(
+  "/report",
+  asyncHandler(async (req, res) => {
+    const body: ReportConfig = reportConfigSchema.parse(req.body);
+    res.json(await saveReportConfig(body));
+  }),
+);
+
+// POST /api/notifications/report/test — compose + dispatch a report now.
+notificationsRouter.post(
+  "/report/test",
+  asyncHandler(async (_req, res) => {
+    const { results } = await sendReport();
+    res.json({ results });
   }),
 );

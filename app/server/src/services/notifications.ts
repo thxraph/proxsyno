@@ -227,6 +227,27 @@ async function dispatchOne(
   return results;
 }
 
+/**
+ * Dispatch an ad-hoc info notification (title + body) to every enabled sink,
+ * bypassing minSeverity. Used by the scheduled health report to reuse the exact
+ * same sink transport as edge-triggered alerts.
+ */
+export async function dispatchReport(
+  title: string,
+  message: string,
+): Promise<Array<{ sink: string; ok: boolean; error?: string }>> {
+  const settings = await getSettings();
+  const n: Notification = {
+    id: `report-${Date.now()}`,
+    ts: Date.now(),
+    severity: "info",
+    source: "Report",
+    title,
+    message,
+  };
+  return dispatchOne(settings, n);
+}
+
 /** Send a synthetic notification to every enabled sink (ignores minSeverity). */
 export async function sendTest(): Promise<Array<{ sink: string; ok: boolean; error?: string }>> {
   const settings = await getSettings();
@@ -245,7 +266,7 @@ export async function sendTest(): Promise<Array<{ sink: string; ok: boolean; err
 // Health evaluation
 // ---------------------------------------------------------------------------
 
-interface Alert {
+export interface Alert {
   key: string;
   severity: Severity;
   source: string;
@@ -253,7 +274,7 @@ interface Alert {
   message: string;
 }
 
-async function readDiskUsage(): Promise<Array<{ source: string; mount: string; pct: number }>> {
+export async function readDiskUsage(): Promise<Array<{ source: string; mount: string; pct: number }>> {
   const { stdout } = await run(
     "df",
     ["-P", "-x", "tmpfs", "-x", "devtmpfs", "-x", "overlay", "-x", "squashfs", "-x", "efivarfs"],
@@ -270,7 +291,7 @@ async function readDiskUsage(): Promise<Array<{ source: string; mount: string; p
   return out;
 }
 
-async function gatherAlerts(settings: NotificationSettings): Promise<Alert[]> {
+export async function gatherAlerts(settings: NotificationSettings): Promise<Alert[]> {
   const alerts: Alert[] = [];
   const push = (a: Alert): number => alerts.push(a);
 

@@ -148,6 +148,11 @@ with appropriate HTTP status. Auth via cookie `proxsyno_session`.
 - `GET  /api/notifications/settings` → `{minSeverity:"info"|"warning"|"critical", thresholds:{diskPct, tempC}, sinks:{ntfy:{enabled,url,topic}, webhook:{enabled,url}, telegram:{enabled,botToken,chatId}}}`.
 - `PUT  /api/notifications/settings` (same shape) → saves to `/etc/proxsyno/notifications.json`.
 - `POST /api/notifications/test` → `{results:[{sink, ok, error?}]}`, sends a test to every enabled sink.
+- `GET  /api/notifications/report` → `{enabled, frequency:"weekly"|"monthly", weekday:0-6, day:1-28, hour:0-23, minute:0-59, recipient?}` — the scheduled health-report config (`/etc/proxsyno/report.json`).
+- `PUT  /api/notifications/report` (same shape) → saves the config and, when `enabled`, installs `proxsyno-report.{service,timer}` (a oneshot running `report-run.js` on `OnCalendar`); when disabled, removes them. Mirrors the backup-job timer install.
+- `POST /api/notifications/report/test` → `{results:[{sink, ok, error?}]}`, composes and dispatches a report immediately.
+
+The scheduled report re-gathers the same RAID / SMART / disk-usage / backup health that feeds the evaluator, renders a plain-text + HTML summary (`renderReport`), and dispatches it through the **same** configured sinks as alerts (there is no separate SMTP transport; `recipient` is an informational label). The timer invokes `report-run.js`, the same `sendReport` code path as the test endpoint.
 
 A server-side evaluator runs every `NOTIFY_INTERVAL_SEC` (default 300s) and edge-triggers alerts on: RAID degraded, scrub mismatches, SMART self-test failure / health-not-PASSED / over-temperature, filesystem or ZFS pool usage over threshold, ZFS pool not ONLINE, backup job whose last run failed. Each condition fires ONCE when it appears and logs a resolution when it clears; events at/above `minSeverity` are dispatched to the configured sinks (ntfy / webhook / Telegram, all HTTP POST). SSRF note: sink URLs are admin-configured by design.
 
