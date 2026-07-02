@@ -392,6 +392,10 @@ that touch the filesystem resolve through the `/mnt` realpath jail (`fsbrowse.ts
   folders[], items[]}`; `GET /raw?path=` (Range stream); `GET /thumb?path=` (cached
   320px via vipsthumbnail/ffmpeg when present, else scaled original); `DELETE /?path=`.
   Exts: jpg/jpeg/png/gif/webp/heic, mp4/mov/webm/mkv. Lightbox with next/prev.
+- Each media item carries `takenAt` (epoch ms) — the capture time: for JPEGs, the
+  EXIF `DateTimeOriginal` (parsed in-house, no dependency; interpreted in server
+  local time) cached in a sidecar next to the thumbnail cache; for HEIC/PNG/GIF/WebP
+  and videos, the file mtime. Powers the grid/timeline (group-by-month) toggle.
 
 ## Note Station — `/api/notes`
 - Markdown notebooks. `GET /?q=` → `{notebooks, notes}` (body-less summaries);

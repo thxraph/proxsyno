@@ -15,6 +15,7 @@ import path from "node:path";
 import { config } from "../config.js";
 import { ApiError } from "../util/errors.js";
 import { run } from "../util/exec.js";
+import { parseJpegDateTimeOriginal } from "./exif.js";
 import { resolveExistingInsideJail } from "./fsbrowse.js";
 
 const ROOT = config.filesRoot;
@@ -22,6 +23,15 @@ const ROOT = config.filesRoot;
 // Where generated thumbnails are cached. Keyed by a hash of path+size+mtime so a
 // changed/replaced file invalidates its cached thumbnail automatically.
 const THUMB_DIR = path.join(os.tmpdir(), "proxsyno-photo-thumbs");
+
+// Sidecar cache for extracted EXIF capture times, keyed like the thumbnails so a
+// changed/replaced file re-parses. Avoids re-reading every file on every listing.
+const META_DIR = path.join(os.tmpdir(), "proxsyno-photo-meta");
+
+// Leading bytes read to find the EXIF DateTimeOriginal. The Exif IFD sits right
+// after SOI, so this comfortably covers it even when a large embedded thumbnail
+// follows in the same APP1 segment.
+const EXIF_HEADER_BYTES = 128 * 1024;
 
 export type MediaKind = "image" | "video";
 
@@ -47,6 +57,8 @@ export interface MediaItem {
   path: string;
   sizeBytes: number;
   mtimeMs: number;
+  /** Capture time (epoch ms): EXIF DateTimeOriginal when available, else mtime. */
+  takenAt: number;
   kind: MediaKind;
 }
 
@@ -122,6 +134,55 @@ export async function hasAnyThumbnailer(): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------
+// Capture time (EXIF DateTimeOriginal, cached in a sidecar) — falls back to mtime
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolve an item's capture time (epoch ms). For JPEGs we parse the EXIF
+ * DateTimeOriginal (cached per path+size+mtime); everything else — HEIC, PNG,
+ * video, or a JPEG without EXIF — falls back to the file mtime.
+ *
+ * HEIC EXIF lives in an ISO-BMFF box structure that a hand-rolled reader can't
+ * safely parse, so HEIC intentionally uses mtime here.
+ */
+async function readTakenAt(absPath: string, kind: MediaKind, size: number, mtime: number): Promise<number> {
+  const e = ext(absPath);
+  if (kind !== "image" || (e !== "jpg" && e !== "jpeg")) return mtime;
+
+  const key = createHash("sha1").update(`${absPath}:${size}:${mtime}`).digest("hex");
+  const cacheFile = path.join(META_DIR, `${key}.json`);
+  try {
+    const cached = JSON.parse(await fs.readFile(cacheFile, "utf8")) as { takenAt?: number };
+    if (typeof cached.takenAt === "number") return cached.takenAt;
+  } catch {
+    // miss — parse below
+  }
+
+  let takenAt = mtime;
+  try {
+    const fh = await fs.open(absPath, "r");
+    try {
+      const buf = Buffer.alloc(EXIF_HEADER_BYTES);
+      const { bytesRead } = await fh.read(buf, 0, EXIF_HEADER_BYTES, 0);
+      const parsed = parseJpegDateTimeOriginal(buf.subarray(0, bytesRead));
+      if (parsed !== null) takenAt = parsed;
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    // Unreadable file — keep the mtime fallback.
+  }
+
+  try {
+    await fs.mkdir(META_DIR, { recursive: true });
+    await fs.writeFile(cacheFile, JSON.stringify({ takenAt }));
+  } catch {
+    // Cache write is best-effort; a failure just means we re-parse next time.
+  }
+  return takenAt;
+}
+
+// ---------------------------------------------------------------------------
 // Listing
 // ---------------------------------------------------------------------------
 
@@ -150,11 +211,13 @@ export async function listMedia(clientPath: string): Promise<MediaListing> {
       if (!kind) return;
       try {
         const s = await fs.stat(full);
+        const mtimeMs = Math.round(s.mtimeMs);
         items.push({
           name: d.name,
           path: full,
           sizeBytes: s.size,
-          mtimeMs: Math.round(s.mtimeMs),
+          mtimeMs,
+          takenAt: await readTakenAt(full, kind, s.size, mtimeMs),
           kind,
         });
       } catch {
