@@ -17,6 +17,7 @@ describe("renderSmbBlock", () => {
       validUsers: ["alice", "bob"],
       readList: [],
       recycle: false,
+      timeMachine: false,
       managed: true,
     };
     const out = renderSmbBlock(share);
@@ -38,6 +39,7 @@ describe("renderSmbBlock", () => {
       validUsers: [],
       readList: [],
       recycle: false,
+      timeMachine: false,
       managed: true,
     };
     const out = renderSmbBlock(share);
@@ -56,6 +58,7 @@ describe("renderSmbBlock", () => {
       validUsers: ["alice", "@staff"],
       readList: ["bob", "@interns"],
       recycle: true,
+      timeMachine: false,
       managed: true,
     };
     const out = renderSmbBlock(share);
@@ -64,6 +67,47 @@ describe("renderSmbBlock", () => {
     expect(out).toContain("vfs objects = recycle");
     expect(out).toContain("recycle:repository = .recycle");
     expect(out).toContain("recycle:keeptree = yes");
+    expect(out).not.toContain("fruit");
+  });
+
+  it("renders a fruit VFS block when timeMachine is set", () => {
+    const share: SmbShare = {
+      name: "tm",
+      path: "/mnt/tm",
+      readOnly: false,
+      guestOk: false,
+      validUsers: [],
+      readList: [],
+      recycle: false,
+      timeMachine: true,
+      managed: true,
+    };
+    const out = renderSmbBlock(share);
+    expect(out).toContain("vfs objects = catia fruit streams_xattr");
+    expect(out).toContain("fruit:time machine = yes");
+    expect(out).toContain("fruit:metadata = stream");
+    expect(out).toContain("fruit:model = TimeCapsule");
+    expect(out).not.toContain("recycle:repository");
+  });
+
+  it("merges recycle + timeMachine into a single vfs objects line", () => {
+    const share: SmbShare = {
+      name: "both",
+      path: "/mnt/both",
+      readOnly: false,
+      guestOk: false,
+      validUsers: [],
+      readList: [],
+      recycle: true,
+      timeMachine: true,
+      managed: true,
+    };
+    const out = renderSmbBlock(share);
+    // Exactly one `vfs objects` line, carrying both feature's modules.
+    const vfsLines = out.split("\n").filter((l) => /^\s*vfs objects\s*=/.test(l));
+    expect(vfsLines).toEqual(["   vfs objects = catia fruit streams_xattr recycle"]);
+    expect(out).toContain("fruit:time machine = yes");
+    expect(out).toContain("recycle:repository = .recycle");
   });
 });
 
@@ -82,6 +126,7 @@ describe("hasUnmanagedSection", () => {
       validUsers: [],
       readList: [],
       recycle: false,
+      timeMachine: false,
       managed: true,
     });
     expect(hasUnmanagedSection(content, "media")).toBe(false);
@@ -119,6 +164,7 @@ describe("listSmbShares (via SMB_CONF fixture)", () => {
       validUsers: [],
       readList: [],
       recycle: true,
+      timeMachine: true,
       managed: true,
     });
 
@@ -171,8 +217,10 @@ describe("listSmbShares (via SMB_CONF fixture)", () => {
     expect(raid.validUsers).toEqual(["alice"]);
     expect(raid.readList).toEqual(["bob", "@interns"]);
     expect(raid.recycle).toBe(false);
-    // The managed media block was rendered with recycle enabled.
+    expect(raid.timeMachine).toBe(false);
+    // The managed media block was rendered with recycle + Time Machine enabled.
     expect(media.recycle).toBe(true);
+    expect(media.timeMachine).toBe(true);
   });
 
   it("treats 'writable = yes' as the inverse of read only (readOnly === false)", async () => {

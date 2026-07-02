@@ -35,6 +35,8 @@ export interface SmbShare {
   readList: string[];
   /** When true, deletions go to a `.recycle` bin via vfs_recycle instead of vanishing. */
   recycle: boolean;
+  /** When true, advertise the share to macOS Time Machine via the fruit VFS. */
+  timeMachine: boolean;
   /** true if inside proxsyno markers (editable); false for hand-authored shares. */
   managed: boolean;
 }
@@ -77,10 +79,24 @@ export function renderSmbBlock(s: SmbShare): string {
   if (s.readList.length > 0) {
     lines.push(`   read list = ${s.readList.join(", ")}`);
   }
+  // `vfs objects` must be a SINGLE line — Samba only honours the last one — so
+  // collect the modules for every enabled feature and emit one directive.
+  const vfsObjects: string[] = [];
+  if (s.timeMachine) vfsObjects.push("catia", "fruit", "streams_xattr");
+  if (s.recycle) vfsObjects.push("recycle");
+  if (vfsObjects.length > 0) {
+    lines.push(`   vfs objects = ${vfsObjects.join(" ")}`);
+  }
+  if (s.timeMachine) {
+    // fruit: expose the share as an Apple Time Capsule so macOS offers it as a
+    // Time Machine backup target.
+    lines.push("   fruit:time machine = yes");
+    lines.push("   fruit:metadata = stream");
+    lines.push("   fruit:model = TimeCapsule");
+  }
   if (s.recycle) {
     // vfs_recycle: deleted files move to <share>/.recycle, keeping the tree and
     // versioned copies so the Files-app recycle browser can restore them.
-    lines.push("   vfs objects = recycle");
     lines.push("   recycle:repository = .recycle");
     lines.push("   recycle:keeptree = yes");
     lines.push("   recycle:versions = yes");
@@ -176,6 +192,7 @@ export async function listSmbShares(): Promise<SmbShare[]> {
       validUsers: splitList(validUsersRaw),
       readList: splitList(readListRaw),
       recycle: vfsRaw ? /\brecycle\b/i.test(vfsRaw) : false,
+      timeMachine: (vfsRaw ? /\bfruit\b/i.test(vfsRaw) : false) || /^\s*fruit:time machine\s*=\s*yes\s*$/im.test(body),
       managed: inManagedRange(h.headerIdx),
     };
     const comment = getVal("comment");

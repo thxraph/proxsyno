@@ -255,6 +255,8 @@ export interface SmbShare {
   readList: string[];
   /** Deletions go to a `.recycle` bin (vfs_recycle) instead of vanishing. */
   recycle: boolean;
+  /** Advertised to macOS Time Machine via the fruit VFS. */
+  timeMachine: boolean;
   /** false for hand-authored shares defined outside proxsyno (read-only in UI). */
   managed: boolean;
 }
@@ -284,6 +286,7 @@ export interface SmbShareInput {
   validUsers?: string[];
   readList?: string[];
   recycle?: boolean;
+  timeMachine?: boolean;
 }
 
 export interface NfsExportInput {
