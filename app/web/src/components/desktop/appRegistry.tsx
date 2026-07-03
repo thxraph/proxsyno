@@ -82,7 +82,7 @@ const LanguageSettings = lazy(() =>
 
 export interface AppDef {
   key: string;
-  title: string;
+  /** Display name is resolved via i18n at render: t(`launcher.${key}`). */
   icon: LucideIcon;
   component: ComponentType;
   defaultSize: { w: number; h: number };
@@ -97,21 +97,18 @@ export interface AppDef {
 export const APPS: AppDef[] = [
   {
     key: 'dashboard',
-    title: 'Dashboard',
     icon: LayoutDashboard,
     component: Dashboard,
     defaultSize: { w: 980, h: 680 },
   },
   {
     key: 'controlpanel',
-    title: 'Control Panel',
     icon: SlidersHorizontal,
     component: ControlPanel,
     defaultSize: { w: 900, h: 640 },
   },
   {
     key: 'storage',
-    title: 'Storage',
     icon: HardDrive,
     component: Storage,
     defaultSize: { w: 960, h: 660 },
@@ -119,7 +116,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'shares',
-    title: 'Shares',
     icon: Network,
     component: Shares,
     defaultSize: { w: 900, h: 600 },
@@ -127,7 +123,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'users',
-    title: 'Users',
     icon: UsersIcon,
     component: Users,
     defaultSize: { w: 880, h: 600 },
@@ -135,7 +130,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'security',
-    title: 'Security',
     icon: ShieldCheck,
     component: Security,
     defaultSize: { w: 940, h: 640 },
@@ -143,7 +137,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'ups',
-    title: 'Power & UPS',
     icon: BatteryCharging,
     component: UpsSettings,
     defaultSize: { w: 760, h: 640 },
@@ -151,7 +144,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'webdav',
-    title: 'WebDAV',
     icon: Cloud,
     component: WebdavSettings,
     defaultSize: { w: 760, h: 620 },
@@ -159,7 +151,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'language',
-    title: 'Language',
     icon: Languages,
     component: LanguageSettings,
     defaultSize: { w: 620, h: 480 },
@@ -167,21 +158,18 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'files',
-    title: 'Files',
     icon: FolderOpen,
     component: Files,
     defaultSize: { w: 1000, h: 680 },
   },
   {
     key: 'recycle',
-    title: 'Recycle Bin',
     icon: Trash2,
     component: RecycleBin,
     defaultSize: { w: 1000, h: 680 },
   },
   {
     key: 'backups',
-    title: 'Backups',
     icon: Archive,
     component: Backups,
     defaultSize: { w: 900, h: 640 },
@@ -189,14 +177,12 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'virtualization',
-    title: 'Virtualization',
     icon: Server,
     component: Virtualization,
     defaultSize: { w: 1040, h: 700 },
   },
   {
     key: 'node',
-    title: 'Node',
     icon: Cpu,
     component: NodeApp,
     defaultSize: { w: 1080, h: 720 },
@@ -204,14 +190,12 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'datacenter',
-    title: 'Datacenter',
     icon: Building2,
     component: DatacenterApp,
     defaultSize: { w: 1100, h: 740 },
   },
   {
     key: 'docker',
-    title: 'Docker',
     icon: Container,
     component: DockerApp,
     defaultSize: { w: 1040, h: 700 },
@@ -219,7 +203,6 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'appcenter',
-    title: 'Package Center',
     icon: Package,
     component: AppCenter,
     defaultSize: { w: 1040, h: 720 },
@@ -227,28 +210,24 @@ export const APPS: AppDef[] = [
   },
   {
     key: 'downloads',
-    title: 'Download Station',
     icon: Download,
     component: DownloadStation,
     defaultSize: { w: 1000, h: 660 },
   },
   {
     key: 'photos',
-    title: 'Photos',
     icon: ImageIcon,
     component: Photos,
     defaultSize: { w: 1040, h: 720 },
   },
   {
     key: 'notes',
-    title: 'Note Station',
     icon: StickyNote,
     component: NoteStation,
     defaultSize: { w: 1100, h: 720 },
   },
   {
     key: 'surveillance',
-    title: 'Surveillance',
     icon: Cctv,
     component: Surveillance,
     defaultSize: { w: 1040, h: 720 },

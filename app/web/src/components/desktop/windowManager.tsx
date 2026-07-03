@@ -13,7 +13,6 @@ import {
 export interface WindowState {
   id: string;
   appKey: string;
-  title: string;
   x: number;
   y: number;
   w: number;
@@ -25,7 +24,6 @@ export interface WindowState {
 }
 
 export interface OpenOptions {
-  title: string;
   w: number;
   h: number;
 }
@@ -122,7 +120,6 @@ function reducer(state: ManagerState, action: Action): ManagerState {
       const win: WindowState = {
         id: action.appKey,
         appKey: action.appKey,
-        title: action.opts.title,
         x,
         y,
         w,

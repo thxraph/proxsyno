@@ -73,7 +73,7 @@ export function Taskbar({ me }: { me: User }) {
   const goUpdate = () => {
     requestSecurityTab('update');
     const app = APP_MAP['security'];
-    if (app) open('security', { title: app.title, ...app.defaultSize });
+    if (app) open('security', { ...app.defaultSize });
     setUpdateOpen(false);
   };
 
@@ -195,13 +195,13 @@ export function Taskbar({ me }: { me: User }) {
                     key={app.key}
                     type="button"
                     onClick={() => {
-                      open(app.key, { title: app.title, ...app.defaultSize });
+                      open(app.key, { ...app.defaultSize });
                       setLauncherOpen(false);
                     }}
                     className="flex flex-col items-center gap-1.5 rounded p-3 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400"
                   >
                     <Icon className="h-6 w-6" aria-hidden />
-                    <span className="text-[11px]">{app.title}</span>
+                    <span className="text-[11px]">{t(`launcher.${app.key}`)}</span>
                   </button>
                 );
               })}
@@ -219,7 +219,7 @@ export function Taskbar({ me }: { me: User }) {
               key={w.id}
               type="button"
               onClick={() => onWindowButton(w.id, w.minimized, w.focused)}
-              title={w.title}
+              title={t(`launcher.${w.appKey}`)}
               className={cx(
                 'flex h-9 max-w-[160px] items-center gap-2 rounded px-3 text-xs font-medium transition-colors',
                 w.focused && !w.minimized
@@ -230,7 +230,7 @@ export function Taskbar({ me }: { me: User }) {
               )}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{w.title}</span>
+              <span className="truncate">{t(`launcher.${w.appKey}`)}</span>
             </button>
           );
         })}

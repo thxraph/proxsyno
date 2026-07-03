@@ -44,7 +44,7 @@ export function MobileShell({ me }: { me: User }) {
           </button>
           <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
             <Icon className="h-4 w-4 shrink-0 text-orange-400" aria-hidden />
-            <span className="truncate text-sm font-semibold">{active.title}</span>
+            <span className="truncate text-sm font-semibold">{t(`launcher.${active.key}`)}</span>
           </div>
           {/* Spacer to keep the title visually centered against the back button. */}
           <div className="h-10 w-16 shrink-0" aria-hidden />
@@ -137,7 +137,7 @@ function MobileHome({
                   <Icon className="h-7 w-7" aria-hidden />
                 </span>
                 <span className="text-[11px] font-medium leading-tight text-zinc-300">
-                  {app.title}
+                  {t(`launcher.${app.key}`)}
                 </span>
               </button>
             );

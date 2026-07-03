@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import type { AppDef } from './appRegistry';
 import { useWindows } from './windowManager';
 
@@ -117,6 +118,7 @@ function computeLayout(apps: AppDef[], custom: PosMap, w: number, h: number): Po
 // user-moved icons are stored — the rest keep flowing responsively.
 export function DesktopIcons({ apps }: { apps: AppDef[] }) {
   const { open } = useWindows();
+  const { t } = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [positions, setPositions] = useState<PosMap>({});
@@ -259,7 +261,7 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
                 justDragged.current = false;
                 return;
               }
-              open(app.key, { title: app.title, ...app.defaultSize });
+              open(app.key, { ...app.defaultSize });
             }}
             style={{ left: pos.x, top: pos.y, width: CELL_W, zIndex: dragging ? 10 : undefined }}
             className={cx(
@@ -271,7 +273,7 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
               <Icon className="h-6 w-6" aria-hidden />
             </span>
             <span className="w-full truncate text-[11px] font-medium text-zinc-300 drop-shadow">
-              {app.title}
+              {t(`launcher.${app.key}`)}
             </span>
           </button>
         );

@@ -240,7 +240,7 @@ export function Dashboard() {
             </h2>
             <button
               type="button"
-              onClick={() => open('storage', { title: t('dashboard.winStorage'), w: 960, h: 660 })}
+              onClick={() => open('storage', { w: 960, h: 660 })}
               className="text-sm font-medium text-accent-400 hover:underline"
             >
               {t('dashboard.viewStorage')}
@@ -275,10 +275,10 @@ export function Dashboard() {
         <div className="card p-5">
           <h2 className="mb-4 font-semibold text-slate-900 dark:text-slate-50">{t('dashboard.quickLinks')}</h2>
           <div className="space-y-2">
-            <QuickLink appKey="storage" title={t('dashboard.winStorage')} w={960} h={660} icon={HardDrive} label={t('dashboard.linkStorage')} />
-            <QuickLink appKey="shares" title={t('dashboard.winShares')} w={900} h={600} icon={Network} label={t('dashboard.linkShares')} />
-            <QuickLink appKey="users" title={t('dashboard.winUsers')} w={880} h={600} icon={Cpu} label={t('dashboard.linkUsers')} />
-            <QuickLink appKey="files" title={t('dashboard.winFiles')} w={1000} h={680} icon={Database} label={t('dashboard.linkFiles')} />
+            <QuickLink appKey="storage" w={960} h={660} icon={HardDrive} label={t('dashboard.linkStorage')} />
+            <QuickLink appKey="shares" w={900} h={600} icon={Network} label={t('dashboard.linkShares')} />
+            <QuickLink appKey="users" w={880} h={600} icon={Cpu} label={t('dashboard.linkUsers')} />
+            <QuickLink appKey="files" w={1000} h={680} icon={Database} label={t('dashboard.linkFiles')} />
           </div>
         </div>
       </div>
@@ -392,14 +392,12 @@ function MetricsHistoryCard() {
 
 function QuickLink({
   appKey,
-  title,
   w,
   h,
   icon: Icon,
   label,
 }: {
   appKey: string;
-  title: string;
   w: number;
   h: number;
   icon: typeof HardDrive;
@@ -409,7 +407,7 @@ function QuickLink({
   return (
     <button
       type="button"
-      onClick={() => open(appKey, { title, w, h })}
+      onClick={() => open(appKey, { w, h })}
       className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-200 transition-colors hover:bg-accent-500/10 hover:text-accent-300"
     >
       <Icon className="h-4 w-4 text-zinc-400" />

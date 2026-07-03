@@ -162,7 +162,7 @@ export function AppWindow({ win }: { win: WindowState }) {
             win.focused ? 'text-zinc-100' : 'text-zinc-400',
           )}
         >
-          {win.title}
+          {t(`launcher.${win.appKey}`)}
         </span>
         <div className="flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
           <TitleButton label={t('shell.minimize')} onClick={() => minimize(win.id)}>
