@@ -553,8 +553,7 @@ export async function createVm(input: CreateVmInput): Promise<number> {
   return vmid;
 }
 
-export async function createLxc(input: CreateLxcInput): Promise<number> {
-  const vmid = await readNextId();
+export function buildLxcCreateArgs(vmid: number, input: CreateLxcInput): string[] {
   const args: string[] = [
     "create",
     String(vmid),
@@ -569,18 +568,25 @@ export async function createLxc(input: CreateLxcInput): Promise<number> {
     `${input.storage}:${input.diskGB}`,
     "--net0",
     `name=eth0,bridge=${input.bridge},ip=dhcp`,
-    // TODO(security): the root password is passed on argv and is therefore
-    // visible to root via /proc/<pid>/cmdline. Acceptable for the MVP; switch to
-    // a no-leak channel (e.g. pct create reading a temp file / stdin) later.
+    // Pass an EMPTY --password so pct treats the (optional) password as provided
+    // but falsy, which makes it read the real value from stdin instead of argv —
+    // keeping the secret out of /proc/<pid>/cmdline. pct's get_confirmed_password
+    // reads two lines (value + confirmation), so we feed it twice (see createLxc).
     "--password",
-    input.password,
+    "",
   ];
   if (input.unprivileged) {
     args.push("--unprivileged", "1");
   }
+  return args;
+}
+
+export async function createLxc(input: CreateLxcInput): Promise<number> {
+  const vmid = await readNextId();
+  const args = buildLxcCreateArgs(vmid, input);
 
   try {
-    await run("pct", args, { timeoutMs: 120_000 });
+    await run("pct", args, { timeoutMs: 120_000, input: `${input.password}\n${input.password}\n` });
   } catch (err) {
     if (err instanceof CommandNotFoundError) throw ApiError.internal("pct is not available on this host");
     throw err;

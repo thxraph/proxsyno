@@ -86,7 +86,13 @@ export const lxcBodySchema = z.object({
   diskGB,
   storage: storageName,
   bridge: bridgeName,
-  password: z.string().min(1).max(128),
+  // No newlines: the password is handed to `pct` over stdin as two lines
+  // (value + confirmation), so an embedded newline would corrupt that exchange.
+  password: z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((p) => !/[\r\n]/.test(p), "Password cannot contain newlines"),
   unprivileged: z.boolean().optional().default(true),
   startOnCreate: z.boolean().optional().default(false),
 });

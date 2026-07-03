@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildLxcCreateArgs,
   buildRestoreArgs,
   buildVmCreateArgs,
   parseBackupList,
+  type CreateLxcInput,
   type CreateVmInput,
   type RestoreInput,
 } from "../services/proxmox.js";
@@ -52,6 +54,42 @@ describe("buildVmCreateArgs", () => {
     const args = buildVmCreateArgs(102, { ...base, isoVolid: "local:iso/debian.iso" });
     expect(argOf(args, "--ide2")).toBe("local:iso/debian.iso,media=cdrom");
     expect(argOf(args, "--boot")).toBe("order=scsi0;ide2");
+  });
+});
+
+describe("buildLxcCreateArgs", () => {
+  const lxc: CreateLxcInput = {
+    hostname: "ct01",
+    templateVolid: "local:vztmpl/debian-12.tar.zst",
+    cores: 2,
+    memoryMB: 1024,
+    diskGB: 8,
+    storage: "local-lvm",
+    bridge: "vmbr0",
+    password: "s3cr3t-pw",
+    unprivileged: true,
+    startOnCreate: false,
+  };
+
+  it("builds the base pct create argv", () => {
+    const args = buildLxcCreateArgs(200, lxc);
+    expect(args.slice(0, 3)).toEqual(["create", "200", "local:vztmpl/debian-12.tar.zst"]);
+    expect(argOf(args, "--hostname")).toBe("ct01");
+    expect(argOf(args, "--rootfs")).toBe("local-lvm:8");
+    expect(argOf(args, "--net0")).toBe("name=eth0,bridge=vmbr0,ip=dhcp");
+    expect(argOf(args, "--unprivileged")).toBe("1");
+  });
+
+  it("keeps the root password OUT of argv (it's fed over stdin instead)", () => {
+    const args = buildLxcCreateArgs(200, lxc);
+    // The flag is present but empty; the real secret never appears on the argv.
+    expect(argOf(args, "--password")).toBe("");
+    expect(args).not.toContain("s3cr3t-pw");
+  });
+
+  it("omits --unprivileged for a privileged container", () => {
+    const args = buildLxcCreateArgs(201, { ...lxc, unprivileged: false });
+    expect(args).not.toContain("--unprivileged");
   });
 });
 
