@@ -106,6 +106,12 @@ only, rose = danger), uppercase `text-[10px]` field labels, icons on every heade
 and primary button, and **no native `alert`/`confirm`/`prompt`** (use the modal /
 dialog components). New pages and components must comply.
 
+**i18n:** all user-facing strings go through `useT()` → `t('domain.key')` (`lib/i18n`),
+never hard-coded English in JSX. Add keys to `lib/i18n/messages/{en,de,fr,es}/<domain>.ts`
+(en is source-of-truth + fallback; keep all four locales' key sets identical). Interpolate
+with `{var}`; pluralise with `_one`/`_other` + a numeric `count`. Leave technical tokens
+(SMB, RAID, VM, units) untranslated.
+
 ## Common commands
 ```bash
 make build                       # build app/server + app/web
