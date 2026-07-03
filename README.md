@@ -116,17 +116,22 @@ sudo adduser nasadmin && sudo usermod -aG sudo nasadmin   # then set its passwor
 ```
 
 Useful flags: `--files-root <path>` (file-browser jail, default `/mnt`),
-`--port <n>` (default `8800`), `--admin-group <grp>` (default `sudo`), `--yes`.
+`--port <n>` (default `8800`), `--admin-group <grp>` (default `sudo`),
+`--tls` (serve HTTPS with a generated self-signed cert), `--yes`.
 
 Manage it like any service: `systemctl status proxsyno`, `journalctl -u proxsyno -f`.
 
-> **MVP serves plain HTTP.** The session cookie is therefore **not** marked
-> `Secure` by default (a `Secure` cookie would be dropped by browsers over
-> `http://` and login would silently fail). Put the app behind a **TLS reverse
-> proxy** before exposing it beyond your LAN, and then set `COOKIE_SECURE=true`
-> in `/etc/proxsyno/proxsyno.env`. Ready-to-use Caddy and nginx configs are in
-> [`deploy/reverse-proxy/`](deploy/reverse-proxy/) — that also enables the
-> `__Host-` cookie prefix and HSTS.
+> **Enable TLS before exposing it beyond your LAN.** The simplest path is
+> `install-app.sh --tls`: it generates a self-signed cert
+> (`/etc/proxsyno/tls/{cert,key}.pem`, sticky across re-installs), sets
+> `TLS_ENABLED=true`, and the app then listens **HTTPS on `:8800`** directly —
+> `COOKIE_SECURE` and the host-pinned `__Host-` cookie prefix auto-enable.
+> Browsers warn once on the self-signed cert (expected). Alternatively, terminate
+> TLS at a **reverse proxy** and set `COOKIE_SECURE=true` in
+> `/etc/proxsyno/proxsyno.env` (ready-to-use Caddy and nginx configs live in
+> [`deploy/reverse-proxy/`](deploy/reverse-proxy/)). Without either, it serves
+> plain HTTP with `COOKIE_SECURE` **off** — a `Secure` cookie is dropped over
+> `http://` and login silently fails, so leave it off until TLS is in place.
 
 #### Login troubleshooting
 
