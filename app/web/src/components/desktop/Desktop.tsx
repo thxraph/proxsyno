@@ -10,6 +10,7 @@ import { LoadingState } from '../states';
 import { useLauncherApps } from './appRegistry';
 import { AppWindow } from './AppWindow';
 import { DesktopIcons } from './DesktopIcons';
+import { LocaleSync } from './LocaleSync';
 import { MobileShell } from './MobileShell';
 import { Taskbar } from './Taskbar';
 import { WindowProvider, useWindows } from './windowManager';
@@ -48,6 +49,7 @@ export function Desktop() {
   if (isMobile) {
     return (
       <WindowProvider>
+        <LocaleSync />
         <MobileShell me={me} />
       </WindowProvider>
     );
@@ -55,6 +57,7 @@ export function Desktop() {
 
   return (
     <WindowProvider>
+      <LocaleSync />
       <DesktopShell me={me} />
     </WindowProvider>
   );

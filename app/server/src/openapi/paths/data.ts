@@ -2,7 +2,7 @@ import { z } from "zod";
 import { registry, secured, json } from "../registry.js";
 import { createSchema, updateSchema } from "../../routes/notes.js";
 import { settingsSchema, reportConfigSchema } from "../../routes/notifications.js";
-import { iconPositionsSchema } from "../../routes/prefs.js";
+import { iconPositionsSchema, localeSchema } from "../../routes/prefs.js";
 
 const noteIdParam = z.object({ id: z.string().uuid() });
 const attachmentParams = z.object({ id: z.string().uuid(), attId: z.string().uuid() });
@@ -184,4 +184,13 @@ registry.registerPath({
   security: secured,
   request: { body: json(iconPositionsSchema) },
   responses: { 200: { description: "The saved icon positions" }, 400: { description: "Validation error" } },
+});
+registry.registerPath({
+  method: "put",
+  path: "/prefs/locale",
+  tags: ["prefs"],
+  summary: "Set the UI language for the current user",
+  security: secured,
+  request: { body: json(localeSchema) },
+  responses: { 200: { description: "The saved locale" }, 400: { description: "Validation error" } },
 });

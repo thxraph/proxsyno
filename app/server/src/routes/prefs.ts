@@ -17,6 +17,10 @@ export const iconPositionsSchema = z
   )
   .refine((m) => Object.keys(m).length <= 200, "Too many icons");
 
+// UI language. Kept in sync with the frontend's LOCALES list; a bad value is
+// rejected so the stored prefs can't hold a locale the client can't render.
+export const localeSchema = z.object({ locale: z.enum(["en", "de", "fr", "es"]) });
+
 // GET /api/prefs → all preferences for the current user.
 prefsRouter.get(
   "/",
@@ -36,5 +40,17 @@ prefsRouter.put(
     const positions = iconPositionsSchema.parse(req.body);
     const merged = await setPrefSection(user, "desktop-icons", positions);
     res.json(merged["desktop-icons"]);
+  }),
+);
+
+// PUT /api/prefs/locale → set the UI language so it follows the user across devices.
+prefsRouter.put(
+  "/locale",
+  asyncHandler(async (req, res) => {
+    const user = req.user?.name;
+    if (!user) throw ApiError.unauthorized();
+    const { locale } = localeSchema.parse(req.body);
+    const merged = await setPrefSection(user, "locale", locale);
+    res.json({ locale: merged.locale });
   }),
 );

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { api } from '../../api/client';
 
 // Minimal, dependency-free i18n. Catalogs live in ./messages/<locale>/<domain>.ts
 // (each a flat `export default { key: 'text' }`), glob-loaded and merged into a
@@ -79,7 +80,10 @@ function detectLocale(): Locale {
 
 interface I18nValue {
   locale: Locale;
+  /** User-initiated change: applies locally and persists to server prefs. */
   setLocale: (l: Locale) => void;
+  /** Apply a locale from server prefs on login WITHOUT writing back. */
+  hydrateLocale: (l: Locale) => void;
   t: (key: string, vars?: Vars) => string;
 }
 
@@ -92,7 +96,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  const setLocale = useCallback((l: Locale) => {
+  // Apply locally (localStorage + state) without touching the server. Used both
+  // by the user-facing setter and by the server-prefs hydration on login.
+  const applyLocale = useCallback((l: Locale) => {
     try {
       localStorage.setItem(STORAGE_KEY, l);
     } catch {
@@ -101,9 +107,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setLocaleState(l);
   }, []);
 
+  const setLocale = useCallback(
+    (l: Locale) => {
+      applyLocale(l);
+      // Persist so the choice follows the user across devices. Fire-and-forget:
+      // a logged-out user (401) or a transient failure just keeps the local value.
+      void api.put('/prefs/locale', { locale: l }).catch(() => {});
+    },
+    [applyLocale],
+  );
+
   const t = useCallback((key: string, vars?: Vars) => translate(locale, key, vars), [locale]);
 
-  return <I18nContext.Provider value={{ locale, setLocale, t }}>{children}</I18nContext.Provider>;
+  return (
+    <I18nContext.Provider value={{ locale, setLocale, hydrateLocale: applyLocale, t }}>
+      {children}
+    </I18nContext.Provider>
+  );
 }
 
 export function useT(): I18nValue {

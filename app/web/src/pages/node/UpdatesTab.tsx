@@ -5,6 +5,7 @@ import { api, pve } from '../../api/client';
 import { useT } from '../../lib/i18n';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge } from '../../components/Badge';
+import { ProgressBar } from '../../components/ProgressBar';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
 import type { AptUpgradeStatus } from '../../lib/types';
@@ -41,19 +42,32 @@ export function UpdatesTab({ node }: { node: string }) {
   const upgrading = upgradeStatusQ.data?.running ?? false;
   const upgradeLog = upgradeStatusQ.data?.log ?? '';
 
+  // apt-upgrade has no true percentage, so we creep the bar forward on each poll
+  // while it runs (capped so it never claims to finish) and snap to 100% when it
+  // ends. Unlike the self-update, this upgrades the host — proxsyno keeps running,
+  // so there's no restart/reload step.
+  const [progress, setProgress] = useState(0);
+
   const startUpgradeMut = useMutation({
     mutationFn: () => api.post('/system/apt-upgrade', undefined),
     onSuccess: () => {
       setConfirmUpgrade(false);
+      setProgress(5);
       upgradeStatusQ.refetch();
     },
   });
 
-  // When an upgrade finishes, refresh the available-updates list.
+  // Nudge the bar forward on each status poll while the upgrade runs.
+  useEffect(() => {
+    if (upgrading) setProgress((p) => (p < 5 ? 5 : Math.min(90, p + 6)));
+  }, [upgrading, upgradeStatusQ.dataUpdatedAt]);
+
+  // When an upgrade finishes, refresh the available-updates list and fill the bar.
   const wasUpgrading = useRef(false);
   useEffect(() => {
     if (wasUpgrading.current && !upgrading) {
       qc.invalidateQueries({ queryKey: ['node', 'apt-update', node] });
+      setProgress(100);
     }
     wasUpgrading.current = upgrading;
   }, [upgrading, node, qc]);
@@ -137,6 +151,14 @@ export function UpdatesTab({ node }: { node: string }) {
               <Badge tone="success">{t('node.finished')}</Badge>
             )}
           </h3>
+          {(upgrading || progress === 100) && (
+            <ProgressBar
+              value={progress}
+              tone={progress === 100 ? 'success' : 'accent'}
+              showLabel
+              className="mb-3"
+            />
+          )}
           <pre className="max-h-[45vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-300">
             {upgradeLog.trim() || t('node.starting')}
           </pre>
