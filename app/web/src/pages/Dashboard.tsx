@@ -47,8 +47,10 @@ import { Modal } from '../components/Modal';
 import { FormField } from '../components/FormField';
 import { SubmitError } from '../components/SubmitError';
 import { ErrorState, LoadingState } from '../components/states';
+import { useT } from '../lib/i18n';
 
 export function Dashboard() {
+  const { t } = useT();
   const { open } = useWindows();
   const { sample, history, status } = useSystemWs();
 
@@ -94,18 +96,22 @@ export function Dashboard() {
 
   const loadAvg = sample?.load ?? system?.cpu.loadAvg ?? [];
 
-  if (systemQ.isLoading) return <LoadingState label="Loading system info…" />;
+  if (systemQ.isLoading) return <LoadingState label={t('dashboard.loadingSystem')} />;
   if (systemQ.isError) return <ErrorState error={systemQ.error} onRetry={() => systemQ.refetch()} />;
 
   return (
     <div>
       <PageHeader
-        title="Dashboard"
-        description="Live system overview"
+        title={t('dashboard.title')}
+        description={t('dashboard.description')}
         actions={
           <Badge tone={status === 'open' ? 'success' : status === 'connecting' ? 'warning' : 'danger'}>
             <Activity className="h-3 w-3" />
-            {status === 'open' ? 'Live' : status === 'connecting' ? 'Connecting…' : 'Offline'}
+            {status === 'open'
+              ? t('dashboard.statusLive')
+              : status === 'connecting'
+                ? t('dashboard.statusConnecting')
+                : t('dashboard.statusOffline')}
           </Badge>
         }
       />
@@ -129,10 +135,10 @@ export function Dashboard() {
           {system?.isProxmox ? (
             <Badge tone="accent">Proxmox{system.pveVersion ? ` ${system.pveVersion}` : ''}</Badge>
           ) : (
-            <Badge tone="neutral">Standalone Linux</Badge>
+            <Badge tone="neutral">{t('dashboard.standaloneLinux')}</Badge>
           )}
           <Badge tone="info">
-            <Clock className="h-3 w-3" /> Up {formatUptime(system?.uptimeSec)}
+            <Clock className="h-3 w-3" /> {t('dashboard.up', { uptime: formatUptime(system?.uptimeSec) })}
           </Badge>
         </div>
       </div>
@@ -152,7 +158,7 @@ export function Dashboard() {
         />
 
         <StatCard
-          title="Memory"
+          title={t('dashboard.memory')}
           icon={MemoryStick}
           value={`${memPct.toFixed(0)}%`}
           subtitle={`${formatBytesFromKb(memUsedKb)} / ${formatBytesFromKb(memTotalKb)}`}
@@ -160,7 +166,7 @@ export function Dashboard() {
         />
 
         <StatCard
-          title="Network"
+          title={t('dashboard.network')}
           icon={Network}
           value={
             <span className="flex items-center gap-3 text-base">
@@ -174,13 +180,13 @@ export function Dashboard() {
           }
           subtitle={
             sample?.net.length
-              ? `${sample.net.length} interface${sample.net.length === 1 ? '' : 's'}`
-              : 'Awaiting data…'
+              ? t('dashboard.interfaces', { count: sample.net.length })
+              : t('dashboard.awaitingData')
           }
         />
 
         <StatCard
-          title="Load average"
+          title={t('dashboard.loadAverage')}
           icon={Activity}
           value={
             <span className="tabular-nums">
@@ -189,7 +195,7 @@ export function Dashboard() {
                 : '—'}
             </span>
           }
-          subtitle={`${system?.cpu.cores ?? '—'} cores · 1m / 5m / 15m`}
+          subtitle={t('dashboard.coresLoad', { cores: system?.cpu.cores ?? '—' })}
         />
       </div>
 
@@ -201,7 +207,7 @@ export function Dashboard() {
         <div className="card mt-6 flex items-center gap-3 border-l-2 border-rose-500 p-4 text-sm">
           <AlertTriangle className="h-5 w-5 shrink-0 text-rose-500" aria-hidden />
           <span className="text-slate-700 dark:text-slate-200">
-            SMART self-test failed:{' '}
+            {t('dashboard.smartFailed')}{' '}
             <span className="font-medium text-rose-500">
               {failedSelfTests.map((d) => d.disk).join(', ')}
             </span>
@@ -214,7 +220,7 @@ export function Dashboard() {
         <div className="card mt-6 flex items-center gap-3 border-l-2 border-rose-500 p-4 text-sm">
           <AlertTriangle className="h-5 w-5 shrink-0 text-rose-500" aria-hidden />
           <span className="text-slate-700 dark:text-slate-200">
-            Backup job failed:{' '}
+            {t('dashboard.backupFailed')}{' '}
             <span className="font-medium text-rose-500">
               {failedBackups.map((b) => b.name).join(', ')}
             </span>
@@ -230,19 +236,19 @@ export function Dashboard() {
         <div className="card p-5 lg:col-span-2">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
-              <Database className="h-4 w-4 text-slate-400" /> ZFS pools
+              <Database className="h-4 w-4 text-slate-400" /> {t('dashboard.zfsPools')}
             </h2>
             <button
               type="button"
-              onClick={() => open('storage', { title: 'Storage', w: 960, h: 660 })}
+              onClick={() => open('storage', { title: t('dashboard.winStorage'), w: 960, h: 660 })}
               className="text-sm font-medium text-accent-400 hover:underline"
             >
-              View storage
+              {t('dashboard.viewStorage')}
             </button>
           </div>
 
           {zfsQ.isLoading ? (
-            <LoadingState label="Loading pools…" />
+            <LoadingState label={t('dashboard.loadingPools')} />
           ) : zfsQ.isError ? (
             <ErrorState error={zfsQ.error} onRetry={() => zfsQ.refetch()} />
           ) : zfsQ.data && zfsQ.data.length > 0 ? (
@@ -261,18 +267,18 @@ export function Dashboard() {
             </div>
           ) : (
             <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-              No ZFS pools detected.
+              {t('dashboard.noZfsPools')}
             </p>
           )}
         </div>
 
         <div className="card p-5">
-          <h2 className="mb-4 font-semibold text-slate-900 dark:text-slate-50">Quick links</h2>
+          <h2 className="mb-4 font-semibold text-slate-900 dark:text-slate-50">{t('dashboard.quickLinks')}</h2>
           <div className="space-y-2">
-            <QuickLink appKey="storage" title="Storage" w={960} h={660} icon={HardDrive} label="Disks & SMART" />
-            <QuickLink appKey="shares" title="Shares" w={900} h={600} icon={Network} label="SMB & NFS shares" />
-            <QuickLink appKey="users" title="Users" w={880} h={600} icon={Cpu} label="Users & groups" />
-            <QuickLink appKey="files" title="Files" w={1000} h={680} icon={Database} label="File browser" />
+            <QuickLink appKey="storage" title={t('dashboard.winStorage')} w={960} h={660} icon={HardDrive} label={t('dashboard.linkStorage')} />
+            <QuickLink appKey="shares" title={t('dashboard.winShares')} w={900} h={600} icon={Network} label={t('dashboard.linkShares')} />
+            <QuickLink appKey="users" title={t('dashboard.winUsers')} w={880} h={600} icon={Cpu} label={t('dashboard.linkUsers')} />
+            <QuickLink appKey="files" title={t('dashboard.winFiles')} w={1000} h={680} icon={Database} label={t('dashboard.linkFiles')} />
           </div>
         </div>
       </div>
@@ -311,6 +317,7 @@ function HistoryChart({
 }
 
 function MetricsHistoryCard() {
+  const { t } = useT();
   const [range, setRange] = useState<MetricsRange>('1h');
   const historyQ = useQuery({
     queryKey: ['system', 'metrics', range],
@@ -330,7 +337,7 @@ function MetricsHistoryCard() {
     <div className="card mt-6 p-5">
       <div className="mb-4 flex items-center justify-between">
         <h2 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-50">
-          <LineChart className="h-4 w-4 text-slate-400" /> History
+          <LineChart className="h-4 w-4 text-slate-400" /> {t('dashboard.history')}
         </h2>
         <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
           {RANGES.map((r) => (
@@ -352,10 +359,10 @@ function MetricsHistoryCard() {
       </div>
 
       {historyQ.isLoading ? (
-        <LoadingState label="Loading history…" />
+        <LoadingState label={t('dashboard.loadingHistory')} />
       ) : points.length < 2 ? (
         <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-          Collecting data… metrics are sampled every minute.
+          {t('dashboard.collectingData')}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
@@ -363,19 +370,19 @@ function MetricsHistoryCard() {
             label="CPU"
             values={cpu}
             color="text-accent-500"
-            caption={`peak ${peakCpu.toFixed(0)}%`}
+            caption={t('dashboard.peak', { value: `${peakCpu.toFixed(0)}%` })}
           />
           <HistoryChart
-            label="Memory"
+            label={t('dashboard.memory')}
             values={mem}
             color="text-violet-500"
-            caption={`peak ${peakMem.toFixed(0)}%`}
+            caption={t('dashboard.peak', { value: `${peakMem.toFixed(0)}%` })}
           />
           <HistoryChart
-            label="Network"
+            label={t('dashboard.network')}
             values={net}
             color="text-emerald-500"
-            caption={`peak ${formatBitrate(peakNet)}`}
+            caption={t('dashboard.peak', { value: formatBitrate(peakNet) })}
           />
         </div>
       )}
@@ -411,11 +418,11 @@ function QuickLink({
   );
 }
 
-function upsBadge(ups: UpsStatus): { tone: BadgeTone; label: string } {
-  if (ups.lowBattery) return { tone: 'danger', label: 'Low battery' };
-  if (ups.onBattery) return { tone: 'warning', label: 'On battery' };
-  if (ups.online) return { tone: 'success', label: 'Online' };
-  return { tone: 'neutral', label: ups.status ?? 'Unknown' };
+function upsBadge(ups: UpsStatus, t: (key: string) => string): { tone: BadgeTone; label: string } {
+  if (ups.lowBattery) return { tone: 'danger', label: t('dashboard.upsLowBattery') };
+  if (ups.onBattery) return { tone: 'warning', label: t('dashboard.upsOnBattery') };
+  if (ups.online) return { tone: 'success', label: t('dashboard.upsOnline') };
+  return { tone: 'neutral', label: ups.status ?? t('dashboard.upsUnknown') };
 }
 
 function UpsMetric({
@@ -440,6 +447,7 @@ function UpsMetric({
 }
 
 function UpsCard() {
+  const { t } = useT();
   const [editing, setEditing] = useState(false);
   const upsQ = useQuery({
     queryKey: ['system', 'ups'],
@@ -451,7 +459,7 @@ function UpsCard() {
   // Hidden entirely when there is no UPS / NUT is not installed.
   if (!ups?.available) return null;
 
-  const badge = upsBadge(ups);
+  const badge = upsBadge(ups, t);
 
   return (
     <div className="card mt-6 p-5">
@@ -471,24 +479,24 @@ function UpsCard() {
             className="btn-ghost h-8 gap-1.5 px-2 text-sm"
             onClick={() => setEditing(true)}
           >
-            <Settings className="h-4 w-4" aria-hidden /> Shutdown policy
+            <Settings className="h-4 w-4" aria-hidden /> {t('dashboard.shutdownPolicy')}
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-4">
         <UpsMetric
-          label="Battery"
+          label={t('dashboard.upsBattery')}
           icon={BatteryCharging}
           value={ups.batteryPct !== undefined ? `${ups.batteryPct}%` : '—'}
         />
         <UpsMetric
-          label="Load"
+          label={t('dashboard.upsLoad')}
           icon={Gauge}
           value={ups.loadPct !== undefined ? `${ups.loadPct}%` : '—'}
         />
         <UpsMetric
-          label="Runtime"
+          label={t('dashboard.upsRuntime')}
           icon={Timer}
           value={ups.runtimeSec !== undefined ? formatUptime(ups.runtimeSec) : '—'}
         />
@@ -506,6 +514,7 @@ function UpsCard() {
 }
 
 function UpsPolicyModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const policyQ = useQuery({
     queryKey: ['system', 'ups', 'policy'],
@@ -547,13 +556,13 @@ function UpsPolicyModal({ onClose }: { onClose: () => void }) {
       busy={mut.isPending}
       title={
         <span className="flex items-center gap-2">
-          <Plug className="h-4 w-4" aria-hidden /> UPS shutdown policy
+          <Plug className="h-4 w-4" aria-hidden /> {t('dashboard.upsShutdownPolicy')}
         </span>
       }
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -564,7 +573,7 @@ function UpsPolicyModal({ onClose }: { onClose: () => void }) {
             }}
             disabled={mut.isPending || !loaded}
           >
-            <Settings className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save policy'}
+            <Settings className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('dashboard.savePolicy')}
           </button>
         </>
       }
@@ -578,10 +587,10 @@ function UpsPolicyModal({ onClose }: { onClose: () => void }) {
           onChange={(e) => setEnabled(e.target.checked)}
           className="h-4 w-4 rounded border-slate-300 text-accent-600 focus:ring-accent-500"
         />
-        Enable automatic host shutdown
+        {t('dashboard.enableAutoShutdown')}
       </label>
 
-      <FormField label="Shut down after seconds on battery">
+      <FormField label={t('dashboard.shutdownAfterSeconds')}>
         <input
           type="number"
           min={0}
@@ -592,7 +601,7 @@ function UpsPolicyModal({ onClose }: { onClose: () => void }) {
         />
       </FormField>
 
-      <FormField label="Or when battery drops below (%)">
+      <FormField label={t('dashboard.shutdownBelowPct')}>
         <input
           type="number"
           min={0}
@@ -604,7 +613,7 @@ function UpsPolicyModal({ onClose }: { onClose: () => void }) {
       </FormField>
 
       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-        The policy is saved now; automatic shutdown enforcement is not yet active.
+        {t('dashboard.policyNote')}
       </p>
     </Modal>
   );

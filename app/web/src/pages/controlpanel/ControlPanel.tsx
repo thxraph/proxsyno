@@ -23,6 +23,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { LoadingState } from '../../components/states';
 import { APP_MAP, useApps } from '../../components/desktop/appRegistry';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { requestSecurityTab } from '../security/securityNav';
 
 // A DSM-style Control Panel: one window that gathers every administrative
@@ -45,44 +46,6 @@ interface Section {
   tiles: Tile[];
 }
 
-const SECTIONS: Section[] = [
-  {
-    title: 'File Sharing',
-    tiles: [
-      { label: 'Shared Folders', desc: 'Samba shares & access', icon: FolderTree, app: 'shares' },
-      { label: 'Users & Groups', desc: 'Accounts and membership', icon: Users, app: 'users' },
-      { label: 'WebDAV', desc: 'Mount files as a drive', icon: Cloud, app: 'webdav' },
-    ],
-  },
-  {
-    title: 'System & Hardware',
-    tiles: [
-      { label: 'Overview', desc: 'System info & UPS', icon: Gauge, app: 'dashboard' },
-      { label: 'Storage', desc: 'RAID, disks & SMART', icon: HardDrive, app: 'storage' },
-      { label: 'Host', desc: 'Services, updates & disks', icon: Server, app: 'node' },
-      { label: 'Power & UPS', desc: 'UPS status & host power', icon: BatteryCharging, app: 'ups' },
-      { label: 'Language', desc: 'Interface display language', icon: Languages, app: 'language' },
-    ],
-  },
-  {
-    title: 'Security',
-    tiles: [
-      { label: 'Sessions', desc: 'Active logins', icon: Monitor, app: 'security' },
-      { label: 'Two-Factor', desc: 'TOTP & recovery codes', icon: KeyRound, app: 'security', securityTab: '2fa' },
-      { label: 'Audit Log', desc: 'Admin action history', icon: ScrollText, app: 'security', securityTab: 'audit' },
-      { label: 'Update', desc: 'Check & apply updates', icon: DownloadCloud, app: 'security', securityTab: 'update' },
-    ],
-  },
-  {
-    title: 'Applications',
-    tiles: [
-      { label: 'Package Center', desc: 'Install & update apps', icon: Package, app: 'appcenter' },
-      { label: 'Docker', desc: 'Containers & compose', icon: Container, app: 'docker' },
-      { label: 'Backups', desc: 'Schedules & restore', icon: Archive, app: 'backups' },
-    ],
-  },
-];
-
 function IconBadge({ icon: Icon, size = 'md' }: { icon: LucideIcon; size?: 'sm' | 'md' }) {
   const box = size === 'sm' ? 'h-8 w-8 rounded-lg' : 'h-10 w-10 rounded-lg';
   const glyph = size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
@@ -99,9 +62,52 @@ function IconBadge({ icon: Icon, size = 'md' }: { icon: LucideIcon; size?: 'sm' 
 }
 
 export function ControlPanel() {
+  const { t } = useT();
   const apps = useApps();
   const [active, setActive] = useState<Tile | null>(null);
   const [query, setQuery] = useState('');
+
+  // Section/tile labels are translated here so they track the active locale.
+  const SECTIONS: Section[] = useMemo(
+    () => [
+      {
+        title: t('controlpanel.sectionFileSharing'),
+        tiles: [
+          { label: t('controlpanel.tileSharesLabel'), desc: t('controlpanel.tileSharesDesc'), icon: FolderTree, app: 'shares' },
+          { label: t('controlpanel.tileUsersLabel'), desc: t('controlpanel.tileUsersDesc'), icon: Users, app: 'users' },
+          { label: 'WebDAV', desc: t('controlpanel.tileWebdavDesc'), icon: Cloud, app: 'webdav' },
+        ],
+      },
+      {
+        title: t('controlpanel.sectionSystemHardware'),
+        tiles: [
+          { label: t('controlpanel.overview'), desc: t('controlpanel.tileOverviewDesc'), icon: Gauge, app: 'dashboard' },
+          { label: t('controlpanel.tileStorageLabel'), desc: t('controlpanel.tileStorageDesc'), icon: HardDrive, app: 'storage' },
+          { label: t('controlpanel.tileHostLabel'), desc: t('controlpanel.tileHostDesc'), icon: Server, app: 'node' },
+          { label: t('controlpanel.upsTitle'), desc: t('controlpanel.tilePowerDesc'), icon: BatteryCharging, app: 'ups' },
+          { label: t('common.language'), desc: t('controlpanel.tileLanguageDesc'), icon: Languages, app: 'language' },
+        ],
+      },
+      {
+        title: t('controlpanel.sectionSecurity'),
+        tiles: [
+          { label: t('controlpanel.tileSessionsLabel'), desc: t('controlpanel.tileSessionsDesc'), icon: Monitor, app: 'security' },
+          { label: t('controlpanel.tileTwoFactorLabel'), desc: t('controlpanel.tileTwoFactorDesc'), icon: KeyRound, app: 'security', securityTab: '2fa' },
+          { label: t('controlpanel.tileAuditLabel'), desc: t('controlpanel.tileAuditDesc'), icon: ScrollText, app: 'security', securityTab: 'audit' },
+          { label: t('controlpanel.tileUpdateLabel'), desc: t('controlpanel.tileUpdateDesc'), icon: DownloadCloud, app: 'security', securityTab: 'update' },
+        ],
+      },
+      {
+        title: t('controlpanel.sectionApplications'),
+        tiles: [
+          { label: t('controlpanel.tilePackageLabel'), desc: t('controlpanel.tilePackageDesc'), icon: Package, app: 'appcenter' },
+          { label: 'Docker', desc: t('controlpanel.tileDockerDesc'), icon: Container, app: 'docker' },
+          { label: t('controlpanel.tileBackupsLabel'), desc: t('controlpanel.tileBackupsDesc'), icon: Archive, app: 'backups' },
+        ],
+      },
+    ],
+    [t],
+  );
 
   // Only surface tiles whose target app is actually available (e.g. the Proxmox
   // apps vanish off a non-Proxmox host).
@@ -111,7 +117,7 @@ export function ControlPanel() {
       SECTIONS.map((s) => ({ ...s, tiles: s.tiles.filter((t) => available.has(t.app)) })).filter(
         (s) => s.tiles.length > 0,
       ),
-    [available],
+    [available, SECTIONS],
   );
 
   const select = (t: Tile) => {
@@ -136,7 +142,7 @@ export function ControlPanel() {
             onClick={() => setActive(null)}
             className="mx-2 mb-1 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden /> Overview
+            <ChevronLeft className="h-4 w-4" aria-hidden /> {t('controlpanel.overview')}
           </button>
           {availableSections.map((section) => (
             <div key={section.title}>
@@ -173,7 +179,7 @@ export function ControlPanel() {
             <button
               type="button"
               onClick={() => setActive(null)}
-              aria-label="Back to overview"
+              aria-label={t('controlpanel.backToOverview')}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
             >
               <ChevronLeft className="h-5 w-5" aria-hidden />
@@ -187,7 +193,7 @@ export function ControlPanel() {
                   .find((x) => x.label === e.target.value);
                 if (t) select(t);
               }}
-              aria-label="Choose a setting"
+              aria-label={t('controlpanel.chooseSetting')}
             >
               {availableSections.map((section) => (
                 <optgroup key={section.title} label={section.title}>
@@ -202,7 +208,7 @@ export function ControlPanel() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            <Suspense fallback={<LoadingState label="Loading…" />}>
+            <Suspense fallback={<LoadingState label={t('common.loading')} />}>
               {Body ? <Body key={active.app} /> : null}
             </Suspense>
           </div>
@@ -225,8 +231,8 @@ export function ControlPanel() {
   return (
     <div>
       <PageHeader
-        title="Control Panel"
-        description="Every administrative setting, in one place"
+        title={t('controlpanel.title')}
+        description={t('controlpanel.description')}
         actions={
           <div className="relative">
             <Search
@@ -237,9 +243,9 @@ export function ControlPanel() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search settings…"
+              placeholder={t('controlpanel.searchPlaceholder')}
               className="input w-full pl-9 sm:w-64"
-              aria-label="Search settings"
+              aria-label={t('controlpanel.searchAria')}
             />
           </div>
         }
@@ -247,7 +253,7 @@ export function ControlPanel() {
 
       {sections.length === 0 ? (
         <p className="rounded-xl bg-zinc-900 px-4 py-10 text-center text-sm text-zinc-500">
-          No settings match “{query}”.
+          {t('controlpanel.noMatch', { query })}
         </p>
       ) : (
         <div className="space-y-6">

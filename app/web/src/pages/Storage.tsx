@@ -47,19 +47,36 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FormField } from '../components/FormField';
 import { SubmitError } from '../components/SubmitError';
 import { ErrorState, LoadingState } from '../components/states';
+import { useT } from '../lib/i18n';
+
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_KEYS = [
+  'weekdaySun',
+  'weekdayMon',
+  'weekdayTue',
+  'weekdayWed',
+  'weekdayThu',
+  'weekdayFri',
+  'weekdaySat',
+];
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
 
 function pad2(n: number): string {
   return n.toString().padStart(2, '0');
 }
 
-function scheduleSummary(s: ScrubSchedule): string {
-  if (s.frequency === 'disabled') return 'Not scheduled';
+function weekdayLabel(t: TFn, i: number): string {
+  return t(`storage.${WEEKDAY_KEYS[i]}`);
+}
+
+function scheduleSummary(t: TFn, s: ScrubSchedule): string {
+  if (s.frequency === 'disabled') return t('storage.notScheduled');
   const time = `${pad2(s.hour)}:${pad2(s.minute)}`;
-  if (s.frequency === 'weekly') return `Weekly · ${WEEKDAYS[s.weekday]} ${time}`;
-  return `Monthly · day ${s.day} ${time}`;
+  if (s.frequency === 'weekly')
+    return t('storage.scrubWeeklySummary', { day: weekdayLabel(t, s.weekday), time });
+  return t('storage.scrubMonthlySummary', { day: s.day, time });
 }
 
 // Flatten the disk tree into rows with a depth marker for indentation.
@@ -89,6 +106,7 @@ const TYPE_TONE: Record<Disk['type'], Parameters<typeof Badge>[0]['tone']> = {
 };
 
 function SmartBadge({ disk }: { disk: string }) {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['storage', 'smart', disk],
     queryFn: () => api.get<Smart>(`/storage/smart/${encodeURIComponent(disk)}`),
@@ -96,7 +114,7 @@ function SmartBadge({ disk }: { disk: string }) {
     staleTime: 60_000,
   });
 
-  if (q.isLoading) return <span className="text-xs text-slate-400">checking…</span>;
+  if (q.isLoading) return <span className="text-xs text-slate-400">{t('storage.checking')}</span>;
   if (q.isError || !q.data) return <Badge tone="neutral">N/A</Badge>;
 
   const s = q.data;
@@ -104,7 +122,7 @@ function SmartBadge({ disk }: { disk: string }) {
     <span className="inline-flex items-center gap-1.5">
       <Badge tone={s.healthy ? 'success' : 'danger'}>
         <ShieldCheck className="h-3 w-3" />
-        {s.healthy ? 'Healthy' : 'Failing'}
+        {s.healthy ? t('storage.healthy') : t('storage.failing')}
       </Badge>
       {typeof s.temperatureC === 'number' && (
         <span className="inline-flex items-center gap-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -116,10 +134,7 @@ function SmartBadge({ disk }: { disk: string }) {
   );
 }
 
-const SMART_RANGES: { key: SmartHistoryRange; label: string }[] = [
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' },
-];
+const SMART_RANGES: { key: SmartHistoryRange }[] = [{ key: '7d' }, { key: '30d' }];
 
 const lastDefined = <K extends 'tempC' | 'realloc'>(
   points: SmartHistory['disks'][number]['points'],
@@ -133,6 +148,7 @@ const lastDefined = <K extends 'tempC' | 'realloc'>(
 };
 
 function SmartHistorySection() {
+  const { t } = useT();
   const [range, setRange] = useState<SmartHistoryRange>('7d');
   const q = useQuery({
     queryKey: ['storage', 'smart', 'history', range],
@@ -146,7 +162,7 @@ function SmartHistorySection() {
     <section className="mb-8">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          SMART history
+          {t('storage.smartHistory')}
         </h2>
         <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
           {SMART_RANGES.map((r) => (
@@ -161,17 +177,17 @@ function SmartHistorySection() {
                   : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800',
               )}
             >
-              {r.label}
+              {t(`storage.range${r.key}`)}
             </button>
           ))}
         </div>
       </div>
 
       {q.isLoading ? (
-        <LoadingState label="Loading SMART history…" />
+        <LoadingState label={t('storage.loadingSmartHistory')} />
       ) : collecting ? (
         <p className="card p-6 text-center text-sm text-slate-500 dark:text-slate-400">
-          Collecting data… SMART is sampled every 30 minutes.
+          {t('storage.collectingData')}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -189,18 +205,18 @@ function SmartHistorySection() {
                   </span>
                   {lastRealloc != null && (
                     <Badge tone={lastRealloc > 0 ? 'danger' : 'neutral'}>
-                      {lastRealloc} realloc
+                      {t('storage.reallocBadge', { count: lastRealloc })}
                     </Badge>
                   )}
                 </div>
 
                 <div className="mb-1 flex items-baseline justify-between">
                   <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                    Temperature
+                    {t('storage.temperature')}
                   </span>
                   <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
                     {lastTemp != null ? `${lastTemp}°C` : '—'}
-                    {peakTemp ? ` · peak ${peakTemp}°C` : ''}
+                    {peakTemp ? ` · ${t('storage.peak', { temp: peakTemp })}` : ''}
                   </span>
                 </div>
                 <div className="text-orange-500">
@@ -208,7 +224,7 @@ function SmartHistorySection() {
                 </div>
 
                 <div className="mb-1 mt-2 text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                  Reallocated sectors
+                  {t('storage.reallocatedSectors')}
                 </div>
                 <div className={lastRealloc && lastRealloc > 0 ? 'text-rose-500' : 'text-emerald-500'}>
                   <Sparkline values={reallocs} />
@@ -223,6 +239,7 @@ function SmartHistorySection() {
 }
 
 export function Storage() {
+  const { t } = useT();
   const disksQ = useQuery({
     queryKey: ['storage', 'disks'],
     queryFn: () => api.get<Disk[]>('/storage/disks'),
@@ -252,7 +269,7 @@ export function Storage() {
   const diskColumns: Column<FlatDisk>[] = [
     {
       key: 'name',
-      header: 'Device',
+      header: t('storage.colDevice'),
       render: (d) => (
         <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
           {d._depth === 0 ? (
@@ -266,26 +283,26 @@ export function Storage() {
     },
     {
       key: 'type',
-      header: 'Type',
+      header: t('storage.colType'),
       render: (d) => <Badge tone={TYPE_TONE[d.type]}>{d.type}</Badge>,
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('storage.colSize'),
       align: 'right',
       render: (d) => <span className="tabular-nums">{formatBytes(d.sizeBytes)}</span>,
     },
-    { key: 'fstype', header: 'Filesystem', render: (d) => d.fstype ?? '—' },
+    { key: 'fstype', header: t('storage.colFilesystem'), render: (d) => d.fstype ?? '—' },
     {
       key: 'mount',
-      header: 'Mount point',
+      header: t('storage.colMountPoint'),
       render: (d) => (
         <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
           {d.mountpoint ?? '—'}
         </span>
       ),
     },
-    { key: 'model', header: 'Model', render: (d) => d.model ?? '—' },
+    { key: 'model', header: t('storage.colModel'), render: (d) => d.model ?? '—' },
     {
       key: 'smart',
       header: 'SMART',
@@ -296,7 +313,7 @@ export function Storage() {
   const raidColumns: Column<RaidArray>[] = [
     {
       key: 'device',
-      header: 'Array',
+      header: t('storage.colArray'),
       render: (r) => (
         <span className="flex items-center gap-2 font-medium">
           <Layers className="h-4 w-4 text-slate-400" />
@@ -304,17 +321,17 @@ export function Storage() {
         </span>
       ),
     },
-    { key: 'level', header: 'Level', render: (r) => <Badge tone="info">{r.level}</Badge> },
+    { key: 'level', header: t('storage.colLevel'), render: (r) => <Badge tone="info">{r.level}</Badge> },
     {
       key: 'state',
-      header: 'State',
+      header: t('storage.colState'),
       render: (r) => (
         <Badge tone={/active|clean/i.test(r.state) ? 'success' : 'warning'}>{r.state}</Badge>
       ),
     },
     {
       key: 'members',
-      header: 'Members',
+      header: t('storage.colMembers'),
       align: 'right',
       render: (r) => (
         <span className="tabular-nums">
@@ -324,23 +341,23 @@ export function Storage() {
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('storage.colSize'),
       align: 'right',
       render: (r) => <span className="tabular-nums">{formatBytes(r.sizeBytes)}</span>,
     },
     {
       key: 'spares',
-      header: 'Spares',
+      header: t('storage.colSpares'),
       render: (r) => <RaidSpares array={r} />,
     },
     {
       key: 'sync',
-      header: 'Sync',
+      header: t('storage.colSync'),
       render: (r) =>
         typeof r.syncPct === 'number' ? (
           <ProgressBar value={r.syncPct} tone="warning" showLabel className="w-40" />
         ) : (
-          <span className="text-xs text-emerald-600 dark:text-emerald-400">In sync</span>
+          <span className="text-xs text-emerald-600 dark:text-emerald-400">{t('storage.inSync')}</span>
         ),
     },
     {
@@ -354,7 +371,7 @@ export function Storage() {
   const zfsColumns: Column<ZfsPool>[] = [
     {
       key: 'pool',
-      header: 'Pool',
+      header: t('storage.colPool'),
       render: (p) => (
         <span className="flex items-center gap-2 font-medium">
           <Database className="h-4 w-4 text-slate-400" />
@@ -364,14 +381,14 @@ export function Storage() {
     },
     {
       key: 'health',
-      header: 'Health',
+      header: t('storage.colHealth'),
       render: (p) => (
         <Badge tone={/online/i.test(p.health) ? 'success' : 'danger'}>{p.health}</Badge>
       ),
     },
     {
       key: 'usage',
-      header: 'Usage',
+      header: t('storage.colUsage'),
       render: (p) => (
         <div className="w-48">
           <ProgressBar value={p.capPct} autoTone showLabel />
@@ -380,25 +397,25 @@ export function Storage() {
     },
     {
       key: 'alloc',
-      header: 'Allocated',
+      header: t('storage.colAllocated'),
       align: 'right',
       render: (p) => <span className="tabular-nums">{formatBytes(p.allocBytes)}</span>,
     },
     {
       key: 'free',
-      header: 'Free',
+      header: t('storage.colFree'),
       align: 'right',
       render: (p) => <span className="tabular-nums">{formatBytes(p.freeBytes)}</span>,
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('storage.colSize'),
       align: 'right',
       render: (p) => <span className="tabular-nums">{formatBytes(p.sizeBytes)}</span>,
     },
     {
       key: 'scrub',
-      header: 'Scrub',
+      header: t('storage.colScrub'),
       render: (p) => <ZfsScrubCell scrub={p.scrub} />,
     },
   ];
@@ -406,7 +423,7 @@ export function Storage() {
   const btrfsColumns: Column<BtrfsFilesystem>[] = [
     {
       key: 'fs',
-      header: 'Filesystem',
+      header: t('storage.colFilesystem'),
       render: (f) => (
         <span className="flex items-center gap-2 font-medium">
           <Boxes className="h-4 w-4 text-slate-400" />
@@ -419,7 +436,7 @@ export function Storage() {
     },
     {
       key: 'mount',
-      header: 'Mount point',
+      header: t('storage.colMountPoint'),
       render: (f) => (
         <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
           {f.mountpoint ?? '—'}
@@ -428,7 +445,7 @@ export function Storage() {
     },
     {
       key: 'usage',
-      header: 'Usage',
+      header: t('storage.colUsage'),
       render: (f) => (
         <div className="w-48">
           <ProgressBar
@@ -441,25 +458,25 @@ export function Storage() {
     },
     {
       key: 'used',
-      header: 'Used',
+      header: t('storage.colUsed'),
       align: 'right',
       render: (f) => <span className="tabular-nums">{formatBytes(f.usedBytes)}</span>,
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('storage.colSize'),
       align: 'right',
       render: (f) => <span className="tabular-nums">{formatBytes(f.sizeBytes)}</span>,
     },
     {
       key: 'devices',
-      header: 'Devices',
+      header: t('storage.colDevices'),
       align: 'right',
       render: (f) => <span className="tabular-nums">{f.devices.length}</span>,
     },
     {
       key: 'scrub',
-      header: 'Scrub',
+      header: t('storage.colScrub'),
       render: (f) => <BtrfsScrubCell scrub={f.scrub} />,
     },
   ];
@@ -467,8 +484,8 @@ export function Storage() {
   return (
     <div>
       <PageHeader
-        title="Storage"
-        description="Disks, RAID arrays, ZFS pools and SMART health"
+        title={t('storage.title')}
+        description={t('storage.description')}
         actions={
           <button
             type="button"
@@ -480,7 +497,7 @@ export function Storage() {
               btrfsQ.refetch();
             }}
           >
-            <RefreshCw className="h-4 w-4" /> Refresh
+            <RefreshCw className="h-4 w-4" /> {t('common.refresh')}
           </button>
         }
       />
@@ -488,10 +505,10 @@ export function Storage() {
       {/* Disks */}
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          Block devices
+          {t('storage.blockDevices')}
         </h2>
         {disksQ.isLoading ? (
-          <LoadingState label="Reading block devices…" />
+          <LoadingState label={t('storage.readingBlockDevices')} />
         ) : disksQ.isError ? (
           <ErrorState error={disksQ.error} onRetry={() => disksQ.refetch()} />
         ) : (
@@ -500,7 +517,7 @@ export function Storage() {
             rows={flatDisks}
             rowKey={(d) => d._id}
             rowDepth={(d) => d._depth}
-            emptyMessage="No block devices found."
+            emptyMessage={t('storage.noBlockDevices')}
           />
         )}
       </section>
@@ -511,10 +528,10 @@ export function Storage() {
       {/* RAID */}
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          RAID arrays (mdadm)
+          {t('storage.raidArrays')}
         </h2>
         {raidQ.isLoading ? (
-          <LoadingState label="Reading mdstat…" />
+          <LoadingState label={t('storage.readingMdstat')} />
         ) : raidQ.isError ? (
           <ErrorState error={raidQ.error} onRetry={() => raidQ.refetch()} />
         ) : (
@@ -522,7 +539,7 @@ export function Storage() {
             columns={raidColumns}
             rows={raidQ.data ?? []}
             rowKey={(r) => r.device}
-            emptyMessage="No software RAID arrays configured."
+            emptyMessage={t('storage.noRaidArrays')}
           />
         )}
       </section>
@@ -536,10 +553,10 @@ export function Storage() {
       {/* ZFS */}
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          ZFS pools
+          {t('storage.zfsPools')}
         </h2>
         {zfsQ.isLoading ? (
-          <LoadingState label="Reading zpools…" />
+          <LoadingState label={t('storage.readingZpools')} />
         ) : zfsQ.isError ? (
           <ErrorState error={zfsQ.error} onRetry={() => zfsQ.refetch()} />
         ) : (
@@ -547,7 +564,7 @@ export function Storage() {
             columns={zfsColumns}
             rows={zfsQ.data ?? []}
             rowKey={(p) => p.pool}
-            emptyMessage="No ZFS pools detected."
+            emptyMessage={t('storage.noZfsPools')}
           />
         )}
       </section>
@@ -555,10 +572,10 @@ export function Storage() {
       {/* btrfs */}
       <section>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          btrfs filesystems
+          {t('storage.btrfsFilesystems')}
         </h2>
         {btrfsQ.isLoading ? (
-          <LoadingState label="Reading btrfs filesystems…" />
+          <LoadingState label={t('storage.readingBtrfs')} />
         ) : btrfsQ.isError ? (
           <ErrorState error={btrfsQ.error} onRetry={() => btrfsQ.refetch()} />
         ) : (
@@ -566,7 +583,7 @@ export function Storage() {
             columns={btrfsColumns}
             rows={btrfsQ.data ?? []}
             rowKey={(f) => f.uuid}
-            emptyMessage="No btrfs filesystems detected."
+            emptyMessage={t('storage.noBtrfs')}
           />
         )}
       </section>
@@ -575,13 +592,16 @@ export function Storage() {
 }
 
 function ZfsScrubCell({ scrub }: { scrub?: ZfsScrub }) {
+  const { t } = useT();
   if (!scrub || scrub.state === 'none')
-    return <span className="text-xs text-slate-400">Never scrubbed</span>;
+    return <span className="text-xs text-slate-400">{t('storage.neverScrubbed')}</span>;
 
   if (scrub.state === 'scrubbing' || scrub.state === 'resilvering')
     return (
       <div className="flex items-center gap-2">
-        <Badge tone="warning">{scrub.state === 'resilvering' ? 'Resilvering' : 'Scrubbing'}</Badge>
+        <Badge tone="warning">
+          {scrub.state === 'resilvering' ? t('storage.resilvering') : t('storage.scrubbing')}
+        </Badge>
         <ProgressBar value={scrub.progressPct ?? 0} tone="warning" showLabel className="w-32" />
       </div>
     );
@@ -590,7 +610,7 @@ function ZfsScrubCell({ scrub }: { scrub?: ZfsScrub }) {
   return (
     <div className="flex flex-col gap-0.5 text-xs">
       <span className={hasErrors ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}>
-        {hasErrors ? `${scrub.errors} errors` : '0 errors'}
+        {t('storage.errors', { count: scrub.errors ?? 0 })}
       </span>
       {scrub.completedMs != null && (
         <span className="text-slate-500 dark:text-slate-400">{formatDate(scrub.completedMs)}</span>
@@ -600,11 +620,12 @@ function ZfsScrubCell({ scrub }: { scrub?: ZfsScrub }) {
 }
 
 function BtrfsScrubCell({ scrub }: { scrub?: BtrfsFilesystem['scrub'] }) {
+  const { t } = useT();
   if (!scrub || scrub.state === 'never' || scrub.state === 'unknown')
-    return <span className="text-xs text-slate-400">Never scrubbed</span>;
+    return <span className="text-xs text-slate-400">{t('storage.neverScrubbed')}</span>;
 
   if (scrub.state === 'running')
-    return <Badge tone="warning">Scrubbing</Badge>;
+    return <Badge tone="warning">{t('storage.scrubbing')}</Badge>;
 
   return (
     <div className="flex flex-col gap-0.5 text-xs">
@@ -619,6 +640,7 @@ function BtrfsScrubCell({ scrub }: { scrub?: BtrfsFilesystem['scrub'] }) {
 }
 
 function RaidSpares({ array }: { array: RaidArray }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const name = array.device.replace(/^\/dev\//, '');
   const [adding, setAdding] = useState(false);
@@ -637,7 +659,7 @@ function RaidSpares({ array }: { array: RaidArray }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {array.spares.length === 0 ? (
-        <span className="text-xs text-slate-400">None</span>
+        <span className="text-xs text-slate-400">{t('storage.none')}</span>
       ) : (
         array.spares.map((s) => (
           <Badge key={s} tone="neutral">
@@ -647,7 +669,7 @@ function RaidSpares({ array }: { array: RaidArray }) {
               type="button"
               className="ml-0.5 text-slate-400 hover:text-rose-500"
               onClick={() => setRemoving(s)}
-              aria-label={`Remove spare ${s}`}
+              aria-label={t('storage.removeSpareAria', { device: s })}
             >
               <X className="h-3 w-3" />
             </button>
@@ -659,18 +681,18 @@ function RaidSpares({ array }: { array: RaidArray }) {
         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-orange-500 hover:bg-orange-500/10"
         onClick={() => setAdding(true)}
       >
-        <Plus className="h-3 w-3" aria-hidden /> Add
+        <Plus className="h-3 w-3" aria-hidden /> {t('common.add')}
       </button>
 
       {adding && <AddSpareModal array={array} onClose={() => setAdding(false)} />}
 
       <ConfirmDialog
         open={removing !== null}
-        title="Remove spare"
+        title={t('storage.removeSpareTitle')}
         destructive
         busy={removeMut.isPending}
-        confirmLabel="Remove"
-        message={`Release spare ${removing} from ${name}? The device is detached from the array (its data is not touched).`}
+        confirmLabel={t('common.remove')}
+        message={t('storage.removeSpareMessage', { device: removing ?? '', array: name })}
         onConfirm={() => removing && removeMut.mutate(removing)}
         onCancel={() => setRemoving(null)}
       />
@@ -679,6 +701,7 @@ function RaidSpares({ array }: { array: RaidArray }) {
 }
 
 function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const name = array.device.replace(/^\/dev\//, '');
   const disksQ = useQuery({
@@ -710,7 +733,7 @@ function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => vo
       busy={mut.isPending}
       title={
         <span className="flex items-center gap-2">
-          <Plus className="h-4 w-4" aria-hidden /> Add spare · {name}
+          <Plus className="h-4 w-4" aria-hidden /> {t('storage.addSpareTitle', { array: name })}
         </span>
       }
       footer={
@@ -721,7 +744,7 @@ function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => vo
             onClick={onClose}
             disabled={mut.isPending}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -732,16 +755,17 @@ function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => vo
             }}
             disabled={mut.isPending || !device}
           >
-            <Plus className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Adding…' : 'Add spare'}
+            <Plus className="h-4 w-4" aria-hidden />{' '}
+            {mut.isPending ? t('storage.adding') : t('storage.addSpare')}
           </button>
         </>
       }
     >
       {error && <SubmitError message={error} />}
 
-      <FormField label="Device">
+      <FormField label={t('storage.device')}>
         <select className="input" value={device} onChange={(e) => setDevice(e.target.value)}>
-          <option value="">Select a disk…</option>
+          <option value="">{t('storage.selectDisk')}</option>
           {candidates.map((d) => (
             <option key={d.name} value={d.name}>
               {d.name}
@@ -751,8 +775,9 @@ function AddSpareModal({ array, onClose }: { array: RaidArray; onClose: () => vo
         </select>
       </FormField>
       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-        The device is added to {name} as a hot spare via <span className="font-mono">mdadm --add</span>.
-        Make sure it is not in use — its contents will be overwritten if the array degrades.
+        {t('storage.addSpareHintPre', { array: name })}{' '}
+        <span className="font-mono">mdadm --add</span>
+        {t('storage.addSpareHintPost')}
       </p>
     </Modal>
   );
@@ -779,12 +804,13 @@ function memberTone(m: RaidMember): Parameters<typeof Badge>[0]['tone'] {
 }
 
 function ReplaceDiskButton({ array }: { array: RaidArray }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const name = array.device.replace(/^\/dev\//, '');
   return (
     <>
       <button type="button" className="btn-secondary" onClick={() => setOpen(true)}>
-        <Wrench className="h-4 w-4" aria-hidden /> Replace disk
+        <Wrench className="h-4 w-4" aria-hidden /> {t('storage.replaceDisk')}
       </button>
       {open && <ReplaceDiskModal arrayName={name} onClose={() => setOpen(false)} />}
     </>
@@ -793,16 +819,17 @@ function ReplaceDiskButton({ array }: { array: RaidArray }) {
 
 type ReplaceStep = 'select' | 'offline' | 'add' | 'rebuild';
 
-const REPLACE_STEPS: { key: ReplaceStep; label: string }[] = [
-  { key: 'select', label: 'Select' },
-  { key: 'offline', label: 'Take offline' },
-  { key: 'add', label: 'Add replacement' },
-  { key: 'rebuild', label: 'Rebuild' },
+const REPLACE_STEPS: { key: ReplaceStep }[] = [
+  { key: 'select' },
+  { key: 'offline' },
+  { key: 'add' },
+  { key: 'rebuild' },
 ];
 
 // Guided fail → remove → add. Reads live array state (polled) and confirms each
 // destructive step by typing the exact device name.
 function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const raidQ = useQuery({
     queryKey: ['storage', 'raid'],
@@ -883,12 +910,12 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
       busy={busy}
       title={
         <span className="flex items-center gap-2">
-          <Wrench className="h-4 w-4" aria-hidden /> Replace disk · {arrayName}
+          <Wrench className="h-4 w-4" aria-hidden /> {t('storage.replaceDiskTitle', { array: arrayName })}
         </span>
       }
       footer={
         <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
-          {step === 'rebuild' ? 'Close' : 'Cancel'}
+          {step === 'rebuild' ? t('common.close') : t('common.cancel')}
         </button>
       }
     >
@@ -906,7 +933,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
                   : 'bg-slate-100 text-slate-400 dark:bg-slate-800',
             )}
           >
-            {s.label}
+            {t(`storage.step_${s.key}`)}
           </span>
         ))}
       </div>
@@ -914,18 +941,19 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
       {error && <SubmitError message={error} />}
 
       {!array ? (
-        <p className="text-sm text-slate-500 dark:text-slate-400">Array not found.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('storage.arrayNotFound')}</p>
       ) : !redundant ? (
         <p className="text-sm text-rose-500 dark:text-rose-400">
-          {array.level} has no redundancy, so a failed member means data loss — guided replacement
-          is not available for this array.
+          {t('storage.noRedundancy', { level: array.level })}
         </p>
       ) : step === 'select' ? (
         <div className="space-y-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Choose the member disk to replace. A <span className="text-rose-500">faulty</span> or{' '}
-            <span className="text-amber-500">removed</span> disk is the usual case; you can also
-            proactively replace a healthy one.
+            {t('storage.chooseMemberPre')}{' '}
+            <span className="text-rose-500">{t('storage.faulty')}</span>{' '}
+            {t('storage.or')}{' '}
+            <span className="text-amber-500">{t('storage.removed')}</span>
+            {t('storage.chooseMemberPost')}
           </p>
           <div className="flex flex-col gap-px">
             {array.members
@@ -947,7 +975,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
                   >
                     <span className="flex items-center gap-2 font-medium">
                       <HardDrive className="h-4 w-4 text-slate-400" aria-hidden />
-                      {m.device ?? `slot ${m.slot}`}
+                      {m.device ?? t('storage.slot', { slot: m.slot })}
                     </span>
                     <Badge tone={memberTone(m)}>{m.state}</Badge>
                   </button>
@@ -964,7 +992,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
                 setStep('offline');
               }}
             >
-              Next
+              {t('common.next')}
             </button>
           </div>
         </div>
@@ -973,20 +1001,22 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
           <p className="text-sm text-slate-600 dark:text-slate-300">
             {targetMember && !targetMember.faulty && targetMember.state !== 'removed' ? (
               <>
-                <span className="font-mono">{target}</span> will be marked{' '}
-                <span className="text-rose-500">failed</span> and removed from {arrayName}. The array
-                will run <span className="font-semibold">degraded with no redundancy</span> until a
-                replacement finishes rebuilding — a second disk failure during that window loses
-                data.
+                <span className="font-mono">{target}</span> {t('storage.offlineWillBeMarked')}{' '}
+                <span className="text-rose-500">{t('storage.offlineFailed')}</span>{' '}
+                {t('storage.offlineAndRemoved', { array: arrayName })}{' '}
+                <span className="font-semibold">{t('storage.offlineDegraded')}</span>{' '}
+                {t('storage.offlineUntilRebuilt')}
               </>
             ) : (
               <>
-                <span className="font-mono">{target}</span> is already failed. It will be detached
-                from {arrayName} with <span className="font-mono">mdadm --remove</span>.
+                <span className="font-mono">{target}</span>{' '}
+                {t('storage.offlineAlreadyFailed', { array: arrayName })}{' '}
+                <span className="font-mono">mdadm --remove</span>
+                {t('storage.offlinePeriod')}
               </>
             )}
           </p>
-          <FormField label={`Type "${target}" to confirm`}>
+          <FormField label={t('storage.typeToConfirm', { name: target })}>
             <input
               className="input font-mono"
               value={confirmText}
@@ -1002,7 +1032,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
               onClick={() => setStep('select')}
               disabled={busy}
             >
-              Back
+              {t('common.back')}
             </button>
             <button
               type="button"
@@ -1011,17 +1041,18 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
               onClick={() => offlineMut.mutate()}
             >
               <Wrench className="h-4 w-4" aria-hidden />
-              {busy ? 'Working…' : 'Fail & remove'}
+              {busy ? t('storage.working') : t('storage.failAndRemove')}
             </button>
           </div>
         </div>
       ) : step === 'add' ? (
         <div className="space-y-3">
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Pick the new disk to rebuild into {arrayName}. It will be{' '}
-            <span className="font-semibold text-rose-500">erased</span> and resynced.
+            {t('storage.addPickPre', { array: arrayName })}{' '}
+            <span className="font-semibold text-rose-500">{t('storage.erased')}</span>
+            {t('storage.addPickPost')}
           </p>
-          <FormField label="Replacement disk">
+          <FormField label={t('storage.replacementDisk')}>
             <select
               className="input"
               value={newDevice}
@@ -1030,7 +1061,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
                 setConfirmText('');
               }}
             >
-              <option value="">Select a disk…</option>
+              <option value="">{t('storage.selectDisk')}</option>
               {candidates.map((d) => (
                 <option key={d.name} value={d.name}>
                   {d.name}
@@ -1040,13 +1071,10 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
             </select>
           </FormField>
           {candidates.length === 0 && (
-            <p className="text-xs text-amber-500">
-              No eligible disks — a replacement must be an unused whole disk at least as large as one
-              array component.
-            </p>
+            <p className="text-xs text-amber-500">{t('storage.noEligibleDisks')}</p>
           )}
           {newDevice && (
-            <FormField label={`Type "${newDevice}" to confirm erasing it`}>
+            <FormField label={t('storage.typeToConfirmErase', { name: newDevice })}>
               <input
                 className="input font-mono"
                 value={confirmText}
@@ -1064,7 +1092,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
               onClick={() => addMut.mutate()}
             >
               <Plus className="h-4 w-4" aria-hidden />
-              {busy ? 'Adding…' : 'Erase & add'}
+              {busy ? t('storage.adding') : t('storage.eraseAndAdd')}
             </button>
           </div>
         </div>
@@ -1073,18 +1101,16 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
           {rebuilding ? (
             <>
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Rebuilding {arrayName}. This can take hours; you can close this and check back on the
-                RAID table.
+                {t('storage.rebuildingMessage', { array: arrayName })}
               </p>
               <ProgressBar value={array.syncPct ?? 0} tone="warning" showLabel />
             </>
           ) : inSync ? (
             <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-              <ShieldCheck className="h-4 w-4" aria-hidden /> {arrayName} is rebuilt and back in
-              sync.
+              <ShieldCheck className="h-4 w-4" aria-hidden /> {t('storage.rebuiltInSync', { array: arrayName })}
             </p>
           ) : (
-            <p className="text-sm text-slate-500 dark:text-slate-400">Waiting for rebuild to start…</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{t('storage.waitingForRebuild')}</p>
           )}
         </div>
       )}
@@ -1093,6 +1119,7 @@ function ReplaceDiskModal({ arrayName, onClose }: { arrayName: string; onClose: 
 }
 
 function ScrubSection() {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['storage', 'scrub'],
     queryFn: () => api.get<ScrubStatus[]>('/storage/scrub'),
@@ -1107,15 +1134,15 @@ function ScrubSection() {
   return (
     <section className="mb-8">
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        RAID scrub
+        {t('storage.raidScrub')}
       </h2>
       {q.isLoading ? (
-        <LoadingState label="Reading scrub status…" />
+        <LoadingState label={t('storage.readingScrubStatus')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : arrays.length === 0 ? (
         <div className="card p-5 text-sm text-slate-500 dark:text-slate-400">
-          No software RAID arrays.
+          {t('storage.noSoftwareRaid')}
         </div>
       ) : (
         <div className="flex flex-col gap-px">
@@ -1129,6 +1156,7 @@ function ScrubSection() {
 }
 
 function ScrubCard({ status }: { status: ScrubStatus }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -1160,7 +1188,7 @@ function ScrubCard({ status }: { status: ScrubStatus }) {
           </div>
 
           {idle ? (
-            <Badge tone="success">Idle</Badge>
+            <Badge tone="success">{t('storage.idle')}</Badge>
           ) : (
             <div className="flex items-center gap-3">
               <Badge tone="warning">{status.syncAction}</Badge>
@@ -1176,17 +1204,23 @@ function ScrubCard({ status }: { status: ScrubStatus }) {
           <div className="text-xs">
             {status.mismatchCnt > 0 ? (
               <span className="text-rose-500 dark:text-rose-400">
-                {status.mismatchCnt} mismatches
+                {t('storage.mismatches', { count: status.mismatchCnt })}
               </span>
             ) : (
-              <span className="text-emerald-600 dark:text-emerald-400">0 mismatches</span>
+              <span className="text-emerald-600 dark:text-emerald-400">
+                {t('storage.mismatches', { count: 0 })}
+              </span>
             )}
           </div>
 
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            {scheduleSummary(status.schedule)}
-            {status.lastRunMs != null && <> · Last: {formatDate(status.lastRunMs)}</>}
-            {status.nextRunMs != null && <> · Next: {formatDate(status.nextRunMs)}</>}
+            {scheduleSummary(t, status.schedule)}
+            {status.lastRunMs != null && (
+              <> · {t('storage.last')}: {formatDate(status.lastRunMs)}</>
+            )}
+            {status.nextRunMs != null && (
+              <> · {t('storage.next')}: {formatDate(status.nextRunMs)}</>
+            )}
           </div>
         </div>
 
@@ -1198,7 +1232,7 @@ function ScrubCard({ status }: { status: ScrubStatus }) {
               onClick={() => startMut.mutate()}
               disabled={startMut.isPending}
             >
-              <Play className="h-4 w-4" aria-hidden /> Scrub now
+              <Play className="h-4 w-4" aria-hidden /> {t('storage.scrubNow')}
             </button>
           ) : running ? (
             <button
@@ -1207,11 +1241,11 @@ function ScrubCard({ status }: { status: ScrubStatus }) {
               onClick={() => setConfirmCancel(true)}
               disabled={cancelMut.isPending}
             >
-              <Square className="h-4 w-4" aria-hidden /> Cancel
+              <Square className="h-4 w-4" aria-hidden /> {t('common.cancel')}
             </button>
           ) : null}
           <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
-            <CalendarClock className="h-4 w-4" aria-hidden /> Edit schedule
+            <CalendarClock className="h-4 w-4" aria-hidden /> {t('storage.editSchedule')}
           </button>
         </div>
       </div>
@@ -1226,12 +1260,12 @@ function ScrubCard({ status }: { status: ScrubStatus }) {
 
       <ConfirmDialog
         open={confirmCancel}
-        title="Cancel scrub"
+        title={t('storage.cancelScrubTitle')}
         destructive
         busy={cancelMut.isPending}
-        confirmLabel="Cancel scrub"
-        cancelLabel="Keep running"
-        message={`Abort the in-progress ${status.syncAction} on ${status.array}? Progress will be lost.`}
+        confirmLabel={t('storage.cancelScrubConfirm')}
+        cancelLabel={t('storage.keepRunning')}
+        message={t('storage.cancelScrubMessage', { action: status.syncAction, array: status.array })}
         onConfirm={() => cancelMut.mutate()}
         onCancel={() => setConfirmCancel(false)}
       />
@@ -1248,6 +1282,7 @@ function ScheduleModal({
   initial: ScrubSchedule;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [frequency, setFrequency] = useState<ScrubFrequency>(initial.frequency);
   const [weekday, setWeekday] = useState(initial.weekday);
@@ -1281,7 +1316,7 @@ function ScheduleModal({
       busy={mut.isPending}
       title={
         <span className="flex items-center gap-2">
-          <CalendarClock className="h-4 w-4" aria-hidden /> Scrub schedule · {array}
+          <CalendarClock className="h-4 w-4" aria-hidden /> {t('storage.scrubScheduleTitle', { array })}
         </span>
       }
       footer={
@@ -1292,7 +1327,7 @@ function ScheduleModal({
             onClick={onClose}
             disabled={mut.isPending}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -1303,27 +1338,27 @@ function ScheduleModal({
             }}
             disabled={mut.isPending}
           >
-            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save'}
+            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('common.save')}
           </button>
         </>
       }
     >
       {error && <SubmitError message={error} />}
 
-      <FormField label="Frequency">
+      <FormField label={t('storage.frequency')}>
         <select
           className="input"
           value={frequency}
           onChange={(e) => setFrequency(e.target.value as ScrubFrequency)}
         >
-          <option value="disabled">Disabled</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
+          <option value="disabled">{t('common.disabled')}</option>
+          <option value="weekly">{t('storage.weekly')}</option>
+          <option value="monthly">{t('storage.monthly')}</option>
         </select>
       </FormField>
 
       {frequency === 'weekly' && (
-        <FormField label="Weekday">
+        <FormField label={t('storage.weekday')}>
           <select
             className="input"
             value={weekday}
@@ -1331,7 +1366,7 @@ function ScheduleModal({
           >
             {WEEKDAYS.map((w, i) => (
               <option key={w} value={i}>
-                {w}
+                {weekdayLabel(t, i)}
               </option>
             ))}
           </select>
@@ -1339,7 +1374,7 @@ function ScheduleModal({
       )}
 
       {frequency === 'monthly' && (
-        <FormField label="Day of month">
+        <FormField label={t('storage.dayOfMonth')}>
           <select className="input" value={day} onChange={(e) => setDay(Number(e.target.value))}>
             {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
               <option key={d} value={d}>
@@ -1352,7 +1387,7 @@ function ScheduleModal({
 
       {frequency !== 'disabled' && (
         <div className="grid grid-cols-2 gap-3">
-          <FormField label="Hour">
+          <FormField label={t('storage.hour')}>
             <select
               className="input"
               value={hour}
@@ -1365,7 +1400,7 @@ function ScheduleModal({
               ))}
             </select>
           </FormField>
-          <FormField label="Minute">
+          <FormField label={t('storage.minute')}>
             <select
               className="input"
               value={minute}
@@ -1384,15 +1419,17 @@ function ScheduleModal({
   );
 }
 
-function selfTestScheduleSummary(s: SmartTestSchedule): string {
-  if (s.frequency === 'disabled') return 'Not scheduled';
-  const type = s.type === 'short' ? 'Short' : 'Long';
+function selfTestScheduleSummary(t: TFn, s: SmartTestSchedule): string {
+  if (s.frequency === 'disabled') return t('storage.notScheduled');
+  const type = s.type === 'short' ? t('storage.typeShort') : t('storage.typeLong');
   const time = `${pad2(s.hour)}:${pad2(s.minute)}`;
-  if (s.frequency === 'weekly') return `${type} · Weekly · ${WEEKDAYS[s.weekday]} ${time}`;
-  return `${type} · Monthly · day ${s.day} ${time}`;
+  if (s.frequency === 'weekly')
+    return t('storage.selfTestWeeklySummary', { type, day: weekdayLabel(t, s.weekday), time });
+  return t('storage.selfTestMonthlySummary', { type, day: s.day, time });
 }
 
 function SelfTestSection() {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['storage', 'selftest'],
     queryFn: () => api.get<SmartTestStatus[]>('/storage/selftest'),
@@ -1407,14 +1444,14 @@ function SelfTestSection() {
   return (
     <section className="mb-8">
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        SMART self-tests
+        {t('storage.smartSelfTests')}
       </h2>
       {q.isLoading ? (
-        <LoadingState label="Reading self-test status…" />
+        <LoadingState label={t('storage.readingSelfTestStatus')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : disks.length === 0 ? (
-        <div className="card p-5 text-sm text-slate-500 dark:text-slate-400">No disks found.</div>
+        <div className="card p-5 text-sm text-slate-500 dark:text-slate-400">{t('storage.noDisksFound')}</div>
       ) : (
         <div className="flex flex-col gap-px">
           {disks.map((s) => (
@@ -1427,6 +1464,7 @@ function SelfTestSection() {
 }
 
 function SelfTestCard({ status }: { status: SmartTestStatus }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirmLong, setConfirmLong] = useState(false);
@@ -1464,7 +1502,7 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
 
           {running ? (
             <div className="flex items-center gap-3">
-              <Badge tone="warning">Testing</Badge>
+              <Badge tone="warning">{t('storage.testing')}</Badge>
               <ProgressBar
                 value={100 - running.remainingPct}
                 tone="warning"
@@ -1475,24 +1513,30 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
           ) : last ? (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge tone={last.passed ? 'success' : 'danger'}>
-                {last.passed ? 'Passed' : 'FAILED'}
+                {last.passed ? t('storage.passed') : t('storage.failed')}
               </Badge>
               <span className="text-slate-500 dark:text-slate-400">{last.status}</span>
               {typeof last.lifetimeHours === 'number' && (
                 <span className="text-slate-500 dark:text-slate-400">
-                  at {last.lifetimeHours} h
+                  {t('storage.atHours', { hours: last.lifetimeHours })}
                 </span>
               )}
             </div>
           ) : (
-            <div className="text-xs text-slate-500 dark:text-slate-400">No self-tests logged</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">{t('storage.noSelfTestsLogged')}</div>
           )}
 
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            {selfTestScheduleSummary(status.schedule)}
-            {status.lastRunMs != null && <> · Last: {formatDate(status.lastRunMs)}</>}
-            {status.nextRunMs != null && <> · Next: {formatDate(status.nextRunMs)}</>}
-            {status.history.length > 0 && <> · {status.history.length} tests logged</>}
+            {selfTestScheduleSummary(t, status.schedule)}
+            {status.lastRunMs != null && (
+              <> · {t('storage.last')}: {formatDate(status.lastRunMs)}</>
+            )}
+            {status.nextRunMs != null && (
+              <> · {t('storage.next')}: {formatDate(status.nextRunMs)}</>
+            )}
+            {status.history.length > 0 && (
+              <> · {t('storage.testsLogged', { count: status.history.length })}</>
+            )}
           </div>
         </div>
 
@@ -1504,7 +1548,7 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
               onClick={() => setConfirmCancel(true)}
               disabled={cancelMut.isPending}
             >
-              <Square className="h-4 w-4" aria-hidden /> Cancel
+              <Square className="h-4 w-4" aria-hidden /> {t('common.cancel')}
             </button>
           ) : (
             <>
@@ -1514,7 +1558,7 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
                 onClick={() => startMut.mutate('short')}
                 disabled={startMut.isPending}
               >
-                <Play className="h-4 w-4" aria-hidden /> Run short
+                <Play className="h-4 w-4" aria-hidden /> {t('storage.runShort')}
               </button>
               <button
                 type="button"
@@ -1522,12 +1566,12 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
                 onClick={() => setConfirmLong(true)}
                 disabled={startMut.isPending}
               >
-                <Play className="h-4 w-4" aria-hidden /> Run long
+                <Play className="h-4 w-4" aria-hidden /> {t('storage.runLong')}
               </button>
             </>
           )}
           <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
-            <CalendarClock className="h-4 w-4" aria-hidden /> Edit schedule
+            <CalendarClock className="h-4 w-4" aria-hidden /> {t('storage.editSchedule')}
           </button>
         </div>
       </div>
@@ -1542,23 +1586,23 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
 
       <ConfirmDialog
         open={confirmLong}
-        title="Run long self-test"
+        title={t('storage.runLongTitle')}
         busy={startMut.isPending}
-        confirmLabel="Run long test"
-        cancelLabel="Cancel"
-        message={`A long self-test on ${status.disk} reads the entire drive surface and can take hours (safe/read-only, but heavy I/O).`}
+        confirmLabel={t('storage.runLongConfirm')}
+        cancelLabel={t('common.cancel')}
+        message={t('storage.runLongMessage', { disk: status.disk })}
         onConfirm={() => startMut.mutate('long')}
         onCancel={() => setConfirmLong(false)}
       />
 
       <ConfirmDialog
         open={confirmCancel}
-        title="Cancel self-test"
+        title={t('storage.cancelSelfTestTitle')}
         destructive
         busy={cancelMut.isPending}
-        confirmLabel="Cancel test"
-        cancelLabel="Keep running"
-        message={`Abort the in-progress self-test on ${status.disk}?`}
+        confirmLabel={t('storage.cancelSelfTestConfirm')}
+        cancelLabel={t('storage.keepRunning')}
+        message={t('storage.cancelSelfTestMessage', { disk: status.disk })}
         onConfirm={() => cancelMut.mutate()}
         onCancel={() => setConfirmCancel(false)}
       />
@@ -1575,6 +1619,7 @@ function SelfTestScheduleModal({
   initial: SmartTestSchedule;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [frequency, setFrequency] = useState<SmartTestFrequency>(initial.frequency);
   const [type, setType] = useState<SmartTestType>(initial.type);
@@ -1610,7 +1655,7 @@ function SelfTestScheduleModal({
       busy={mut.isPending}
       title={
         <span className="flex items-center gap-2">
-          <CalendarClock className="h-4 w-4" aria-hidden /> Self-test schedule · {disk}
+          <CalendarClock className="h-4 w-4" aria-hidden /> {t('storage.selfTestScheduleTitle', { disk })}
         </span>
       }
       footer={
@@ -1621,7 +1666,7 @@ function SelfTestScheduleModal({
             onClick={onClose}
             disabled={mut.isPending}
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -1632,40 +1677,40 @@ function SelfTestScheduleModal({
             }}
             disabled={mut.isPending}
           >
-            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save'}
+            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('common.save')}
           </button>
         </>
       }
     >
       {error && <SubmitError message={error} />}
 
-      <FormField label="Frequency">
+      <FormField label={t('storage.frequency')}>
         <select
           className="input"
           value={frequency}
           onChange={(e) => setFrequency(e.target.value as SmartTestFrequency)}
         >
-          <option value="disabled">Disabled</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
+          <option value="disabled">{t('common.disabled')}</option>
+          <option value="weekly">{t('storage.weekly')}</option>
+          <option value="monthly">{t('storage.monthly')}</option>
         </select>
       </FormField>
 
       {frequency !== 'disabled' && (
-        <FormField label="Test type">
+        <FormField label={t('storage.testType')}>
           <select
             className="input"
             value={type}
             onChange={(e) => setType(e.target.value as SmartTestType)}
           >
-            <option value="short">Short</option>
-            <option value="long">Long</option>
+            <option value="short">{t('storage.typeShort')}</option>
+            <option value="long">{t('storage.typeLong')}</option>
           </select>
         </FormField>
       )}
 
       {frequency === 'weekly' && (
-        <FormField label="Weekday">
+        <FormField label={t('storage.weekday')}>
           <select
             className="input"
             value={weekday}
@@ -1673,7 +1718,7 @@ function SelfTestScheduleModal({
           >
             {WEEKDAYS.map((w, i) => (
               <option key={w} value={i}>
-                {w}
+                {weekdayLabel(t, i)}
               </option>
             ))}
           </select>
@@ -1681,7 +1726,7 @@ function SelfTestScheduleModal({
       )}
 
       {frequency === 'monthly' && (
-        <FormField label="Day of month">
+        <FormField label={t('storage.dayOfMonth')}>
           <select className="input" value={day} onChange={(e) => setDay(Number(e.target.value))}>
             {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
               <option key={d} value={d}>
@@ -1694,7 +1739,7 @@ function SelfTestScheduleModal({
 
       {frequency !== 'disabled' && (
         <div className="grid grid-cols-2 gap-3">
-          <FormField label="Hour">
+          <FormField label={t('storage.hour')}>
             <select
               className="input"
               value={hour}
@@ -1707,7 +1752,7 @@ function SelfTestScheduleModal({
               ))}
             </select>
           </FormField>
-          <FormField label="Minute">
+          <FormField label={t('storage.minute')}>
             <select
               className="input"
               value={minute}

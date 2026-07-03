@@ -8,6 +8,7 @@ import type {
   Severity,
 } from '../../lib/types';
 import { api, errMsg } from '../../api/client';
+import { useT } from '../../lib/i18n';
 import { Modal } from '../Modal';
 import { FormField } from '../FormField';
 import { SubmitError } from '../SubmitError';
@@ -15,7 +16,6 @@ import { Toggle } from '../../pages/Shares';
 import { cx } from '../../lib/format';
 
 const SEVERITIES: Severity[] = ['info', 'warning', 'critical'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
@@ -26,6 +26,7 @@ interface TestResult {
 }
 
 export function NotificationSettingsModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['notifications', 'settings'],
@@ -48,13 +49,13 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
       qc.invalidateQueries({ queryKey: ['notifications'] });
       onClose();
     },
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to save settings')),
+    onError: (e) => setSubmitError(errMsg(e, t('shell.errSaveSettings'))),
   });
 
   const test = useMutation({
     mutationFn: () => api.post<{ results: TestResult[] }>('/notifications/test'),
     onSuccess: (r) => setResults(r.results),
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to send test')),
+    onError: (e) => setSubmitError(errMsg(e, t('shell.errSendTest'))),
   });
 
   const busy = save.isPending;
@@ -66,14 +67,14 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
       title={
         <span className="flex items-center gap-2">
           <Save className="h-4 w-4 text-orange-400" aria-hidden />
-          Notification settings
+          {t('shell.notificationSettings')}
         </span>
       }
       busy={busy}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={busy}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             className="btn-primary"
@@ -84,21 +85,21 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
             disabled={busy || !form}
           >
             <Save className="h-4 w-4" aria-hidden />
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? t('common.saving') : t('common.save')}
           </button>
         </>
       }
     >
-      {q.isLoading && <p className="text-sm text-zinc-400">Loading settings…</p>}
-      {q.isError && <SubmitError message={errMsg(q.error, 'Failed to load settings')} />}
+      {q.isLoading && <p className="text-sm text-zinc-400">{t('shell.loadingSettings')}</p>}
+      {q.isError && <SubmitError message={errMsg(q.error, t('shell.errLoadSettings'))} />}
 
       {form && (
         <>
           {submitError && <SubmitError message={submitError} />}
 
           <FormField
-            label="Minimum severity"
-            hint="Only send alerts at or above this level."
+            label={t('shell.minSeverity')}
+            hint={t('shell.minSeverityHint')}
           >
             <select
               className="input"
@@ -109,14 +110,14 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
             >
               {SEVERITIES.map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {t(`shell.sev${s.charAt(0).toUpperCase()}${s.slice(1)}`)}
                 </option>
               ))}
             </select>
           </FormField>
 
           <div className="flex gap-3">
-            <FormField label="Disk usage alert (%)" className="flex-1">
+            <FormField label={t('shell.diskUsageAlert')} className="flex-1">
               <input
                 className="input"
                 type="number"
@@ -131,7 +132,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
                 }
               />
             </FormField>
-            <FormField label="Temperature alert (°C)" className="flex-1">
+            <FormField label={t('shell.tempAlert')} className="flex-1">
               <input
                 className="input"
                 type="number"
@@ -156,7 +157,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
               setForm({ ...form, sinks: { ...form.sinks, ntfy: { ...form.sinks.ntfy, enabled: v } } })
             }
           >
-            <FormField label="Server URL">
+            <FormField label={t('shell.serverUrl')}>
               <input
                 className="input"
                 value={form.sinks.ntfy.url}
@@ -166,7 +167,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
                 }
               />
             </FormField>
-            <FormField label="Topic" className="mb-0">
+            <FormField label={t('shell.topic')} className="mb-0">
               <input
                 className="input"
                 value={form.sinks.ntfy.topic}
@@ -186,7 +187,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
               setForm({ ...form, sinks: { ...form.sinks, webhook: { ...form.sinks.webhook, enabled: v } } })
             }
           >
-            <FormField label="POST URL" className="mb-0">
+            <FormField label={t('shell.postUrl')} className="mb-0">
               <input
                 className="input"
                 value={form.sinks.webhook.url}
@@ -206,7 +207,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
               setForm({ ...form, sinks: { ...form.sinks, telegram: { ...form.sinks.telegram, enabled: v } } })
             }
           >
-            <FormField label="Bot token">
+            <FormField label={t('shell.botToken')}>
               <input
                 className="input"
                 value={form.sinks.telegram.botToken}
@@ -215,7 +216,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
                 }
               />
             </FormField>
-            <FormField label="Chat ID" className="mb-0">
+            <FormField label={t('shell.chatId')} className="mb-0">
               <input
                 className="input"
                 value={form.sinks.telegram.chatId}
@@ -240,12 +241,12 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
                 disabled={test.isPending || busy}
               >
                 <Send className="h-4 w-4" aria-hidden />
-                {test.isPending ? 'Sending…' : 'Send test'}
+                {test.isPending ? t('shell.sending') : t('shell.sendTest')}
               </button>
               {results && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                   {results.length === 0 ? (
-                    <span className="text-zinc-400">No sinks enabled.</span>
+                    <span className="text-zinc-400">{t('shell.noSinksEnabled')}</span>
                   ) : (
                     results.map((r) => (
                       <span
@@ -269,6 +270,7 @@ export function NotificationSettingsModal({ onClose }: { onClose: () => void }) 
 }
 
 function ReportSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['notifications', 'report'],
@@ -286,16 +288,25 @@ function ReportSection() {
   const save = useMutation({
     mutationFn: (payload: ReportConfig) => api.put<ReportConfig>('/notifications/report', payload),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications', 'report'] }),
-    onError: (e) => setError(errMsg(e, 'Failed to save report schedule')),
+    onError: (e) => setError(errMsg(e, t('shell.errSaveReport'))),
   });
   const test = useMutation({
     mutationFn: () => api.post<{ results: TestResult[] }>('/notifications/report/test'),
     onSuccess: (r) => setResults(r.results),
-    onError: (e) => setError(errMsg(e, 'Failed to send report')),
+    onError: (e) => setError(errMsg(e, t('shell.errSendReport'))),
   });
 
   if (!form) return null;
   const set = (patch: Partial<ReportConfig>) => setForm({ ...form, ...patch });
+  const weekdays = [
+    t('shell.weekdaySun'),
+    t('shell.weekdayMon'),
+    t('shell.weekdayTue'),
+    t('shell.weekdayWed'),
+    t('shell.weekdayThu'),
+    t('shell.weekdayFri'),
+    t('shell.weekdaySat'),
+  ];
   const minuteOpts = MINUTES.includes(form.minute)
     ? MINUTES
     : [...MINUTES, form.minute].sort((a, b) => a - b);
@@ -304,38 +315,35 @@ function ReportSection() {
     <div className="mt-4 border-t border-zinc-800 pt-4">
       <div className="mb-2 flex items-center justify-between">
         <span className="flex items-center gap-2 text-sm font-medium text-zinc-200">
-          <CalendarClock className="h-4 w-4 text-zinc-400" aria-hidden /> Scheduled report
+          <CalendarClock className="h-4 w-4 text-zinc-400" aria-hidden /> {t('shell.scheduledReport')}
         </span>
         <Toggle label="" checked={form.enabled} onChange={(v) => set({ enabled: v })} />
       </div>
-      <p className="mb-3 text-xs text-zinc-400">
-        A recurring health summary (RAID, SMART, disk usage, backups) sent through the enabled sinks
-        above.
-      </p>
+      <p className="mb-3 text-xs text-zinc-400">{t('shell.reportDesc')}</p>
 
       {error && <SubmitError message={error} />}
 
       {form.enabled && (
         <>
-          <FormField label="Frequency">
+          <FormField label={t('shell.frequency')}>
             <select
               className="input"
               value={form.frequency}
               onChange={(e) => set({ frequency: e.target.value as ReportFrequency })}
             >
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
+              <option value="weekly">{t('shell.weekly')}</option>
+              <option value="monthly">{t('shell.monthly')}</option>
             </select>
           </FormField>
 
           {form.frequency === 'weekly' && (
-            <FormField label="Weekday">
+            <FormField label={t('shell.weekday')}>
               <select
                 className="input"
                 value={form.weekday}
                 onChange={(e) => set({ weekday: Number(e.target.value) })}
               >
-                {WEEKDAYS.map((w, i) => (
+                {weekdays.map((w, i) => (
                   <option key={w} value={i}>
                     {w}
                   </option>
@@ -345,7 +353,7 @@ function ReportSection() {
           )}
 
           {form.frequency === 'monthly' && (
-            <FormField label="Day of month">
+            <FormField label={t('shell.dayOfMonth')}>
               <select
                 className="input"
                 value={form.day}
@@ -361,7 +369,7 @@ function ReportSection() {
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Hour">
+            <FormField label={t('shell.hour')}>
               <select
                 className="input"
                 value={form.hour}
@@ -374,7 +382,7 @@ function ReportSection() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Minute">
+            <FormField label={t('shell.minute')}>
               <select
                 className="input"
                 value={form.minute}
@@ -390,8 +398,8 @@ function ReportSection() {
           </div>
 
           <FormField
-            label="Recipient"
-            hint="Optional label for reference; the report is delivered via the sinks above."
+            label={t('shell.recipient')}
+            hint={t('shell.recipientHint')}
             className="mb-0"
           >
             <input
@@ -414,7 +422,7 @@ function ReportSection() {
           }}
           disabled={save.isPending}
         >
-          <Save className="h-4 w-4" aria-hidden /> {save.isPending ? 'Saving…' : 'Save schedule'}
+          <Save className="h-4 w-4" aria-hidden /> {save.isPending ? t('common.saving') : t('shell.saveSchedule')}
         </button>
         <button
           type="button"
@@ -426,12 +434,12 @@ function ReportSection() {
           }}
           disabled={test.isPending}
         >
-          <Send className="h-4 w-4" aria-hidden /> {test.isPending ? 'Sending…' : 'Send test'}
+          <Send className="h-4 w-4" aria-hidden /> {test.isPending ? t('shell.sending') : t('shell.sendTest')}
         </button>
         {results && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             {results.length === 0 ? (
-              <span className="text-zinc-400">No sinks enabled.</span>
+              <span className="text-zinc-400">{t('shell.noSinksEnabled')}</span>
             ) : (
               results.map((r) => (
                 <span key={r.sink} className={cx(r.ok ? 'text-emerald-400' : 'text-rose-400')}>

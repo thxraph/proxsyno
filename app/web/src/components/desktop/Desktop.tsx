@@ -5,6 +5,7 @@ import { api } from '../../api/client';
 import type { System, User } from '../../lib/types';
 import { useMe } from '../../hooks/useAuth';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useT } from '../../lib/i18n';
 import { LoadingState } from '../states';
 import { useLauncherApps } from './appRegistry';
 import { AppWindow } from './AppWindow';
@@ -16,6 +17,7 @@ import { WindowProvider, useWindows } from './windowManager';
 // The single authenticated surface. Everything that isn't /login renders here.
 // Phones get a full-screen launcher shell; larger screens get the window manager.
 export function Desktop() {
+  const { t } = useT();
   const { data: me, isLoading } = useMe();
   const isMobile = useIsMobile();
 
@@ -35,7 +37,7 @@ export function Desktop() {
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-950">
-        <LoadingState label="Checking session…" />
+        <LoadingState label={t('shell.checkingSession')} />
       </div>
     );
   }

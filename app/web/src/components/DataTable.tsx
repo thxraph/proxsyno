@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { cx } from '../lib/format';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useT } from '../lib/i18n';
 
 // Above this many rows the list is windowed (only the visible slice is mounted)
 // inside a bounded scroll box. At or below it, render exactly as before so the
@@ -39,11 +40,13 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
-  emptyMessage = 'No items.',
+  emptyMessage,
   rowDepth,
   onRowClick,
   className,
 }: DataTableProps<T>) {
+  const { t } = useT();
+  const empty = emptyMessage ?? t('ui.noItems');
   const isMobile = useIsMobile();
   const virtualize = rows.length > VIRTUALIZE_THRESHOLD;
 
@@ -141,7 +144,7 @@ export function DataTable<T>({
       return (
         <div className={cx('flex flex-col gap-2', className)}>
           <div className="card px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-            {emptyMessage}
+            {empty}
           </div>
         </div>
       );
@@ -198,7 +201,7 @@ export function DataTable<T>({
               colSpan={columns.length}
               className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400"
             >
-              {emptyMessage}
+              {empty}
             </td>
           </tr>
         ) : !virtualize ? (

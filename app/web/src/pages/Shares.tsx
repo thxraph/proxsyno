@@ -23,12 +23,14 @@ import { FormField } from '../components/FormField';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../components/states';
 import { ProgressBar } from '../components/ProgressBar';
+import { useT } from '../lib/i18n';
 
 const GIB = 1024 ** 3;
 
 type Tab = 'smb' | 'nfs';
 
 export function Shares() {
+  const { t } = useT();
   const [tab, setTab] = useState<Tab>('smb');
 
   const sharesQ = useQuery({
@@ -38,7 +40,7 @@ export function Shares() {
 
   return (
     <div>
-      <PageHeader title="Shares" description="Expose folders over SMB and NFS" />
+      <PageHeader title={t('shares.title')} description={t('shares.description')} />
 
       <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
         <TabButton active={tab === 'smb'} onClick={() => setTab('smb')} icon={Network} label="SMB" />
@@ -46,7 +48,7 @@ export function Shares() {
       </div>
 
       {sharesQ.isLoading ? (
-        <LoadingState label="Loading shares…" />
+        <LoadingState label={t('shares.loadingShares')} />
       ) : sharesQ.isError ? (
         <ErrorState error={sharesQ.error} onRetry={() => sharesQ.refetch()} />
       ) : tab === 'smb' ? (
@@ -89,6 +91,7 @@ function TabButton({
 /* ---------------------------------- SMB ---------------------------------- */
 
 function SmbSection({ shares }: { shares: SmbShare[] }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<SmbShare | null>(null);
   const [creating, setCreating] = useState(false);
@@ -102,13 +105,13 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
   const columns: Column<SmbShare>[] = [
     {
       key: 'name',
-      header: 'Name',
+      header: t('shares.colName'),
       render: (s) => (
         <span className="flex items-center gap-2">
           <span className="font-medium text-slate-800 dark:text-slate-100">{s.name}</span>
           {!s.managed && (
             <Badge tone="neutral">
-              <Lock className="h-3 w-3" /> External
+              <Lock className="h-3 w-3" /> {t('shares.external')}
             </Badge>
           )}
         </span>
@@ -116,35 +119,37 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
     },
     {
       key: 'path',
-      header: 'Path',
+      header: t('shares.colPath'),
       render: (s) => (
         <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{s.path}</span>
       ),
     },
-    { key: 'comment', header: 'Comment', render: (s) => s.comment || '—' },
+    { key: 'comment', header: t('shares.colComment'), render: (s) => s.comment || '—' },
     {
       key: 'access',
-      header: 'Access',
+      header: t('shares.colAccess'),
       render: (s) => (
         <div className="flex flex-wrap gap-1">
-          <Badge tone={s.readOnly ? 'warning' : 'success'}>{s.readOnly ? 'Read only' : 'Read/write'}</Badge>
-          {s.guestOk && <Badge tone="info">Guest OK</Badge>}
+          <Badge tone={s.readOnly ? 'warning' : 'success'}>
+            {s.readOnly ? t('shares.readOnly') : t('shares.readWrite')}
+          </Badge>
+          {s.guestOk && <Badge tone="info">{t('shares.guestOk')}</Badge>}
         </div>
       ),
     },
     {
       key: 'users',
-      header: 'Valid users',
+      header: t('shares.colValidUsers'),
       render: (s) =>
         s.validUsers.length ? (
           <span className="text-xs">{s.validUsers.join(', ')}</span>
         ) : (
-          <span className="text-xs text-slate-400">everyone</span>
+          <span className="text-xs text-slate-400">{t('shares.everyone')}</span>
         ),
     },
     {
       key: 'usage',
-      header: 'Usage',
+      header: t('shares.colUsage'),
       render: (s) => <UsageCell share={s} />,
     },
     {
@@ -154,23 +159,24 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
       render: (s) =>
         s.managed ? (
           <div className="flex justify-end gap-1">
-            <button className="btn-ghost h-8 w-8 p-0" onClick={() => setEditing(s)} title="Edit">
+            <button
+              className="btn-ghost h-8 w-8 p-0"
+              onClick={() => setEditing(s)}
+              title={t('common.edit')}
+            >
               <Pencil className="h-4 w-4" />
             </button>
             <button
               className="btn-ghost h-8 w-8 p-0 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
               onClick={() => setToDelete(s)}
-              title="Delete"
+              title={t('common.delete')}
             >
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
         ) : (
-          <span
-            className="text-xs text-slate-400"
-            title="Defined in smb.conf outside proxsyno — edit it there"
-          >
-            read-only
+          <span className="text-xs text-slate-400" title={t('shares.externalTitle')}>
+            {t('shares.readOnlyLabel')}
           </span>
         ),
     },
@@ -180,7 +186,7 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
     <div>
       <div className="mb-3 flex justify-end">
         <button className="btn-primary" onClick={() => setCreating(true)}>
-          <Plus className="h-4 w-4" /> New SMB share
+          <Plus className="h-4 w-4" /> {t('shares.newSmbShare')}
         </button>
       </div>
 
@@ -188,7 +194,7 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
         columns={columns}
         rows={shares}
         rowKey={(s) => s.name}
-        emptyMessage="No SMB shares yet. Create one to expose a folder over the network."
+        emptyMessage={t('shares.noSmbShares')}
       />
 
       {(creating || editing) && (
@@ -203,13 +209,14 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete SMB share"
+        title={t('shares.deleteSmbTitle')}
         message={
           <>
-            Remove the share <strong>{toDelete?.name}</strong>? The underlying folder is not deleted.
+            {t('shares.deleteSmbMessagePre')} <strong>{toDelete?.name}</strong>
+            {t('shares.deleteSmbMessagePost')}
           </>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -225,6 +232,7 @@ function SmbSection({ shares }: { shares: SmbShare[] }) {
 // Lazily-measured per-share usage. `du -sb` can be slow on big trees, so we cache
 // the result for 60s (staleTime) and never spam the endpoint on re-renders.
 function UsageCell({ share }: { share: SmbShare }) {
+  const { t } = useT();
   const usageQ = useQuery({
     queryKey: ['share-usage', share.name],
     queryFn: () => api.get<ShareUsage>(`/shares/smb/${encodeURIComponent(share.name)}/usage`),
@@ -232,7 +240,7 @@ function UsageCell({ share }: { share: SmbShare }) {
     staleTime: 60_000,
   });
 
-  if (usageQ.isLoading) return <span className="text-xs text-slate-400">measuring…</span>;
+  if (usageQ.isLoading) return <span className="text-xs text-slate-400">{t('shares.measuring')}</span>;
   if (usageQ.isError) return <span className="text-xs text-slate-400">—</span>;
 
   const used = usageQ.data?.usedBytes ?? 0;
@@ -255,13 +263,14 @@ function UsageCell({ share }: { share: SmbShare }) {
         <span>
           {formatBytes(used)} / {formatBytes(quota)}
         </span>
-        {over && <Badge tone="danger">Over limit</Badge>}
+        {over && <Badge tone="danger">{t('shares.overLimit')}</Badge>}
       </div>
     </div>
   );
 }
 
 function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!share;
   const [name, setName] = useState(share?.name ?? '');
@@ -294,16 +303,14 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
       qc.invalidateQueries({ queryKey: ['shares'] });
       onClose();
     },
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to save share')),
+    onError: (e) => setSubmitError(errMsg(e, t('shares.failedToSaveShare'))),
   });
 
   const validate = (): boolean => {
     const next: Record<string, string> = {};
-    if (!NAME_RE.test(name))
-      next.name = 'Letters, digits, underscore and dash; 1–32 chars; must start alphanumeric/_.';
-    if (!path.startsWith('/')) next.path = 'Enter an absolute path (e.g. /mnt/raid/media).';
-    if (quotaGiB.trim() && !(Number(quotaGiB) >= 0))
-      next.quota = 'Enter a non-negative number of GiB, or leave blank for no limit.';
+    if (!NAME_RE.test(name)) next.name = t('shares.shareNameError');
+    if (!path.startsWith('/')) next.path = t('shares.pathError');
+    if (quotaGiB.trim() && !(Number(quotaGiB) >= 0)) next.quota = t('shares.quotaError');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -330,21 +337,25 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `Edit share · ${share!.name}` : 'New SMB share'}
+      title={isEdit ? t('shares.editShareTitle', { name: share!.name }) : t('shares.newSmbShare')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create share'}
+            {mut.isPending
+              ? t('common.saving')
+              : isEdit
+                ? t('shares.saveChanges')
+                : t('shares.createShare')}
           </button>
         </>
       }
     >
       {submitError && <SubmitError message={submitError} />}
 
-      <FormField label="Share name" required error={errors.name}>
+      <FormField label={t('shares.shareName')} required error={errors.name}>
         <input
           className="input"
           value={name}
@@ -354,7 +365,12 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
         />
       </FormField>
 
-      <FormField label="Folder path" required error={errors.path} hint="Absolute path on the host">
+      <FormField
+        label={t('shares.folderPath')}
+        required
+        error={errors.path}
+        hint={t('shares.folderPathHint')}
+      >
         <input
           className="input font-mono"
           value={path}
@@ -363,20 +379,16 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
         />
       </FormField>
 
-      <FormField label="Comment">
+      <FormField label={t('shares.comment')}>
         <input
           className="input"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder="Optional description"
+          placeholder={t('shares.commentPlaceholder')}
         />
       </FormField>
 
-      <FormField
-        label="Soft quota"
-        error={errors.quota}
-        hint="Advisory usage limit — shows a warning bar, not enforced. Blank for no limit."
-      >
+      <FormField label={t('shares.softQuota')} error={errors.quota} hint={t('shares.softQuotaHint')}>
         <div className="flex items-center gap-2">
           <input
             className="input"
@@ -385,13 +397,13 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
             step="any"
             value={quotaGiB}
             onChange={(e) => setQuotaGiB(e.target.value)}
-            placeholder="No limit"
+            placeholder={t('shares.noLimit')}
           />
           <span className="text-xs text-slate-500 dark:text-slate-400">GiB</span>
         </div>
       </FormField>
 
-      <FormField label="Valid users" hint="Who may connect. Leave empty to allow everyone.">
+      <FormField label={t('shares.validUsers')} hint={t('shares.validUsersHint')}>
         <PrincipalPicker
           users={userNames}
           groups={groupNames}
@@ -400,10 +412,7 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
         />
       </FormField>
 
-      <FormField
-        label="Read-only users"
-        hint="Forced read-only even when the share is writable."
-      >
+      <FormField label={t('shares.readOnlyUsers')} hint={t('shares.readOnlyUsersHint')}>
         <PrincipalPicker
           users={userNames}
           groups={groupNames}
@@ -413,10 +422,10 @@ function SmbFormModal({ share, onClose }: { share: SmbShare | null; onClose: () 
       </FormField>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
-        <Toggle label="Read only" checked={readOnly} onChange={setReadOnly} />
-        <Toggle label="Allow guest access" checked={guestOk} onChange={setGuestOk} />
-        <Toggle label="Recycle bin" checked={recycle} onChange={setRecycle} />
-        <Toggle label="Time Machine" checked={timeMachine} onChange={setTimeMachine} />
+        <Toggle label={t('shares.readOnly')} checked={readOnly} onChange={setReadOnly} />
+        <Toggle label={t('shares.allowGuestAccess')} checked={guestOk} onChange={setGuestOk} />
+        <Toggle label={t('shares.recycleBin')} checked={recycle} onChange={setRecycle} />
+        <Toggle label={t('shares.timeMachine')} checked={timeMachine} onChange={setTimeMachine} />
       </div>
     </Modal>
   );
@@ -433,6 +442,7 @@ function PrincipalPicker({
   value: string[];
   onChange: (v: string[]) => void;
 }) {
+  const { t } = useT();
   const toggle = (id: string) =>
     onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
 
@@ -463,9 +473,11 @@ function PrincipalPicker({
   return (
     <div className="max-h-40 space-y-3 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
       <div>
-        <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">Users</p>
+        <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+          {t('shares.users')}
+        </p>
         {users.length === 0 ? (
-          <p className="text-xs text-slate-400">No users available.</p>
+          <p className="text-xs text-slate-400">{t('shares.noUsers')}</p>
         ) : (
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
             {users.map((u) => chip(u, u))}
@@ -474,9 +486,11 @@ function PrincipalPicker({
       </div>
 
       <div>
-        <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">Groups</p>
+        <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+          {t('shares.groups')}
+        </p>
         {groups.length === 0 ? (
-          <p className="text-xs text-slate-400">No groups available.</p>
+          <p className="text-xs text-slate-400">{t('shares.noGroups')}</p>
         ) : (
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
             {groups.map((g) => chip(`@${g}`, `@${g}`))}
@@ -487,7 +501,7 @@ function PrincipalPicker({
       {unknown.length > 0 && (
         <div>
           <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
-            Other
+            {t('shares.other')}
           </p>
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
             {unknown.map((id) => chip(id, id))}
@@ -501,6 +515,7 @@ function PrincipalPicker({
 /* ---------------------------------- NFS ---------------------------------- */
 
 function NfsSection({ exports }: { exports: NfsExport[] }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [toDelete, setToDelete] = useState<NfsExport | null>(null);
@@ -513,14 +528,14 @@ function NfsSection({ exports }: { exports: NfsExport[] }) {
   const columns: Column<NfsExport>[] = [
     {
       key: 'path',
-      header: 'Export path',
+      header: t('shares.colExportPath'),
       render: (e) => (
         <span className="font-mono text-xs text-slate-700 dark:text-slate-200">{e.path}</span>
       ),
     },
     {
       key: 'clients',
-      header: 'Clients',
+      header: t('shares.colClients'),
       render: (e) =>
         e.clients.length ? (
           <div className="flex flex-col gap-1">
@@ -534,7 +549,7 @@ function NfsSection({ exports }: { exports: NfsExport[] }) {
             ))}
           </div>
         ) : (
-          <span className="text-xs text-slate-400">none</span>
+          <span className="text-xs text-slate-400">{t('shares.clientsNone')}</span>
         ),
     },
     {
@@ -545,7 +560,7 @@ function NfsSection({ exports }: { exports: NfsExport[] }) {
         <button
           className="btn-ghost h-8 w-8 p-0 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
           onClick={() => setToDelete(e)}
-          title="Delete"
+          title={t('common.delete')}
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -557,7 +572,7 @@ function NfsSection({ exports }: { exports: NfsExport[] }) {
     <div>
       <div className="mb-3 flex justify-end">
         <button className="btn-primary" onClick={() => setCreating(true)}>
-          <Plus className="h-4 w-4" /> New NFS export
+          <Plus className="h-4 w-4" /> {t('shares.newNfsExport')}
         </button>
       </div>
 
@@ -565,20 +580,21 @@ function NfsSection({ exports }: { exports: NfsExport[] }) {
         columns={columns}
         rows={exports}
         rowKey={(e) => e.path}
-        emptyMessage="No NFS exports yet."
+        emptyMessage={t('shares.noNfsExports')}
       />
 
       {creating && <NfsFormModal onClose={() => setCreating(false)} />}
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete NFS export"
+        title={t('shares.deleteNfsTitle')}
         message={
           <>
-            Remove the export <strong>{toDelete?.path}</strong>?
+            {t('shares.deleteNfsMessagePre')} <strong>{toDelete?.path}</strong>
+            {t('shares.deleteNfsMessagePost')}
           </>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -597,6 +613,7 @@ interface ClientRow {
 }
 
 function NfsFormModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [path, setPath] = useState('');
   const [clients, setClients] = useState<ClientRow[]>([{ host: '*', options: 'rw,sync,no_subtree_check' }]);
@@ -609,7 +626,7 @@ function NfsFormModal({ onClose }: { onClose: () => void }) {
       qc.invalidateQueries({ queryKey: ['shares'] });
       onClose();
     },
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to save export')),
+    onError: (e) => setSubmitError(errMsg(e, t('shares.failedToSaveExport'))),
   });
 
   const updateClient = (i: number, patch: Partial<ClientRow>) =>
@@ -617,8 +634,8 @@ function NfsFormModal({ onClose }: { onClose: () => void }) {
 
   const validate = (): boolean => {
     const next: Record<string, string> = {};
-    if (!path.startsWith('/')) next.path = 'Enter an absolute path.';
-    if (clients.every((c) => !c.host.trim())) next.clients = 'Add at least one client host.';
+    if (!path.startsWith('/')) next.path = t('shares.exportPathError');
+    if (clients.every((c) => !c.host.trim())) next.clients = t('shares.clientsError');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -638,21 +655,21 @@ function NfsFormModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title="New NFS export"
+      title={t('shares.newNfsExport')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : 'Create export'}
+            {mut.isPending ? t('common.saving') : t('shares.createExport')}
           </button>
         </>
       }
     >
       {submitError && <SubmitError message={submitError} />}
 
-      <FormField label="Export path" required error={errors.path}>
+      <FormField label={t('shares.exportPath')} required error={errors.path}>
         <input
           className="input font-mono"
           value={path}
@@ -661,7 +678,7 @@ function NfsFormModal({ onClose }: { onClose: () => void }) {
         />
       </FormField>
 
-      <FormField label="Clients" required error={errors.clients} hint="Host pattern and export options">
+      <FormField label={t('shares.clients')} required error={errors.clients} hint={t('shares.clientsHint')}>
         <div className="space-y-2">
           {clients.map((c, i) => (
             <div key={i} className="flex gap-2">
@@ -682,7 +699,7 @@ function NfsFormModal({ onClose }: { onClose: () => void }) {
                 className="btn-ghost h-9 w-9 shrink-0 p-0 text-red-500"
                 onClick={() => setClients((prev) => prev.filter((_, idx) => idx !== i))}
                 disabled={clients.length === 1}
-                title="Remove client"
+                title={t('shares.removeClient')}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -693,7 +710,7 @@ function NfsFormModal({ onClose }: { onClose: () => void }) {
             className="btn-secondary"
             onClick={() => setClients((prev) => [...prev, { host: '', options: 'rw,sync,no_subtree_check' }])}
           >
-            <Plus className="h-4 w-4" /> Add client
+            <Plus className="h-4 w-4" /> {t('shares.addClient')}
           </button>
         </div>
       </FormField>

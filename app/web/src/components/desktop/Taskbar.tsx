@@ -6,6 +6,7 @@ import type { Notification, Severity, User, VersionInfo } from '../../lib/types'
 import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
 import { useSystemWs } from '../../hooks/useSystemWs';
+import { useT } from '../../lib/i18n';
 import { cx } from '../../lib/format';
 import { useLauncherApps, APP_MAP } from './appRegistry';
 import { useWindows } from './windowManager';
@@ -14,15 +15,15 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { requestSecurityTab } from '../../pages/security/securityNav';
 
 // Compact relative time ("just now", "5m ago", "3h ago", "2d ago").
-function relTime(ts: number): string {
+function relTime(ts: number, t: (key: string, vars?: Record<string, number>) => string): string {
   const secs = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (secs < 45) return 'just now';
+  if (secs < 45) return t('shell.justNow');
   const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return t('shell.minutesAgo', { n: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t('shell.hoursAgo', { n: hours });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return t('shell.daysAgo', { n: days });
 }
 
 const SEVERITY_DOT: Record<Severity, string> = {
@@ -32,6 +33,7 @@ const SEVERITY_DOT: Record<Severity, string> = {
 };
 
 export function Taskbar({ me }: { me: User }) {
+  const { t } = useT();
   const navigate = useNavigate();
   const logout = useLogout();
   const apps = useLauncherApps();
@@ -180,7 +182,7 @@ export function Taskbar({ me }: { me: User }) {
           )}
         >
           <LayoutGrid className="h-4 w-4" aria-hidden />
-          Apps
+          {t('shell.apps')}
         </button>
 
         {launcherOpen && (
@@ -236,16 +238,16 @@ export function Taskbar({ me }: { me: User }) {
 
       {/* Live CPU / mem readout */}
       <div className="hidden items-center gap-3 px-2 text-xs text-zinc-400 sm:flex">
-        <span className="flex items-center gap-1 tabular-nums" title="CPU usage">
+        <span className="flex items-center gap-1 tabular-nums" title={t('shell.cpuUsage')}>
           <Cpu className="h-3.5 w-3.5 text-orange-400" aria-hidden />
           {cpuPct.toFixed(0)}%
         </span>
-        <span className="flex items-center gap-1 tabular-nums" title="Memory usage">
+        <span className="flex items-center gap-1 tabular-nums" title={t('shell.memoryUsage')}>
           <MemoryStick className="h-3.5 w-3.5 text-orange-400" aria-hidden />
           {memPct.toFixed(0)}%
         </span>
         {cpuTempC != null && (
-          <span className="flex items-center gap-1 tabular-nums" title="CPU temperature">
+          <span className="flex items-center gap-1 tabular-nums" title={t('shell.cpuTemperature')}>
             <Thermometer className="h-3.5 w-3.5 text-orange-400" aria-hidden />
             {cpuTempC}°C
           </span>
@@ -258,7 +260,7 @@ export function Taskbar({ me }: { me: User }) {
           <button
             type="button"
             onClick={() => setUpdateOpen((v) => !v)}
-            title="Update available"
+            title={t('shell.updateAvailable')}
             className={cx(
               'flex h-9 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors',
               updateOpen
@@ -267,7 +269,7 @@ export function Taskbar({ me }: { me: User }) {
             )}
           >
             <ArrowUpCircle className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">Update available</span>
+            <span className="hidden sm:inline">{t('shell.updateAvailable')}</span>
           </button>
 
           {updateOpen && (
@@ -275,18 +277,18 @@ export function Taskbar({ me }: { me: User }) {
               <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2.5">
                 <span className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                   <ArrowUpCircle className="h-4 w-4 text-orange-400" aria-hidden />
-                  Update available
+                  {t('shell.updateAvailable')}
                 </span>
                 {version?.behind != null && (
                   <span className="text-[10px] uppercase tracking-wide text-zinc-500">
-                    {version.behind} new commit{version.behind === 1 ? '' : 's'}
+                    {t('shell.newCommits', { count: version.behind })}
                   </span>
                 )}
               </div>
 
               <div className="max-h-72 overflow-auto px-3 py-2.5">
                 <p className="mb-2 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-                  <ScrollText className="h-3 w-3" aria-hidden /> What's new
+                  <ScrollText className="h-3 w-3" aria-hidden /> {t('shell.whatsNew')}
                 </p>
                 {version && version.changelog.length > 0 ? (
                   <ul className="space-y-1 text-sm text-zinc-300">
@@ -300,13 +302,13 @@ export function Taskbar({ me }: { me: User }) {
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-sm text-zinc-500">Changelog unavailable.</p>
+                  <p className="text-sm text-zinc-500">{t('shell.changelogUnavailable')}</p>
                 )}
               </div>
 
               <div className="border-t border-zinc-800 p-2">
                 <button type="button" onClick={goUpdate} className="btn-primary w-full">
-                  <DownloadCloud className="h-4 w-4" aria-hidden /> Update now
+                  <DownloadCloud className="h-4 w-4" aria-hidden /> {t('shell.updateNow')}
                 </button>
               </div>
             </div>
@@ -319,8 +321,8 @@ export function Taskbar({ me }: { me: User }) {
         <button
           type="button"
           onClick={() => setBellOpen((v) => !v)}
-          title="Notifications"
-          aria-label="Notifications"
+          title={t('shell.notifications')}
+          aria-label={t('shell.notifications')}
           className={cx(
             'relative flex h-9 w-9 items-center justify-center rounded transition-colors',
             bellOpen ? 'bg-zinc-800 text-orange-400' : 'text-zinc-300 hover:bg-zinc-800',
@@ -337,7 +339,7 @@ export function Taskbar({ me }: { me: User }) {
         {bellOpen && (
           <div className="absolute bottom-12 right-0 w-96 rounded-lg bg-zinc-900 shadow-2xl shadow-black/60 ring-1 ring-zinc-800">
             <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2.5">
-              <span className="text-sm font-semibold text-zinc-100">Notifications</span>
+              <span className="text-sm font-semibold text-zinc-100">{t('shell.notifications')}</span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -346,7 +348,7 @@ export function Taskbar({ me }: { me: User }) {
                   className="flex items-center gap-1 rounded px-2 py-1 text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-zinc-300"
                 >
                   <CheckCheck className="h-3.5 w-3.5" aria-hidden />
-                  Mark all read
+                  {t('shell.markAllRead')}
                 </button>
                 <button
                   type="button"
@@ -354,8 +356,8 @@ export function Taskbar({ me }: { me: User }) {
                     setSettingsOpen(true);
                     setBellOpen(false);
                   }}
-                  title="Notification settings"
-                  aria-label="Notification settings"
+                  title={t('shell.notificationSettings')}
+                  aria-label={t('shell.notificationSettings')}
                   className="flex h-7 w-7 items-center justify-center rounded text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400"
                 >
                   <Settings className="h-3.5 w-3.5" aria-hidden />
@@ -365,7 +367,7 @@ export function Taskbar({ me }: { me: User }) {
 
             <div className="max-h-96 overflow-auto">
               {items.length === 0 ? (
-                <p className="px-3 py-6 text-center text-sm text-zinc-500">No notifications.</p>
+                <p className="px-3 py-6 text-center text-sm text-zinc-500">{t('shell.noNotifications')}</p>
               ) : (
                 <ul className="divide-y divide-zinc-800">
                   {items.map((n) => (
@@ -378,7 +380,7 @@ export function Taskbar({ me }: { me: User }) {
                         <p className="truncate text-sm font-medium text-zinc-100">{n.title}</p>
                         <p className="text-xs text-zinc-400">{n.message}</p>
                         <p className="mt-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
-                          {n.source} · {relTime(n.ts)}
+                          {n.source} · {relTime(n.ts, t)}
                         </p>
                       </div>
                     </li>
@@ -402,15 +404,15 @@ export function Taskbar({ me }: { me: User }) {
               : 'text-[10px] text-zinc-500'
           }
         >
-          {me.role === 'viewer' ? 'Viewer · read-only' : 'Administrator'}
+          {me.role === 'viewer' ? t('shell.viewerReadOnly') : t('shell.administrator')}
         </p>
       </div>
       <div ref={sessionRef} className="relative shrink-0">
         <button
           type="button"
           onClick={() => setSessionOpen((v) => !v)}
-          title="Session"
-          aria-label="Session menu"
+          title={t('shell.session')}
+          aria-label={t('shell.sessionMenu')}
           className={cx(
             'flex h-9 w-9 items-center justify-center rounded transition-colors',
             sessionOpen ? 'bg-zinc-800 text-orange-400' : 'text-zinc-300 hover:bg-zinc-800',
@@ -432,7 +434,7 @@ export function Taskbar({ me }: { me: User }) {
                   }}
                   className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-sm text-zinc-300 transition-colors hover:bg-rose-500 hover:text-white"
                 >
-                  <Power className="h-4 w-4" aria-hidden /> Shut down
+                  <Power className="h-4 w-4" aria-hidden /> {t('shell.shutDown')}
                 </button>
                 <button
                   type="button"
@@ -442,7 +444,7 @@ export function Taskbar({ me }: { me: User }) {
                   }}
                   className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400"
                 >
-                  <RotateCcw className="h-4 w-4" aria-hidden /> Restart
+                  <RotateCcw className="h-4 w-4" aria-hidden /> {t('shell.restart')}
                 </button>
                 <div className="my-1 h-px bg-zinc-800" />
               </>
@@ -456,7 +458,7 @@ export function Taskbar({ me }: { me: User }) {
               disabled={logout.isPending}
               className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-orange-400 disabled:opacity-50"
             >
-              <LogOut className="h-4 w-4" aria-hidden /> Log out
+              <LogOut className="h-4 w-4" aria-hidden /> {t('shell.logOut')}
             </button>
           </div>
         )}
@@ -475,13 +477,11 @@ export function Taskbar({ me }: { me: User }) {
       <ConfirmDialog
         open={powerAction !== null}
         destructive
-        title={powerAction === 'shutdown' ? 'Shut down host' : 'Restart host'}
+        title={powerAction === 'shutdown' ? t('shell.shutDownHost') : t('shell.restartHost')}
         message={
-          powerAction === 'shutdown'
-            ? 'Power off the physical host now? All VMs and containers will be stopped and the machine will need to be powered back on manually.'
-            : 'Restart the physical host now? All VMs and containers will be stopped and this connection will drop until it comes back up.'
+          powerAction === 'shutdown' ? t('shell.shutDownConfirm') : t('shell.restartConfirm')
         }
-        confirmLabel={powerAction === 'shutdown' ? 'Shut down' : 'Restart'}
+        confirmLabel={powerAction === 'shutdown' ? t('shell.shutDown') : t('shell.restart')}
         busy={powerMut.isPending}
         onCancel={() => setPowerAction(null)}
         onConfirm={() => powerAction && powerMut.mutate(powerAction)}

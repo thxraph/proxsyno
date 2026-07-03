@@ -9,12 +9,13 @@ import { ProgressBar } from '../../components/ProgressBar';
 import { FormField } from '../../components/FormField';
 import { SubmitError } from '../../components/SubmitError';
 import { formatUptime } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 
-function upsBadge(ups: UpsStatus): { tone: BadgeTone; label: string } {
-  if (ups.lowBattery) return { tone: 'danger', label: 'Low battery' };
-  if (ups.onBattery) return { tone: 'warning', label: 'On battery' };
-  if (ups.online) return { tone: 'success', label: 'Online' };
-  return { tone: 'neutral', label: ups.status ?? 'Unknown' };
+function upsBadge(ups: UpsStatus, t: (key: string) => string): { tone: BadgeTone; label: string } {
+  if (ups.lowBattery) return { tone: 'danger', label: t('controlpanel.statusLowBattery') };
+  if (ups.onBattery) return { tone: 'warning', label: t('controlpanel.statusOnBattery') };
+  if (ups.online) return { tone: 'success', label: t('controlpanel.statusOnline') };
+  return { tone: 'neutral', label: ups.status ?? t('controlpanel.statusUnknown') };
 }
 
 function Metric({ label, icon: Icon, value }: { label: string; icon: typeof Gauge; value: string }) {
@@ -32,6 +33,7 @@ function Metric({ label, icon: Icon, value }: { label: string; icon: typeof Gaug
 // (which hides itself when no UPS is present), this shows a clear "not detected"
 // state and always exposes the shutdown policy so it can be configured.
 export function UpsSettings() {
+  const { t } = useT();
   const upsQ = useQuery({
     queryKey: ['system', 'ups'],
     queryFn: () => api.get<UpsStatus>('/system/ups'),
@@ -39,47 +41,46 @@ export function UpsSettings() {
   });
 
   const ups = upsQ.data;
-  const badge = ups?.available ? upsBadge(ups) : null;
+  const badge = ups?.available ? upsBadge(ups, t) : null;
   const providerLabel = ups?.provider === 'apcupsd' ? 'apcupsd' : ups?.provider === 'nut' ? 'NUT' : null;
 
   return (
     <div className="max-w-2xl">
-      <PageHeader title="Power & UPS" description="Uninterruptible power supply status and shutdown policy" />
+      <PageHeader title={t('controlpanel.upsTitle')} description={t('controlpanel.upsDescription')} />
 
       <div className="card mb-4 p-5">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-            <BatteryCharging className="h-4 w-4 text-zinc-400" aria-hidden /> Status
+            <BatteryCharging className="h-4 w-4 text-zinc-400" aria-hidden /> {t('controlpanel.statusHeading')}
             {ups?.model && <span className="text-sm font-normal text-zinc-400">· {ups.model}</span>}
             {providerLabel && (
-              <span className="text-xs font-normal text-zinc-500">· via {providerLabel}</span>
+              <span className="text-xs font-normal text-zinc-500">· {t('controlpanel.via')} {providerLabel}</span>
             )}
           </h3>
           {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
         </div>
 
         {!ups ? (
-          <p className="text-sm text-zinc-400">Checking…</p>
+          <p className="text-sm text-zinc-400">{t('controlpanel.checking')}</p>
         ) : !ups.available ? (
           <p className="text-sm text-zinc-400">
-            No UPS detected. Connect a USB UPS and install NUT (Network UPS Tools) or apcupsd on the
-            host; it will appear here automatically. You can still set the shutdown policy below.
+            {t('controlpanel.noUpsDetected')}
           </p>
         ) : (
           <>
             <div className="grid grid-cols-3 gap-4">
               <Metric
-                label="Battery"
+                label={t('controlpanel.metricBattery')}
                 icon={BatteryCharging}
                 value={ups.batteryPct !== undefined ? `${ups.batteryPct}%` : '—'}
               />
               <Metric
-                label="Load"
+                label={t('controlpanel.metricLoad')}
                 icon={Gauge}
                 value={ups.loadPct !== undefined ? `${ups.loadPct}%` : '—'}
               />
               <Metric
-                label="Runtime"
+                label={t('controlpanel.metricRuntime')}
                 icon={Timer}
                 value={ups.runtimeSec !== undefined ? formatUptime(ups.runtimeSec) : '—'}
               />
@@ -102,6 +103,7 @@ export function UpsSettings() {
 
 // proxsyno-persisted policy (used with NUT or when no UPS is present yet).
 function NutPolicyCard() {
+  const { t } = useT();
   const qc = useQueryClient();
   const policyQ = useQuery({
     queryKey: ['system', 'ups', 'policy'],
@@ -135,7 +137,7 @@ function NutPolicyCard() {
   return (
     <div className="card p-5">
       <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-        <Plug className="h-4 w-4 text-zinc-400" aria-hidden /> Shutdown policy
+        <Plug className="h-4 w-4 text-zinc-400" aria-hidden /> {t('controlpanel.shutdownPolicy')}
       </h3>
 
       {error && <SubmitError message={error} />}
@@ -150,10 +152,10 @@ function NutPolicyCard() {
           }}
           className="h-4 w-4 rounded border-zinc-700 bg-zinc-950 text-accent-500 focus:ring-accent-500"
         />
-        Enable automatic host shutdown
+        {t('controlpanel.enableAutoShutdown')}
       </label>
 
-      <FormField label="Shut down after seconds on battery">
+      <FormField label={t('controlpanel.labelShutdownAfterSeconds')}>
         <input
           type="number"
           min={0}
@@ -167,7 +169,7 @@ function NutPolicyCard() {
         />
       </FormField>
 
-      <FormField label="Or when battery drops below (%)">
+      <FormField label={t('controlpanel.labelBatteryBelow')}>
         <input
           type="number"
           min={0}
@@ -191,15 +193,13 @@ function NutPolicyCard() {
           }}
           disabled={mut.isPending || !loaded}
         >
-          <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save policy'}
+          <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('controlpanel.savePolicy')}
         </button>
-        {saved && !mut.isPending && <span className="text-sm text-emerald-400">Saved.</span>}
+        {saved && !mut.isPending && <span className="text-sm text-emerald-400">{t('common.saved')}</span>}
       </div>
 
       <p className="mt-3 text-xs text-zinc-500">
-        When enabled and a NUT UPS is present, proxsyno powers the host off once it has been on
-        battery past the time limit, the charge drops below the percentage, or the UPS signals low
-        battery.
+        {t('controlpanel.nutPolicyNote')}
       </p>
     </div>
   );
@@ -208,6 +208,7 @@ function NutPolicyCard() {
 // apcupsd's real thresholds (TIMEOUT / BATTERYLEVEL / MINUTES), read and written
 // straight to /etc/apcupsd/apcupsd.conf and applied by restarting apcupsd.
 function ApcupsdPolicyCard() {
+  const { t } = useT();
   const qc = useQueryClient();
   const cfgQ = useQuery({
     queryKey: ['system', 'ups', 'apcupsd'],
@@ -241,16 +242,16 @@ function ApcupsdPolicyCard() {
   return (
     <div className="card p-5">
       <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-        <Plug className="h-4 w-4 text-zinc-400" aria-hidden /> Shutdown policy
+        <Plug className="h-4 w-4 text-zinc-400" aria-hidden /> {t('controlpanel.shutdownPolicy')}
         <Badge tone="accent">apcupsd</Badge>
       </h3>
       <p className="mb-4 text-sm text-zinc-400">
-        These thresholds are apcupsd's own — the daemon powers the host down when any is reached.
+        {t('controlpanel.apcupsdIntro')}
       </p>
 
       {error && <SubmitError message={error} />}
 
-      <FormField label="Shut down after seconds on battery (TIMEOUT, 0 = off)">
+      <FormField label={t('controlpanel.labelApcTimeout')}>
         <input
           type="number"
           min={0}
@@ -264,7 +265,7 @@ function ApcupsdPolicyCard() {
         />
       </FormField>
 
-      <FormField label="Or when battery drops below (%) (BATTERYLEVEL)">
+      <FormField label={t('controlpanel.labelApcBatteryLevel')}>
         <input
           type="number"
           min={0}
@@ -278,7 +279,7 @@ function ApcupsdPolicyCard() {
         />
       </FormField>
 
-      <FormField label="Or when runtime drops below (minutes) (MINUTES)">
+      <FormField label={t('controlpanel.labelApcMinutes')}>
         <input
           type="number"
           min={0}
@@ -302,14 +303,15 @@ function ApcupsdPolicyCard() {
           }}
           disabled={mut.isPending || !loaded}
         >
-          <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save & apply'}
+          <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('controlpanel.saveApply')}
         </button>
-        {saved && !mut.isPending && <span className="text-sm text-emerald-400">Saved & applied.</span>}
+        {saved && !mut.isPending && <span className="text-sm text-emerald-400">{t('controlpanel.savedApplied')}</span>}
       </div>
 
       <p className="mt-3 text-xs text-zinc-500">
-        Written to <code className="text-zinc-400">/etc/apcupsd/apcupsd.conf</code> and applied by
-        restarting apcupsd.
+        {t('controlpanel.apcupsdWrittenPrefix')}{' '}
+        <code className="text-zinc-400">/etc/apcupsd/apcupsd.conf</code>{' '}
+        {t('controlpanel.apcupsdWrittenSuffix')}
       </p>
     </div>
   );

@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2, UserCog, Users as UsersIcon } from 'lucide-react'
 import { api, errMsg } from '../api/client';
 import type { Group, NasUser, UserCreateInput, UserUpdateInput } from '../lib/types';
 import { cx } from '../lib/format';
+import { useT } from '../lib/i18n';
 import { NAME_RE } from '../lib/validate';
 import { PageHeader } from '../components/PageHeader';
 import { SubmitError } from '../components/SubmitError';
@@ -16,6 +17,7 @@ import { ErrorState, LoadingState } from '../components/states';
 import { Toggle } from './Shares';
 
 export function Users() {
+  const { t } = useT();
   const qc = useQueryClient();
   const usersQ = useQuery({
     queryKey: ['users'],
@@ -40,7 +42,7 @@ export function Users() {
   const columns: Column<NasUser>[] = [
     {
       key: 'name',
-      header: 'User',
+      header: t('users.colUser'),
       render: (u) => (
         <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
           <UserCog className="h-4 w-4 text-slate-400" />
@@ -51,7 +53,7 @@ export function Users() {
     { key: 'uid', header: 'UID', align: 'right', render: (u) => <span className="tabular-nums">{u.uid}</span> },
     {
       key: 'groups',
-      header: 'Groups',
+      header: t('users.colGroups'),
       render: (u) =>
         u.groups.length ? (
           <div className="flex flex-wrap gap-1">
@@ -68,11 +70,16 @@ export function Users() {
     {
       key: 'samba',
       header: 'SMB',
-      render: (u) => (u.hasSamba ? <Badge tone="success">Enabled</Badge> : <Badge tone="neutral">Off</Badge>),
+      render: (u) =>
+        u.hasSamba ? (
+          <Badge tone="success">{t('common.enabled')}</Badge>
+        ) : (
+          <Badge tone="neutral">{t('users.off')}</Badge>
+        ),
     },
     {
       key: 'home',
-      header: 'Home',
+      header: t('users.colHome'),
       render: (u) => (
         <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{u.home}</span>
       ),
@@ -83,7 +90,7 @@ export function Users() {
       align: 'right',
       render: (u) => (
         <div className="flex justify-end gap-1">
-          <button className="btn-ghost h-8 w-8 p-0" onClick={() => setEditing(u)} title="Edit">
+          <button className="btn-ghost h-8 w-8 p-0" onClick={() => setEditing(u)} title={t('common.edit')}>
             <Pencil className="h-4 w-4" />
           </button>
           <button
@@ -92,7 +99,7 @@ export function Users() {
               setDeleteHome(false);
               setToDelete(u);
             }}
-            title="Delete"
+            title={t('common.delete')}
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -104,17 +111,17 @@ export function Users() {
   return (
     <div>
       <PageHeader
-        title="Users"
-        description="NAS accounts and group membership"
+        title={t('users.title')}
+        description={t('users.description')}
         actions={
           <button className="btn-primary" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" /> New user
+            <Plus className="h-4 w-4" /> {t('users.newUser')}
           </button>
         }
       />
 
       {usersQ.isLoading ? (
-        <LoadingState label="Loading users…" />
+        <LoadingState label={t('users.loading')} />
       ) : usersQ.isError ? (
         <ErrorState error={usersQ.error} onRetry={() => usersQ.refetch()} />
       ) : (
@@ -122,7 +129,7 @@ export function Users() {
           columns={columns}
           rows={usersQ.data ?? []}
           rowKey={(u) => u.name}
-          emptyMessage="No NAS users yet."
+          emptyMessage={t('users.empty')}
         />
       )}
 
@@ -139,11 +146,13 @@ export function Users() {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete user"
+        title={t('users.deleteTitle')}
         message={
           <div className="space-y-3">
             <p>
-              Delete the account <strong>{toDelete?.name}</strong>?
+              {t('users.deleteMsg').split('{name}')[0]}
+              <strong>{toDelete?.name}</strong>
+              {t('users.deleteMsg').split('{name}')[1]}
             </p>
             <label className="flex cursor-pointer items-center gap-2">
               <input
@@ -152,11 +161,11 @@ export function Users() {
                 onChange={(e) => setDeleteHome(e.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 text-accent-600 focus:ring-accent-500"
               />
-              Also delete the home directory
+              {t('users.alsoDeleteHome')}
             </label>
           </div>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -178,6 +187,7 @@ function UserFormModal({
   groups: Group[];
   onClose: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!user;
   const [name, setName] = useState(user?.name ?? '');
@@ -196,7 +206,7 @@ function UserFormModal({
       qc.invalidateQueries({ queryKey: ['users'] });
       onClose();
     },
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to save user')),
+    onError: (e) => setSubmitError(errMsg(e, t('users.errSave'))),
   });
 
   const toggleGroup = (g: string) =>
@@ -204,9 +214,8 @@ function UserFormModal({
 
   const validate = (): boolean => {
     const next: Record<string, string> = {};
-    if (!isEdit && !NAME_RE.test(name))
-      next.name = 'Letters, digits, underscore and dash; 1–32 chars.';
-    if (!isEdit && password.length < 1) next.password = 'A password is required for new users.';
+    if (!isEdit && !NAME_RE.test(name)) next.name = t('users.errName');
+    if (!isEdit && password.length < 1) next.password = t('users.errPassword');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -236,21 +245,21 @@ function UserFormModal({
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `Edit user · ${user!.name}` : 'New user'}
+      title={isEdit ? t('users.editTitle', { name: user!.name }) : t('users.newUser')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create user'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('users.saveChanges') : t('users.createUser')}
           </button>
         </>
       }
     >
       {submitError && <SubmitError message={submitError} />}
 
-      <FormField label="Username" required={!isEdit} error={errors.name}>
+      <FormField label={t('users.username')} required={!isEdit} error={errors.name}>
         <input
           className="input"
           value={name}
@@ -261,10 +270,10 @@ function UserFormModal({
       </FormField>
 
       <FormField
-        label={isEdit ? 'New password' : 'Password'}
+        label={isEdit ? t('users.newPassword') : t('users.password')}
         required={!isEdit}
         error={errors.password}
-        hint={isEdit ? 'Leave blank to keep the current password.' : undefined}
+        hint={isEdit ? t('users.passwordHint') : undefined}
       >
         <input
           className="input"
@@ -276,9 +285,9 @@ function UserFormModal({
         />
       </FormField>
 
-      <FormField label="Groups" hint="Select the supplementary groups this user belongs to.">
+      <FormField label={t('users.groups')} hint={t('users.groupsHint')}>
         {groups.length === 0 ? (
-          <p className="text-sm text-slate-400">No groups available.</p>
+          <p className="text-sm text-slate-400">{t('users.noGroups')}</p>
         ) : (
           <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
             <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
@@ -316,7 +325,7 @@ function UserFormModal({
       </FormField>
 
       <div className="mt-2">
-        <Toggle label="Enable SMB access (smbpasswd)" checked={sambaEnabled} onChange={setSambaEnabled} />
+        <Toggle label={t('users.enableSmb')} checked={sambaEnabled} onChange={setSambaEnabled} />
       </div>
     </Modal>
   );

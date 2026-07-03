@@ -33,6 +33,7 @@ import { cx, formatBytes, formatDate } from '../lib/format';
 import { FILES_ROOT, joinPath, parentPath } from '../lib/paths';
 import { renderMarkdown } from '../lib/markdown';
 import { triggerDownload } from '../lib/download';
+import { useT } from '../lib/i18n';
 import { PageHeader } from '../components/PageHeader';
 import { DataTable, type Column } from '../components/DataTable';
 import { Badge } from '../components/Badge';
@@ -51,6 +52,7 @@ function isPreviewable(name: string): boolean {
 }
 
 export function Files() {
+  const { t } = useT();
   const qc = useQueryClient();
   const [path, setPath] = useState(FILES_ROOT);
   const [dragging, setDragging] = useState(false);
@@ -169,7 +171,7 @@ export function Files() {
         <input
           type="checkbox"
           className="cursor-pointer accent-accent-500"
-          aria-label="Select all"
+          aria-label={t('files.selectAll')}
           checked={entries.length > 0 && selected.size === entries.length}
           ref={(el) => {
             if (el) el.indeterminate = selected.size > 0 && selected.size < entries.length;
@@ -182,7 +184,7 @@ export function Files() {
         <input
           type="checkbox"
           className="cursor-pointer accent-accent-500"
-          aria-label={`Select ${e.name}`}
+          aria-label={t('files.selectItem', { name: e.name })}
           checked={selected.has(e.name)}
           onChange={() => toggleSelect(e.name)}
         />
@@ -190,7 +192,7 @@ export function Files() {
     },
     {
       key: 'name',
-      header: 'Name',
+      header: t('files.colName'),
       render: (e) => {
         const isDir = e.type === 'dir';
         const Icon = isDir ? Folder : e.type === 'symlink' ? Link2 : FileIcon;
@@ -214,7 +216,7 @@ export function Files() {
     },
     {
       key: 'type',
-      header: 'Type',
+      header: t('files.colType'),
       render: (e) => (
         <Badge tone={e.type === 'dir' ? 'accent' : e.type === 'symlink' ? 'info' : 'neutral'}>
           {e.type}
@@ -223,7 +225,7 @@ export function Files() {
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('files.colSize'),
       align: 'right',
       render: (e) => (
         <span className="tabular-nums">{e.type === 'dir' ? '—' : formatBytes(e.sizeBytes)}</span>
@@ -231,12 +233,12 @@ export function Files() {
     },
     {
       key: 'mode',
-      header: 'Mode',
+      header: t('files.colMode'),
       render: (e) => <span className="font-mono text-xs text-slate-500">{e.mode}</span>,
     },
     {
       key: 'mtime',
-      header: 'Modified',
+      header: t('files.colModified'),
       render: (e) => <span className="text-xs text-slate-500">{formatDate(e.mtimeMs)}</span>,
     },
     {
@@ -249,7 +251,7 @@ export function Files() {
             <button
               className="btn-ghost h-8 w-8 p-0"
               onClick={() => setPreviewing({ name: e.name, path: joinPath(path, e.name) })}
-              title="Preview"
+              title={t('files.preview')}
             >
               <Eye className="h-4 w-4" />
             </button>
@@ -258,18 +260,18 @@ export function Files() {
             <a
               className="btn-ghost h-8 w-8 p-0"
               href={api.downloadUrl(joinPath(path, e.name))}
-              title="Download"
+              title={t('files.download')}
             >
               <Download className="h-4 w-4" />
             </a>
           )}
-          <button className="btn-ghost h-8 w-8 p-0" onClick={() => setRenaming(e)} title="Rename">
+          <button className="btn-ghost h-8 w-8 p-0" onClick={() => setRenaming(e)} title={t('files.rename')}>
             <Pencil className="h-4 w-4" />
           </button>
           <button
             className="btn-ghost h-8 w-8 p-0 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
             onClick={() => setToDelete({ name: e.name, isDir: e.type === 'dir', path: joinPath(path, e.name) })}
-            title="Delete"
+            title={t('common.delete')}
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -281,14 +283,14 @@ export function Files() {
   const searchColumns: Column<FileSearchHit>[] = [
     {
       key: 'name',
-      header: 'Name',
+      header: t('files.colName'),
       render: (h) => {
         const Icon = h.type === 'dir' ? FolderOpen : h.type === 'symlink' ? Link2 : FileIcon;
         return (
           <button
             className="flex items-center gap-2 text-left text-slate-800 hover:text-accent-600 dark:text-slate-100"
             onClick={() => openHit(h)}
-            title={h.type === 'dir' ? 'Open folder' : 'Open containing folder'}
+            title={h.type === 'dir' ? t('files.openFolder') : t('files.openContainingFolder')}
           >
             <Icon
               className={cx('h-4 w-4 shrink-0', h.type === 'dir' ? 'text-accent-500' : 'text-slate-400')}
@@ -300,7 +302,7 @@ export function Files() {
     },
     {
       key: 'location',
-      header: 'Location',
+      header: t('files.colLocation'),
       render: (h) => (
         <span className="block truncate font-mono text-xs text-slate-500" title={parentPath(h.path)}>
           {parentPath(h.path)}
@@ -309,7 +311,7 @@ export function Files() {
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('files.colSize'),
       align: 'right',
       render: (h) => (
         <span className="tabular-nums">{h.type === 'dir' ? '—' : formatBytes(h.sizeBytes)}</span>
@@ -317,7 +319,7 @@ export function Files() {
     },
     {
       key: 'mtime',
-      header: 'Modified',
+      header: t('files.colModified'),
       render: (h) => <span className="text-xs text-slate-500">{formatDate(h.mtimeMs)}</span>,
     },
     {
@@ -330,20 +332,20 @@ export function Files() {
             <button
               className="btn-ghost h-8 w-8 p-0"
               onClick={() => setPreviewing({ name: h.name, path: h.path })}
-              title="Preview"
+              title={t('files.preview')}
             >
               <Eye className="h-4 w-4" />
             </button>
           )}
           {h.type === 'file' && (
-            <a className="btn-ghost h-8 w-8 p-0" href={api.downloadUrl(h.path)} title="Download">
+            <a className="btn-ghost h-8 w-8 p-0" href={api.downloadUrl(h.path)} title={t('files.download')}>
               <Download className="h-4 w-4" />
             </a>
           )}
           <button
             className="btn-ghost h-8 w-8 p-0 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"
             onClick={() => setToDelete({ name: h.name, isDir: h.type === 'dir', path: h.path })}
-            title="Delete"
+            title={t('common.delete')}
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -355,12 +357,12 @@ export function Files() {
   return (
     <div>
       <PageHeader
-        title="Files"
-        description="Browse, upload and manage files inside the jail"
+        title={t('files.title')}
+        description={t('files.description')}
         actions={
           <div className="flex gap-2">
             <button className="btn-secondary" onClick={() => setMkdirOpen(true)}>
-              <FolderPlus className="h-4 w-4" /> New folder
+              <FolderPlus className="h-4 w-4" /> {t('files.newFolder')}
             </button>
             <button
               className="btn-primary"
@@ -372,7 +374,7 @@ export function Files() {
               ) : (
                 <Upload className="h-4 w-4" />
               )}
-              Upload
+              {t('files.upload')}
             </button>
             <input
               ref={fileInputRef}
@@ -395,7 +397,7 @@ export function Files() {
           className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
           onClick={() => setPath(FILES_ROOT)}
         >
-          <HardDrive className="h-4 w-4" /> root
+          <HardDrive className="h-4 w-4" /> {t('files.root')}
         </button>
         {segments.map((seg, i) => {
           const target = '/' + segments.slice(0, i + 1).join('/');
@@ -427,14 +429,14 @@ export function Files() {
           className="input pl-9 pr-9"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={`Search in ${path}…`}
-          aria-label="Search files"
+          placeholder={t('files.searchIn', { path })}
+          aria-label={t('files.searchAria')}
         />
         {search && (
           <button
             className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
             onClick={() => setSearch('')}
-            title="Clear search"
+            title={t('files.clearSearch')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -443,15 +445,15 @@ export function Files() {
 
       {uploadMut.isError && (
         <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">
-          Upload failed:{' '}
-          {errMsg(uploadMut.error, 'unknown error')}
+          {t('files.uploadFailed')}{' '}
+          {errMsg(uploadMut.error, t('files.unknownError'))}
         </div>
       )}
 
       {uploadMut.isPending && (
         <div className="mb-3">
           <div className="mb-1 flex justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Uploading…</span>
+            <span>{t('files.uploading')}</span>
             <span className="tabular-nums">{uploadPct}%</span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
@@ -478,27 +480,26 @@ export function Files() {
       >
         {dragging && (
           <div className="pointer-events-none mb-3 flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-accent-400 bg-accent-50/60 py-6 text-sm font-medium text-accent-700 dark:bg-accent-500/10 dark:text-accent-300">
-            <Upload className="h-5 w-5" /> Drop files to upload to {path}
+            <Upload className="h-5 w-5" /> {t('files.dropToUpload', { path })}
           </div>
         )}
 
         {searching ? (
           searchQ.isLoading ? (
-            <LoadingState label={`Searching for “${query}”…`} />
+            <LoadingState label={t('files.searchingFor', { query })} />
           ) : searchQ.isError ? (
             <ErrorState error={searchQ.error} onRetry={() => searchQ.refetch()} />
           ) : (
             <>
               <div className="mb-2 text-sm text-slate-500 dark:text-slate-400">
-                {searchQ.data?.hits.length ?? 0} match
-                {(searchQ.data?.hits.length ?? 0) === 1 ? '' : 'es'} for “{query}”
-                {searchQ.data?.truncated && ' (showing first 500 — refine your query)'}
+                {t('files.matchesFor', { count: searchQ.data?.hits.length ?? 0, query })}
+                {searchQ.data?.truncated && ' ' + t('files.searchTruncated')}
               </div>
               <DataTable
                 columns={searchColumns}
                 rows={searchQ.data?.hits ?? []}
                 rowKey={(h) => h.path}
-                emptyMessage="No files or folders match your search."
+                emptyMessage={t('files.noSearchMatch')}
               />
             </>
           )
@@ -507,29 +508,29 @@ export function Files() {
             {selected.size > 0 && (
               <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-accent-50 px-3 py-2 text-sm dark:bg-accent-500/10">
                 <span className="font-medium text-slate-700 dark:text-slate-200">
-                  {selected.size} selected
+                  {t('files.selectedCount', { count: selected.size })}
                 </span>
                 <div className="flex-1" />
                 <button className="btn-secondary" onClick={() => setMoving(true)}>
-                  <FolderInput className="h-4 w-4" /> Move
+                  <FolderInput className="h-4 w-4" /> {t('files.move')}
                 </button>
                 <button className="btn-secondary" onClick={() => setCopying(true)}>
-                  <Copy className="h-4 w-4" /> Copy
+                  <Copy className="h-4 w-4" /> {t('files.copy')}
                 </button>
                 <button className="btn-secondary" onClick={downloadZip}>
-                  <FileArchive className="h-4 w-4" /> Download .zip
+                  <FileArchive className="h-4 w-4" /> {t('files.downloadZip')}
                 </button>
                 <button
                   className="btn-secondary text-red-600 dark:text-red-400"
                   onClick={() => setBulkDelete(true)}
                 >
-                  <Trash2 className="h-4 w-4" /> Delete
+                  <Trash2 className="h-4 w-4" /> {t('common.delete')}
                 </button>
                 <button
                   className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                   onClick={() => setSelected(new Set())}
                 >
-                  Clear
+                  {t('files.clear')}
                 </button>
               </div>
             )}
@@ -539,12 +540,12 @@ export function Files() {
                 className="mb-3 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-accent-600 dark:text-slate-400"
                 onClick={() => setPath(parentPath(path))}
               >
-                <ChevronRight className="h-4 w-4 rotate-180" /> Up one level
+                <ChevronRight className="h-4 w-4 rotate-180" /> {t('files.upOneLevel')}
               </button>
             )}
 
             {listQ.isLoading ? (
-              <LoadingState label="Listing directory…" />
+              <LoadingState label={t('files.listingDirectory')} />
             ) : listQ.isError ? (
               <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
             ) : (
@@ -552,7 +553,7 @@ export function Files() {
                 columns={columns}
                 rows={listQ.data?.entries ?? []}
                 rowKey={(e) => e.name}
-                emptyMessage="This folder is empty. Drag files here or use Upload."
+                emptyMessage={t('files.emptyFolder')}
               />
             )}
           </>
@@ -603,14 +604,9 @@ export function Files() {
 
       <ConfirmDialog
         open={bulkDelete}
-        title="Delete items"
-        message={
-          <>
-            Delete <strong>{selected.size}</strong> selected item{selected.size === 1 ? '' : 's'}?
-            This cannot be undone.
-          </>
-        }
-        confirmLabel="Delete"
+        title={t('files.deleteItemsTitle')}
+        message={t('files.deleteItemsMessage', { count: selected.size })}
+        confirmLabel={t('common.delete')}
         busy={bulkDeleteMut.isPending}
         onCancel={() => setBulkDelete(false)}
         onConfirm={() => bulkDeleteMut.mutate([...selected])}
@@ -618,14 +614,13 @@ export function Files() {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete item"
+        title={t('files.deleteItemTitle')}
         message={
-          <>
-            Delete <strong>{toDelete?.name}</strong>
-            {toDelete?.isDir ? ' and all of its contents' : ''}? This cannot be undone.
-          </>
+          toDelete?.isDir
+            ? t('files.deleteItemDir', { name: toDelete?.name ?? '' })
+            : t('files.deleteItemFile', { name: toDelete?.name ?? '' })
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={deleteMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -647,6 +642,7 @@ function PreviewModal({
   filePath: string;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const isPdf = /\.pdf$/i.test(name);
 
   // Text/markdown come back as JSON; PDFs are streamed and embedded directly.
@@ -660,7 +656,7 @@ function PreviewModal({
 
   const truncatedNote = q.data?.truncated && (
     <div className="mb-2 rounded-md bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
-      Showing the first 512 KiB — download the file for the full contents.
+      {t('files.previewTruncated')}
     </div>
   );
 
@@ -677,7 +673,7 @@ function PreviewModal({
       }
       footer={
         <a className="btn-secondary" href={api.downloadUrl(filePath)}>
-          <Download className="h-4 w-4" /> Download
+          <Download className="h-4 w-4" /> {t('files.download')}
         </a>
       }
     >
@@ -686,17 +682,17 @@ function PreviewModal({
           data={api.previewUrl(filePath)}
           type="application/pdf"
           className="h-[70vh] w-full rounded-lg bg-zinc-950"
-          aria-label={`Preview of ${name}`}
+          aria-label={t('files.previewOf', { name })}
         >
           <PreviewUnavailable
             filePath={filePath}
-            message="Your browser can't display this PDF inline. Download it to view."
+            message={t('files.pdfInlineUnavailable')}
           />
         </object>
       ) : q.isLoading ? (
-        <LoadingState label="Loading preview…" />
+        <LoadingState label={t('files.loadingPreview')} />
       ) : q.isError ? (
-        <PreviewUnavailable filePath={filePath} message={errMsg(q.error, "This file can't be previewed.")} />
+        <PreviewUnavailable filePath={filePath} message={errMsg(q.error, t('files.cannotPreview'))} />
       ) : q.data?.kind === 'markdown' ? (
         <div className="max-h-[70vh] overflow-auto">
           {truncatedNote}
@@ -715,18 +711,20 @@ function PreviewModal({
 }
 
 function PreviewUnavailable({ filePath, message }: { filePath: string; message: string }) {
+  const { t } = useT();
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-10 text-center">
       <FileWarning className="h-8 w-8 text-zinc-500" aria-hidden />
       <p className="max-w-sm text-sm text-zinc-400">{message}</p>
       <a className="btn-secondary" href={api.downloadUrl(filePath)}>
-        <Download className="h-4 w-4" /> Download instead
+        <Download className="h-4 w-4" /> {t('files.downloadInstead')}
       </a>
     </div>
   );
 }
 
 function MkdirModal({ basePath, onClose }: { basePath: string; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -738,14 +736,14 @@ function MkdirModal({ basePath, onClose }: { basePath: string; onClose: () => vo
       qc.invalidateQueries({ queryKey: ['files', basePath] });
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to create folder')),
+    onError: (e) => setError(errMsg(e, t('files.failedCreateFolder'))),
   });
 
   const onSubmit = () => {
     setError(null);
     const trimmed = name.trim();
     if (!trimmed || trimmed.includes('/')) {
-      setError('Enter a folder name without slashes.');
+      setError(t('files.errFolderNameSlashes'));
       return;
     }
     mut.mutate(trimmed);
@@ -756,30 +754,30 @@ function MkdirModal({ basePath, onClose }: { basePath: string; onClose: () => vo
       open
       onClose={onClose}
       size="sm"
-      title="New folder"
+      title={t('files.newFolder')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Creating…' : 'Create'}
+            {mut.isPending ? t('files.creating') : t('common.create')}
           </button>
         </>
       }
     >
-      <FormField label="Folder name" required error={error ?? undefined}>
+      <FormField label={t('files.folderNameLabel')} required error={error ?? undefined}>
         <input
           className="input"
           value={name}
           autoFocus
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !mut.isPending && onSubmit()}
-          placeholder="new-folder"
+          placeholder={t('files.folderNamePlaceholder')}
         />
       </FormField>
       <p className="text-xs text-slate-400">
-        Created inside <span className="font-mono">{basePath}</span>
+        {t('files.createdInside')} <span className="font-mono">{basePath}</span>
       </p>
     </Modal>
   );
@@ -791,18 +789,10 @@ function MkdirModal({ basePath, onClose }: { basePath: string; onClose: () => vo
 const TRANSFER = {
   move: {
     endpoint: '/files/rename',
-    verb: 'Move',
-    gerund: 'Moving…',
-    failure: 'Failed to move',
-    hint: 'The destination folder must already exist inside the jail.',
     forbidSameDir: true,
   },
   copy: {
     endpoint: '/files/copy',
-    verb: 'Copy',
-    gerund: 'Copying…',
-    failure: 'Failed to copy',
-    hint: "The destination folder must already exist inside the jail. Existing files won't be overwritten.",
     forbidSameDir: false,
   },
 } as const;
@@ -820,7 +810,24 @@ function TransferModal({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t } = useT();
   const cfg = TRANSFER[op];
+  const labels =
+    op === 'move'
+      ? {
+          verb: t('files.move'),
+          gerund: t('files.moving'),
+          failure: t('files.failedMove'),
+          hint: t('files.moveHint'),
+          title: t('files.moveTitle', { count: names.length }),
+        }
+      : {
+          verb: t('files.copy'),
+          gerund: t('files.copying'),
+          failure: t('files.failedCopy'),
+          hint: t('files.copyHint'),
+          title: t('files.copyTitle', { count: names.length }),
+        };
   const qc = useQueryClient();
   const [dest, setDest] = useState(basePath);
   const [error, setError] = useState<string | null>(null);
@@ -837,18 +844,18 @@ function TransferModal({
       qc.invalidateQueries({ queryKey: ['files', target] });
       onDone();
     },
-    onError: (e) => setError(errMsg(e, cfg.failure)),
+    onError: (e) => setError(errMsg(e, labels.failure)),
   });
 
   const onSubmit = () => {
     setError(null);
     const target = dest.trim().replace(/\/+$/, '') || FILES_ROOT;
     if (!target.startsWith('/')) {
-      setError('Enter an absolute destination path.');
+      setError(t('files.errAbsoluteDest'));
       return;
     }
     if (cfg.forbidSameDir && target === basePath.replace(/\/+$/, '')) {
-      setError('Choose a different destination folder.');
+      setError(t('files.errDifferentDest'));
       return;
     }
     mut.mutate(target);
@@ -859,19 +866,19 @@ function TransferModal({
       open
       onClose={onClose}
       size="sm"
-      title={`${cfg.verb} ${names.length} item${names.length === 1 ? '' : 's'}`}
+      title={labels.title}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? cfg.gerund : cfg.verb}
+            {mut.isPending ? labels.gerund : labels.verb}
           </button>
         </>
       }
     >
-      <FormField label="Destination folder" required error={error ?? undefined}>
+      <FormField label={t('files.destinationFolder')} required error={error ?? undefined}>
         <input
           className="input font-mono"
           value={dest}
@@ -881,7 +888,7 @@ function TransferModal({
           placeholder="/mnt/…"
         />
       </FormField>
-      <p className="text-xs text-slate-400">{cfg.hint}</p>
+      <p className="text-xs text-slate-400">{labels.hint}</p>
     </Modal>
   );
 }
@@ -895,6 +902,7 @@ function RenameModal({
   entry: FileEntry;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [name, setName] = useState(entry.name);
   const [error, setError] = useState<string | null>(null);
@@ -909,14 +917,14 @@ function RenameModal({
       qc.invalidateQueries({ queryKey: ['files', basePath] });
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to rename')),
+    onError: (e) => setError(errMsg(e, t('files.failedRename'))),
   });
 
   const onSubmit = () => {
     setError(null);
     const trimmed = name.trim();
     if (!trimmed || trimmed.includes('/')) {
-      setError('Enter a name without slashes.');
+      setError(t('files.errNameSlashes'));
       return;
     }
     if (trimmed === entry.name) {
@@ -931,19 +939,19 @@ function RenameModal({
       open
       onClose={onClose}
       size="sm"
-      title={`Rename ${entry.name}`}
+      title={t('files.renameTitle', { name: entry.name })}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Renaming…' : 'Rename'}
+            {mut.isPending ? t('files.renaming') : t('files.rename')}
           </button>
         </>
       }
     >
-      <FormField label="New name" required error={error ?? undefined}>
+      <FormField label={t('files.newName')} required error={error ?? undefined}>
         <input
           className="input"
           value={name}

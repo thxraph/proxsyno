@@ -17,6 +17,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SubmitError } from '../components/SubmitError';
 import { EmptyState, ErrorState, LoadingState } from '../components/states';
+import { useT } from '../lib/i18n';
 
 // The `.recycle` bin lives directly under each SMB share's path.
 function recycleRootOf(share: SmbShare): string {
@@ -24,6 +25,7 @@ function recycleRootOf(share: SmbShare): string {
 }
 
 export function RecycleBin() {
+  const { t } = useT();
   const qc = useQueryClient();
   const [shareName, setShareName] = useState<string | null>(null);
   const [path, setPath] = useState<string | null>(null);
@@ -73,13 +75,13 @@ export function RecycleBin() {
       return api.post<void>('/files/rename', { from, to });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['recycle', activePath] }),
-    onError: (e) => setActionError(errMsg(e, 'Failed to restore')),
+    onError: (e) => setActionError(errMsg(e, t('files.failedRestore'))),
   });
 
   const deleteMut = useMutation({
     mutationFn: (target: string) => api.post<void>('/files/delete', { path: target }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['recycle', activePath] }),
-    onError: (e) => setActionError(errMsg(e, 'Failed to delete')),
+    onError: (e) => setActionError(errMsg(e, t('files.failedDelete'))),
   });
 
   const emptyMut = useMutation({
@@ -88,7 +90,7 @@ export function RecycleBin() {
       setPath(recycleRoot);
       qc.invalidateQueries({ queryKey: ['recycle'] });
     },
-    onError: (e) => setActionError(errMsg(e, 'Failed to empty bin')),
+    onError: (e) => setActionError(errMsg(e, t('files.failedEmptyBin'))),
   });
 
   const selectShare = (s: SmbShare) => {
@@ -106,7 +108,7 @@ export function RecycleBin() {
   const columns: Column<FileEntry>[] = [
     {
       key: 'name',
-      header: 'Name',
+      header: t('files.colName'),
       render: (e) => {
         const isDir = e.type === 'dir';
         const Icon = isDir ? Folder : FileIcon;
@@ -130,7 +132,7 @@ export function RecycleBin() {
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('files.colSize'),
       align: 'right',
       render: (e) => (
         <span className="tabular-nums">{e.type === 'dir' ? '—' : formatBytes(e.sizeBytes)}</span>
@@ -138,7 +140,7 @@ export function RecycleBin() {
     },
     {
       key: 'mtime',
-      header: 'Deleted',
+      header: t('files.colDeleted'),
       render: (e) => <span className="text-xs text-slate-500">{formatDate(e.mtimeMs)}</span>,
     },
     {
@@ -154,7 +156,7 @@ export function RecycleBin() {
               restoreMut.mutate(e);
             }}
             disabled={restoreMut.isPending}
-            title="Restore"
+            title={t('files.restore')}
           >
             <RotateCcw className="h-4 w-4" />
           </button>
@@ -164,7 +166,7 @@ export function RecycleBin() {
               setActionError(null);
               setToDelete(e);
             }}
-            title="Delete forever"
+            title={t('files.deleteForever')}
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -176,8 +178,8 @@ export function RecycleBin() {
   return (
     <div>
       <PageHeader
-        title="Recycle Bin"
-        description="Restore or permanently remove files deleted from your shares"
+        title={t('files.recycleBinTitle')}
+        description={t('files.recycleBinDescription')}
         actions={
           share && (
             <button
@@ -193,21 +195,21 @@ export function RecycleBin() {
               ) : (
                 <Trash2 className="h-4 w-4" />
               )}
-              Empty bin
+              {t('files.emptyBin')}
             </button>
           )
         }
       />
 
       {sharesQ.isLoading ? (
-        <LoadingState label="Loading shares…" />
+        <LoadingState label={t('files.loadingShares')} />
       ) : sharesQ.isError ? (
         <ErrorState error={sharesQ.error} onRetry={() => sharesQ.refetch()} />
       ) : recycleShares.length === 0 ? (
         <EmptyState
           icon={Trash2}
-          title="No recycle bins"
-          message="No shares have a recycle bin. Enable it per-share in Shares to keep deleted files recoverable."
+          title={t('files.noRecycleBinsTitle')}
+          message={t('files.noRecycleBinsMessage')}
         />
       ) : (
         <>
@@ -266,14 +268,14 @@ export function RecycleBin() {
               className="mb-3 inline-flex items-center gap-2 text-sm text-slate-500 hover:text-accent-600 dark:text-slate-400"
               onClick={() => setPath(parentPath(activePath!))}
             >
-              <ChevronRight className="h-4 w-4 rotate-180" /> Up one level
+              <ChevronRight className="h-4 w-4 rotate-180" /> {t('files.upOneLevel')}
             </button>
           )}
 
           {listQ.isLoading ? (
-            <LoadingState label="Listing bin…" />
+            <LoadingState label={t('files.listingBin')} />
           ) : (listQ.data?.entries.length ?? 0) === 0 ? (
-            <EmptyState icon={Trash2} title="Recycle bin is empty" />
+            <EmptyState icon={Trash2} title={t('files.recycleBinEmpty')} />
           ) : (
             <DataTable
               columns={columns}
@@ -286,14 +288,13 @@ export function RecycleBin() {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete forever"
+        title={t('files.deleteForever')}
         message={
-          <>
-            Permanently delete <strong>{toDelete?.name}</strong>
-            {toDelete?.type === 'dir' ? ' and all of its contents' : ''}? This cannot be undone.
-          </>
+          toDelete?.type === 'dir'
+            ? t('files.deleteForeverDir', { name: toDelete?.name ?? '' })
+            : t('files.deleteForeverFile', { name: toDelete?.name ?? '' })
         }
-        confirmLabel="Delete forever"
+        confirmLabel={t('files.deleteForever')}
         busy={deleteMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -305,14 +306,9 @@ export function RecycleBin() {
 
       <ConfirmDialog
         open={emptyOpen}
-        title="Empty recycle bin"
-        message={
-          <>
-            Permanently delete everything in <strong>{share?.name}</strong>'s recycle bin? This
-            cannot be undone.
-          </>
-        }
-        confirmLabel="Empty bin"
+        title={t('files.emptyRecycleBinTitle')}
+        message={t('files.emptyBinMessage', { name: share?.name ?? '' })}
+        confirmLabel={t('files.emptyBin')}
         busy={emptyMut.isPending}
         onCancel={() => setEmptyOpen(false)}
         onConfirm={async () => {

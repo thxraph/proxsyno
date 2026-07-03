@@ -6,6 +6,7 @@ import type { User } from '../../lib/types';
 import { api } from '../../api/client';
 import { useLogout } from '../../hooks/useAuth';
 import { useSystemWs } from '../../hooks/useSystemWs';
+import { useT } from '../../lib/i18n';
 import { LoadingState } from '../states';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLauncherApps, APP_MAP } from './appRegistry';
@@ -14,6 +15,7 @@ import { useLauncherApps, APP_MAP } from './appRegistry';
 // a time with a back-to-home bar. No windows, drag, or resize — those don't work
 // on touch. Reuses the exact same app components as the desktop window bodies.
 export function MobileShell({ me }: { me: User }) {
+  const { t } = useT();
   const apps = useLauncherApps();
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
@@ -34,11 +36,11 @@ export function MobileShell({ me }: { me: User }) {
           <button
             type="button"
             onClick={() => setActiveKey(null)}
-            aria-label="Back to home"
+            aria-label={t('shell.backToHome')}
             className="flex h-10 items-center gap-1 rounded-lg px-2 text-zinc-300 transition-colors active:bg-zinc-800"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden />
-            <span className="text-sm">Home</span>
+            <span className="text-sm">{t('shell.home')}</span>
           </button>
           <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
             <Icon className="h-4 w-4 shrink-0 text-orange-400" aria-hidden />
@@ -48,7 +50,7 @@ export function MobileShell({ me }: { me: User }) {
           <div className="h-10 w-16 shrink-0" aria-hidden />
         </header>
         <main className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-3 pb-safe">
-          <Suspense fallback={<LoadingState label="Loading…" />}>
+          <Suspense fallback={<LoadingState label={t('common.loading')} />}>
             <Body />
           </Suspense>
         </main>
@@ -68,6 +70,7 @@ function MobileHome({
   apps: ReturnType<typeof useLauncherApps>;
   onOpen: (key: string) => void;
 }) {
+  const { t } = useT();
   const navigate = useNavigate();
   const logout = useLogout();
   const { sample } = useSystemWs();
@@ -108,11 +111,11 @@ function MobileHome({
           prox<span className="text-orange-400">syno</span>
         </span>
         <div className="flex flex-1 items-center justify-end gap-3 text-xs text-zinc-400">
-          <span className="flex items-center gap-1 tabular-nums" title="CPU usage">
+          <span className="flex items-center gap-1 tabular-nums" title={t('shell.cpuUsage')}>
             <Cpu className="h-3.5 w-3.5 text-orange-400" aria-hidden />
             {cpuPct.toFixed(0)}%
           </span>
-          <span className="flex items-center gap-1 tabular-nums" title="Memory usage">
+          <span className="flex items-center gap-1 tabular-nums" title={t('shell.memoryUsage')}>
             <MemoryStick className="h-3.5 w-3.5 text-orange-400" aria-hidden />
             {memPct.toFixed(0)}%
           </span>
@@ -145,17 +148,19 @@ function MobileHome({
       <footer className="relative flex h-14 shrink-0 items-center justify-between border-t border-zinc-800 bg-zinc-900/90 px-4 backdrop-blur">
         <div className="leading-tight">
           <p className="text-sm font-medium text-zinc-200">{me.name}</p>
-          <p className="text-[10px] text-zinc-500">{me.isAdmin ? 'Administrator' : 'User'}</p>
+          <p className="text-[10px] text-zinc-500">
+            {me.isAdmin ? t('shell.administrator') : t('shell.user')}
+          </p>
         </div>
         <div className="relative">
           <button
             type="button"
             onClick={() => setSessionOpen((v) => !v)}
-            aria-label="Session menu"
+            aria-label={t('shell.sessionMenu')}
             className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-zinc-300 transition-colors active:bg-zinc-800"
           >
             <UserCircle2 className="h-5 w-5" aria-hidden />
-            Session
+            {t('shell.session')}
           </button>
 
           {sessionOpen && (
@@ -174,7 +179,7 @@ function MobileHome({
                       }}
                       className="flex w-full items-center gap-2.5 rounded px-2.5 py-3 text-sm text-zinc-300 transition-colors active:bg-rose-500 active:text-white"
                     >
-                      <Power className="h-4 w-4" aria-hidden /> Shut down
+                      <Power className="h-4 w-4" aria-hidden /> {t('shell.shutDown')}
                     </button>
                     <button
                       type="button"
@@ -184,7 +189,7 @@ function MobileHome({
                       }}
                       className="flex w-full items-center gap-2.5 rounded px-2.5 py-3 text-sm text-zinc-300 transition-colors active:bg-zinc-800"
                     >
-                      <RotateCcw className="h-4 w-4" aria-hidden /> Restart
+                      <RotateCcw className="h-4 w-4" aria-hidden /> {t('shell.restart')}
                     </button>
                     <div className="my-1 h-px bg-zinc-800" />
                   </>
@@ -198,7 +203,7 @@ function MobileHome({
                   disabled={logout.isPending}
                   className="flex w-full items-center gap-2.5 rounded px-2.5 py-3 text-sm text-zinc-300 transition-colors active:bg-zinc-800 disabled:opacity-50"
                 >
-                  <LogOut className="h-4 w-4" aria-hidden /> Log out
+                  <LogOut className="h-4 w-4" aria-hidden /> {t('shell.logOut')}
                 </button>
               </div>
             </>
@@ -209,13 +214,11 @@ function MobileHome({
       <ConfirmDialog
         open={powerAction !== null}
         destructive
-        title={powerAction === 'shutdown' ? 'Shut down host' : 'Restart host'}
+        title={powerAction === 'shutdown' ? t('shell.shutDownHost') : t('shell.restartHost')}
         message={
-          powerAction === 'shutdown'
-            ? 'Power off the physical host now? All VMs and containers will be stopped and the machine will need to be powered back on manually.'
-            : 'Restart the physical host now? All VMs and containers will be stopped and this connection will drop until it comes back up.'
+          powerAction === 'shutdown' ? t('shell.shutDownConfirm') : t('shell.restartConfirm')
         }
-        confirmLabel={powerAction === 'shutdown' ? 'Shut down' : 'Restart'}
+        confirmLabel={powerAction === 'shutdown' ? t('shell.shutDown') : t('shell.restart')}
         busy={powerMut.isPending}
         onCancel={() => setPowerAction(null)}
         onConfirm={() => powerAction && powerMut.mutate(powerAction)}

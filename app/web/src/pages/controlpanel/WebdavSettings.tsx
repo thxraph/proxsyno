@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, FolderOpen, Info, Network } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/Badge';
+import { useT } from '../../lib/i18n';
 
 // The WebDAV mount is always available behind the same PAM login. This panel is
 // purely informational: it surfaces the connection URL (derived from the current
@@ -9,6 +10,7 @@ import { Badge } from '../../components/Badge';
 const MOUNT = '/webdav';
 
 function CopyField({ value }: { value: string }) {
+  const { t } = useT();
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex items-stretch gap-px overflow-hidden rounded-lg bg-zinc-800">
@@ -23,14 +25,14 @@ function CopyField({ value }: { value: string }) {
           setTimeout(() => setCopied(false), 1500);
         }}
         className="flex items-center gap-1.5 bg-zinc-900 px-3 text-xs font-medium text-zinc-300 transition-colors hover:text-orange-400"
-        title="Copy to clipboard"
+        title={t('controlpanel.copyToClipboard')}
       >
         {copied ? (
           <Check className="h-4 w-4 text-emerald-400" aria-hidden />
         ) : (
           <Copy className="h-4 w-4" aria-hidden />
         )}
-        {copied ? 'Copied' : 'Copy'}
+        {copied ? t('controlpanel.copied') : t('controlpanel.copy')}
       </button>
     </div>
   );
@@ -65,6 +67,7 @@ function ClientCard({
 }
 
 export function WebdavSettings() {
+  const { t } = useT();
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const url = `${origin}${MOUNT}`;
   const isHttps = origin.startsWith('https');
@@ -73,57 +76,56 @@ export function WebdavSettings() {
     <div className="max-w-2xl">
       <PageHeader
         title="WebDAV"
-        description="Mount your shared files as a network drive over HTTP(S)"
+        description={t('controlpanel.webdavDescription')}
       />
 
       <div className="card mb-4 p-5">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-            <Network className="h-4 w-4 text-zinc-400" aria-hidden /> Connection
+            <Network className="h-4 w-4 text-zinc-400" aria-hidden /> {t('controlpanel.connection')}
           </h3>
-          <Badge tone="success">Enabled</Badge>
+          <Badge tone="success">{t('common.enabled')}</Badge>
         </div>
 
         <p className="mb-2 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-          WebDAV address
+          {t('controlpanel.webdavAddress')}
         </p>
         <CopyField value={url} />
 
         <p className="mt-3 flex items-start gap-2 text-xs text-zinc-500">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          Sign in with your proxsyno username and password. Admins get read-write; viewer accounts
-          are read-only. Accounts with two-factor authentication enabled can’t use WebDAV.
-          {!isHttps && ' Because this is a plain-HTTP server, credentials are sent unencrypted — enable TLS before using WebDAV across an untrusted network.'}
+          {t('controlpanel.webdavSignInNote')}
+          {!isHttps && ' ' + t('controlpanel.webdavHttpWarning')}
         </p>
       </div>
 
       <div className="card p-5">
         <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <FolderOpen className="h-4 w-4 text-zinc-400" aria-hidden /> How to connect
+          <FolderOpen className="h-4 w-4 text-zinc-400" aria-hidden /> {t('controlpanel.howToConnect')}
         </h3>
         <div className="grid gap-5 sm:grid-cols-2">
           <ClientCard
             title="macOS Finder"
-            steps={['Finder → Go → Connect to Server (⌘K)', { code: url }, 'Enter your credentials']}
+            steps={[t('controlpanel.finderStep1'), { code: url }, t('controlpanel.finderStep3')]}
           />
           <ClientCard
             title="Windows Explorer"
             steps={[
-              'This PC → Map network drive',
+              t('controlpanel.explorerStep1'),
               { code: url },
-              'Check “Connect using different credentials”',
+              t('controlpanel.explorerStep3'),
             ]}
           />
           <ClientCard
             title="Linux (GNOME Files)"
-            steps={['Other Locations → Connect to Server', { code: url.replace(/^http/, 'dav') }]}
+            steps={[t('controlpanel.linuxStep1'), { code: url.replace(/^http/, 'dav') }]}
           />
           <ClientCard
             title="rclone"
             steps={[
-              'rclone config → new remote → webdav',
+              t('controlpanel.rcloneStep1'),
               { code: `url = ${url}` },
-              'vendor = other, set user/pass',
+              t('controlpanel.rcloneStep3'),
             ]}
           />
         </div>

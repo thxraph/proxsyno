@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { Maximize2, Minus, Minimize2, X } from 'lucide-react';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { LoadingState } from '../states';
 import { APP_MAP } from './appRegistry';
 import { useWindows, type WindowState } from './windowManager';
@@ -39,6 +40,7 @@ type Gesture =
 // gesture, so the same move/up handlers (shared across the titlebar and every
 // resize handle) can read the active gesture and update the window's bounds.
 export function AppWindow({ win }: { win: WindowState }) {
+  const { t } = useT();
   const { focus, move, resize, minimize, toggleMaximize, close } = useWindows();
   const gesture = useRef<Gesture | null>(null);
 
@@ -163,17 +165,17 @@ export function AppWindow({ win }: { win: WindowState }) {
           {win.title}
         </span>
         <div className="flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
-          <TitleButton label="Minimize" onClick={() => minimize(win.id)}>
+          <TitleButton label={t('shell.minimize')} onClick={() => minimize(win.id)}>
             <Minus className="h-3.5 w-3.5" aria-hidden />
           </TitleButton>
-          <TitleButton label={win.maximized ? 'Restore' : 'Maximize'} onClick={() => toggleMaximize(win.id)}>
+          <TitleButton label={win.maximized ? t('shell.restore') : t('shell.maximize')} onClick={() => toggleMaximize(win.id)}>
             {win.maximized ? (
               <Minimize2 className="h-3 w-3" aria-hidden />
             ) : (
               <Maximize2 className="h-3 w-3" aria-hidden />
             )}
           </TitleButton>
-          <TitleButton label="Close" danger onClick={() => close(win.id)}>
+          <TitleButton label={t('common.close')} danger onClick={() => close(win.id)}>
             <X className="h-3.5 w-3.5" aria-hidden />
           </TitleButton>
         </div>
@@ -181,7 +183,7 @@ export function AppWindow({ win }: { win: WindowState }) {
 
       {/* Body */}
       <div className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-4">
-        <Suspense fallback={<LoadingState label="Loading…" />}>{body}</Suspense>
+        <Suspense fallback={<LoadingState label={t('common.loading')} />}>{body}</Suspense>
       </div>
 
       {/* Resize handles (hidden when maximized) */}
