@@ -6,6 +6,7 @@ import { api, errMsg, wsUrl } from '../../api/client';
 import { Badge } from '../../components/Badge';
 import { cx } from '../../lib/format';
 import { downloadBlob } from '../../lib/download';
+import { useT } from '../../lib/i18n';
 
 type Status = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -18,6 +19,7 @@ type Status = 'connecting' | 'connected' | 'disconnected' | 'error';
 // socket's `open` event, so it must own the socket from the start — hence the
 // separate REST mint rather than a control frame on the socket.
 export function GuestConsole({ guest }: { guest: Guest }) {
+  const { t } = useT();
   const screenRef = useRef<HTMLDivElement | null>(null);
   const rfbRef = useRef<RFB | null>(null);
   const [status, setStatus] = useState<Status>('connecting');
@@ -61,7 +63,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
       } catch (err) {
         if (!disposed) {
           setStatus('error');
-          setErrorMsg(err instanceof Error ? err.message : 'Failed to open console');
+          setErrorMsg(err instanceof Error ? err.message : t('guest.openConsoleError'));
         }
         return;
       }
@@ -74,7 +76,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
       } catch (err) {
         if (!disposed) {
           setStatus('error');
-          setErrorMsg(err instanceof Error ? err.message : 'noVNC init failed');
+          setErrorMsg(err instanceof Error ? err.message : t('guest.novncInitError'));
         }
         return;
       }
@@ -91,21 +93,21 @@ export function GuestConsole({ guest }: { guest: Guest }) {
         if (disposed) return;
         const clean = (e.detail as { clean?: boolean } | undefined)?.clean;
         setStatus('disconnected');
-        if (!clean) setErrorMsg('Connection lost');
+        if (!clean) setErrorMsg(t('guest.connectionLost'));
       });
       rfb.addEventListener('securityfailure', (e: CustomEvent) => {
         clearTimer();
         if (disposed) return;
         const reason = (e.detail as { reason?: string } | undefined)?.reason;
         setStatus('error');
-        setErrorMsg(reason ? `Authentication failed: ${reason}` : 'Authentication failed');
+        setErrorMsg(reason ? t('guest.authFailedReason', { reason }) : t('guest.authFailed'));
       });
 
       // Surface a stuck handshake instead of showing "Connecting…" forever.
       timeout = setTimeout(() => {
         if (disposed) return;
         setStatus('error');
-        setErrorMsg('Timed out connecting to the console (no response from the server).');
+        setErrorMsg(t('guest.consoleTimeout'));
         try {
           rfb?.disconnect();
         } catch {
@@ -146,7 +148,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
       });
       downloadBlob(vv, filename, 'application/x-virt-viewer');
     } catch (err) {
-      setSpiceErr(errMsg(err, 'Failed to start SPICE'));
+      setSpiceErr(errMsg(err, t('guest.spiceError')));
     } finally {
       setSpiceBusy(false);
     }
@@ -159,7 +161,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <MonitorPlay className="h-4 w-4 text-slate-400" aria-hidden />
-          <span className="text-sm font-medium text-slate-900 dark:text-slate-50">Console</span>
+          <span className="text-sm font-medium text-slate-900 dark:text-slate-50">{t('guest.tabConsole')}</span>
           <ConsoleStatusBadge status={status} />
         </div>
         <div className="flex gap-2">
@@ -177,13 +179,13 @@ export function GuestConsole({ guest }: { guest: Guest }) {
               className="btn-secondary"
               onClick={openSpice}
               disabled={spiceBusy}
-              title="Download a .vv file to open in your native SPICE client (virt-viewer / remote-viewer)"
+              title={t('guest.spiceTitle')}
             >
-              <ExternalLink className="h-4 w-4" /> {spiceBusy ? 'Opening…' : 'Open in SPICE'}
+              <ExternalLink className="h-4 w-4" /> {spiceBusy ? t('guest.opening') : t('guest.openSpice')}
             </button>
           )}
           <button type="button" className="btn-secondary" onClick={reconnect}>
-            <RefreshCw className="h-4 w-4" /> Reconnect
+            <RefreshCw className="h-4 w-4" /> {t('guest.reconnect')}
           </button>
         </div>
       </div>
@@ -199,14 +201,14 @@ export function GuestConsole({ guest }: { guest: Guest }) {
         {overlay && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70 px-6 text-center text-sm">
             {status === 'connecting' ? (
-              <span className="text-slate-300">Connecting to console…</span>
+              <span className="text-slate-300">{t('guest.connectingConsole')}</span>
             ) : (
               <div className="space-y-3">
                 <p className={cx(status === 'error' ? 'text-rose-400' : 'text-slate-300')}>
-                  {errorMsg ?? (status === 'error' ? 'Console error' : 'Disconnected')}
+                  {errorMsg ?? (status === 'error' ? t('guest.consoleErrorMsg') : t('guest.disconnectedMsg'))}
                 </p>
                 <button type="button" className="btn-secondary mx-auto" onClick={reconnect}>
-                  <RefreshCw className="h-4 w-4" /> Reconnect
+                  <RefreshCw className="h-4 w-4" /> {t('guest.reconnect')}
                 </button>
               </div>
             )}
@@ -218,14 +220,15 @@ export function GuestConsole({ guest }: { guest: Guest }) {
 }
 
 function ConsoleStatusBadge({ status }: { status: Status }) {
+  const { t } = useT();
   switch (status) {
     case 'connected':
-      return <Badge tone="success">connected</Badge>;
+      return <Badge tone="success">{t('guest.badgeConnected')}</Badge>;
     case 'connecting':
-      return <Badge tone="warning">connecting…</Badge>;
+      return <Badge tone="warning">{t('guest.badgeConnecting')}</Badge>;
     case 'error':
-      return <Badge tone="danger">error</Badge>;
+      return <Badge tone="danger">{t('guest.badgeError')}</Badge>;
     default:
-      return <Badge tone="neutral">disconnected</Badge>;
+      return <Badge tone="neutral">{t('guest.badgeDisconnected')}</Badge>;
   }
 }

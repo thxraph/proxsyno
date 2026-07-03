@@ -7,6 +7,7 @@ import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useT } from '../../lib/i18n';
 import { Banner, IconBtn, TabHeader, Toggle, bool01, errMsg, str, type PveRow } from './util';
 
 const HA_STATES = ['started', 'stopped', 'ignored', 'disabled'];
@@ -23,6 +24,7 @@ export function HaTab() {
 /* ---------- HA resources ---------- */
 
 function ResourcesSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['dc', 'ha', 'resources'],
@@ -39,7 +41,7 @@ function ResourcesSection() {
   const columns: Column<PveRow>[] = [
     {
       key: 'sid',
-      header: 'Resource',
+      header: t('datacenter.resource'),
       render: (r) => (
         <span className="flex items-center gap-2 font-mono text-xs text-zinc-100">
           <HeartPulse className="h-3.5 w-3.5 text-zinc-500" aria-hidden />
@@ -47,17 +49,17 @@ function ResourcesSection() {
         </span>
       ),
     },
-    { key: 'state', header: 'State', render: (r) => <Badge tone={str(r.state) === 'started' ? 'success' : 'neutral'}>{str(r.state) || 'started'}</Badge> },
-    { key: 'group', header: 'Group', render: (r) => str(r.group) || '—' },
-    { key: 'max_restart', header: 'Max restart', align: 'right', render: (r) => <span className="tabular-nums">{str(r.max_restart) || '1'}</span> },
-    { key: 'max_relocate', header: 'Max relocate', align: 'right', render: (r) => <span className="tabular-nums">{str(r.max_relocate) || '1'}</span> },
+    { key: 'state', header: t('datacenter.state'), render: (r) => <Badge tone={str(r.state) === 'started' ? 'success' : 'neutral'}>{str(r.state) || 'started'}</Badge> },
+    { key: 'group', header: t('datacenter.group'), render: (r) => str(r.group) || '—' },
+    { key: 'max_restart', header: t('datacenter.maxRestart'), align: 'right', render: (r) => <span className="tabular-nums">{str(r.max_restart) || '1'}</span> },
+    { key: 'max_relocate', header: t('datacenter.maxRelocate'), align: 'right', render: (r) => <span className="tabular-nums">{str(r.max_relocate) || '1'}</span> },
     {
       key: 'actions',
       header: '',
       align: 'right',
       render: (r) => (
         <div className="flex justify-end">
-          <IconBtn title="Remove" icon={Trash2} danger onClick={() => setToDelete(r)} />
+          <IconBtn title={t('common.remove')} icon={Trash2} danger onClick={() => setToDelete(r)} />
         </div>
       ),
     },
@@ -66,25 +68,25 @@ function ResourcesSection() {
   return (
     <div>
       <TabHeader
-        title="HA resources"
+        title={t('datacenter.haResourcesTitle')}
         icon={HeartPulse}
         actions={
           <button className="btn-primary" onClick={() => setAdding(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Add resource
+            <Plus className="h-4 w-4" aria-hidden /> {t('datacenter.addResource')}
           </button>
         }
       />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(r) => str(r.sid)} emptyMessage={q.isPending ? 'Loading…' : 'No HA-managed resources.'} />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(r) => str(r.sid)} emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noHaResources')} />
       )}
       {adding && <ResourceAddModal onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!toDelete}
-        title="Remove HA resource"
-        message={<>Stop managing <strong>{str(toDelete?.sid)}</strong> with HA?</>}
-        confirmLabel="Remove"
+        title={t('datacenter.removeHaResourceTitle')}
+        message={<>{t('datacenter.removeHaResourceMsgPre')}<strong>{str(toDelete?.sid)}</strong>{t('datacenter.removeHaResourceMsgPost')}</>}
+        confirmLabel={t('common.remove')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => { if (!toDelete) return; await delMut.mutateAsync(str(toDelete.sid)); setToDelete(null); }}
@@ -94,6 +96,7 @@ function ResourcesSection() {
 }
 
 function ResourceAddModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const groupsQ = useQuery({ queryKey: ['dc', 'ha', 'groups'], queryFn: () => pve.get<PveRow[]>('/pve/cluster/ha/groups') });
 
@@ -112,12 +115,12 @@ function ResourceAddModal({ onClose }: { onClose: () => void }) {
       return pve.post('/pve/cluster/ha/resources', payload);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['dc', 'ha', 'resources'] }); onClose(); },
-    onError: (e) => setError(errMsg(e, 'Failed to add HA resource')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedAddHaResource'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!/^\d+$/.test(vmid.trim())) return setError('Enter a numeric VMID.');
+    if (!/^\d+$/.test(vmid.trim())) return setError(t('datacenter.enterNumericVmid'));
     mut.mutate();
   };
 
@@ -125,46 +128,46 @@ function ResourceAddModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title="Add HA resource"
+      title={t('datacenter.addHaResourceTitle')}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : 'Add'}
+            {mut.isPending ? t('common.saving') : t('common.add')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Type">
+        <FormField label={t('datacenter.type')}>
           <select className="input" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
-            <option value="vm">VM</option>
-            <option value="ct">Container</option>
+            <option value="vm">{t('datacenter.vmLabel')}</option>
+            <option value="ct">{t('datacenter.containerLabel')}</option>
           </select>
         </FormField>
-        <FormField label="VMID" required>
+        <FormField label={t('datacenter.vmid')} required>
           <input className="input" value={vmid} onChange={(e) => setVmid(e.target.value)} placeholder="100" />
         </FormField>
       </div>
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Requested state">
+        <FormField label={t('datacenter.requestedState')}>
           <select className="input" value={state} onChange={(e) => setState(e.target.value)}>
             {HA_STATES.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
         </FormField>
-        <FormField label="HA group" hint="Optional.">
+        <FormField label={t('datacenter.haGroup')} hint={t('datacenter.optional')}>
           <select className="input" value={group} onChange={(e) => setGroup(e.target.value)}>
-            <option value="">none</option>
+            <option value="">{t('datacenter.none')}</option>
             {(groupsQ.data ?? []).map((g) => (
               <option key={str(g.group)} value={str(g.group)}>{str(g.group)}</option>
             ))}
           </select>
         </FormField>
       </div>
-      <FormField label="Comment">
+      <FormField label={t('datacenter.comment')}>
         <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
       </FormField>
       {/* TODO: max_restart / max_relocate tuning. */}
@@ -175,6 +178,7 @@ function ResourceAddModal({ onClose }: { onClose: () => void }) {
 /* ---------- HA groups ---------- */
 
 function GroupsSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['dc', 'ha', 'groups'], queryFn: () => pve.get<PveRow[]>('/pve/cluster/ha/groups') });
   const [adding, setAdding] = useState(false);
@@ -188,7 +192,7 @@ function GroupsSection() {
   const columns: Column<PveRow>[] = [
     {
       key: 'group',
-      header: 'Group',
+      header: t('datacenter.group'),
       render: (g) => (
         <span className="flex items-center gap-2 font-medium text-zinc-100">
           <Users className="h-4 w-4 text-zinc-500" aria-hidden />
@@ -196,16 +200,16 @@ function GroupsSection() {
         </span>
       ),
     },
-    { key: 'nodes', header: 'Nodes', render: (g) => <span className="font-mono text-xs text-zinc-400">{str(g.nodes)}</span> },
-    { key: 'restricted', header: 'Restricted', render: (g) => (bool01(g.restricted) ? 'yes' : 'no') },
-    { key: 'nofailback', header: 'No failback', render: (g) => (bool01(g.nofailback) ? 'yes' : 'no') },
+    { key: 'nodes', header: t('datacenter.nodes'), render: (g) => <span className="font-mono text-xs text-zinc-400">{str(g.nodes)}</span> },
+    { key: 'restricted', header: t('datacenter.restricted'), render: (g) => (bool01(g.restricted) ? t('common.yes') : t('common.no')) },
+    { key: 'nofailback', header: t('datacenter.noFailback'), render: (g) => (bool01(g.nofailback) ? t('common.yes') : t('common.no')) },
     {
       key: 'actions',
       header: '',
       align: 'right',
       render: (g) => (
         <div className="flex justify-end">
-          <IconBtn title="Remove" icon={Trash2} danger onClick={() => setToDelete(g)} />
+          <IconBtn title={t('common.remove')} icon={Trash2} danger onClick={() => setToDelete(g)} />
         </div>
       ),
     },
@@ -214,25 +218,25 @@ function GroupsSection() {
   return (
     <div>
       <TabHeader
-        title="HA groups"
+        title={t('datacenter.haGroupsTitle')}
         icon={Users}
         actions={
           <button className="btn-primary" onClick={() => setAdding(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Add group
+            <Plus className="h-4 w-4" aria-hidden /> {t('datacenter.addGroup')}
           </button>
         }
       />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(g) => str(g.group)} emptyMessage={q.isPending ? 'Loading…' : 'No HA groups.'} />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(g) => str(g.group)} emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noHaGroups')} />
       )}
       {adding && <GroupAddModal onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!toDelete}
-        title="Remove HA group"
-        message={<>Delete HA group <strong>{str(toDelete?.group)}</strong>?</>}
-        confirmLabel="Remove"
+        title={t('datacenter.removeHaGroupTitle')}
+        message={<>{t('datacenter.removeHaGroupMsgPre')}<strong>{str(toDelete?.group)}</strong>{t('datacenter.removeHaGroupMsgPost')}</>}
+        confirmLabel={t('common.remove')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => { if (!toDelete) return; await delMut.mutateAsync(str(toDelete.group)); setToDelete(null); }}
@@ -242,6 +246,7 @@ function GroupsSection() {
 }
 
 function GroupAddModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [group, setGroup] = useState('');
   const [nodes, setNodes] = useState('');
@@ -258,13 +263,13 @@ function GroupAddModal({ onClose }: { onClose: () => void }) {
         nofailback: nofailback ? 1 : 0,
       }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['dc', 'ha', 'groups'] }); onClose(); },
-    onError: (e) => setError(errMsg(e, 'Failed to add HA group')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedAddHaGroup'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!group.trim()) return setError('A group ID is required.');
-    if (!nodes.trim()) return setError('At least one node is required.');
+    if (!group.trim()) return setError(t('datacenter.groupIdRequired'));
+    if (!nodes.trim()) return setError(t('datacenter.nodeRequired'));
     mut.mutate();
   };
 
@@ -272,26 +277,26 @@ function GroupAddModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title="Add HA group"
+      title={t('datacenter.addHaGroupTitle')}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : 'Add'}
+            {mut.isPending ? t('common.saving') : t('common.add')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
-      <FormField label="Group ID" required>
+      <FormField label={t('datacenter.groupId')} required>
         <input className="input" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="primary" />
       </FormField>
-      <FormField label="Nodes" required hint="Comma-separated, optional priority: node1:2, node2:1.">
+      <FormField label={t('datacenter.nodes')} required hint={t('datacenter.haNodesHint')}>
         <input className="input" value={nodes} onChange={(e) => setNodes(e.target.value)} placeholder="pve1, pve2" />
       </FormField>
       <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
-        <Toggle label="Restricted" checked={restricted} onChange={setRestricted} />
-        <Toggle label="No failback" checked={nofailback} onChange={setNofailback} />
+        <Toggle label={t('datacenter.restricted')} checked={restricted} onChange={setRestricted} />
+        <Toggle label={t('datacenter.noFailback')} checked={nofailback} onChange={setNofailback} />
       </div>
     </Modal>
   );

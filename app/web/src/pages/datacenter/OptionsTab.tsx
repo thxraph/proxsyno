@@ -3,13 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save, SlidersHorizontal } from 'lucide-react';
 import { pve } from '../../api/client';
 import { FormField } from '../../components/FormField';
+import { useT } from '../../lib/i18n';
 import { Banner, QueryGate, TabHeader, str, type PveRow } from './util';
 
 // Common datacenter options surfaced as editable fields (Proxmox returns many more).
 interface OptField {
   key: string;
-  label: string;
-  hint?: string;
+  labelKey: string;
+  hintKey?: string;
   options?: string[]; // present => <select>
 }
 
@@ -17,17 +18,18 @@ const KEYBOARD = ['', 'en-us', 'en-gb', 'de', 'de-ch', 'fr', 'fr-be', 'fr-ca', '
 const CONSOLE = ['', 'applet', 'vv', 'html5', 'xtermjs'];
 
 const FIELDS: OptField[] = [
-  { key: 'keyboard', label: 'Keyboard layout', options: KEYBOARD },
-  { key: 'console', label: 'Default console viewer', options: CONSOLE },
-  { key: 'language', label: 'Web UI language', hint: 'e.g. en, de — blank for browser default.' },
-  { key: 'email_from', label: 'Email from address' },
-  { key: 'http_proxy', label: 'HTTP proxy', hint: 'http://host:port' },
-  { key: 'mac_prefix', label: 'MAC address prefix' },
-  { key: 'migration', label: 'Migration settings', hint: 'Property string, e.g. type=secure,network=10.0.0.0/24.' },
-  { key: 'bwlimit', label: 'Bandwidth limits', hint: 'Property string, e.g. migration=100000,restore=50000.' },
+  { key: 'keyboard', labelKey: 'optKeyboard', options: KEYBOARD },
+  { key: 'console', labelKey: 'optConsole', options: CONSOLE },
+  { key: 'language', labelKey: 'optLanguage', hintKey: 'optLanguageHint' },
+  { key: 'email_from', labelKey: 'optEmailFrom' },
+  { key: 'http_proxy', labelKey: 'optHttpProxy', hintKey: 'optHttpProxyHint' },
+  { key: 'mac_prefix', labelKey: 'optMacPrefix' },
+  { key: 'migration', labelKey: 'optMigration', hintKey: 'optMigrationHint' },
+  { key: 'bwlimit', labelKey: 'optBwlimit', hintKey: 'optBwlimitHint' },
 ];
 
 export function OptionsTab() {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['dc', 'options'],
     queryFn: () => pve.get<PveRow>('/pve/cluster/options'),
@@ -35,8 +37,8 @@ export function OptionsTab() {
 
   return (
     <div>
-      <TabHeader title="Datacenter options" icon={SlidersHorizontal} />
-      <QueryGate query={q} loading="Loading options…">
+      <TabHeader title={t('datacenter.optionsTitle')} icon={SlidersHorizontal} />
+      <QueryGate query={q} loading={t('datacenter.loadingOptions')}>
         {(data) => <OptionsForm initial={data} />}
       </QueryGate>
     </div>
@@ -44,6 +46,7 @@ export function OptionsTab() {
 }
 
 function OptionsForm({ initial }: { initial: PveRow }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [values, setValues] = useState<Record<string, string>>(() => {
     const v: Record<string, string> = {};
@@ -71,7 +74,7 @@ function OptionsForm({ initial }: { initial: PveRow }) {
       setSaved(true);
       qc.invalidateQueries({ queryKey: ['dc', 'options'] });
     },
-    onError: (e) => setError(e instanceof Error ? e.message : 'Failed to save options'),
+    onError: (e) => setError(e instanceof Error ? e.message : t('datacenter.failedSaveOptions')),
   });
 
   const set = (k: string, val: string) => {
@@ -82,14 +85,18 @@ function OptionsForm({ initial }: { initial: PveRow }) {
   return (
     <div className="card max-w-2xl p-5">
       {error && <Banner tone="error">{error}</Banner>}
-      {saved && <Banner tone="success">Options saved.</Banner>}
+      {saved && <Banner tone="success">{t('datacenter.optionsSaved')}</Banner>}
 
       {FIELDS.map((f) => (
-        <FormField key={f.key} label={f.label} hint={f.hint}>
+        <FormField
+          key={f.key}
+          label={t(`datacenter.${f.labelKey}`)}
+          hint={f.hintKey ? t(`datacenter.${f.hintKey}`) : undefined}
+        >
           {f.options ? (
             <select className="input" value={values[f.key]} onChange={(e) => set(f.key, e.target.value)}>
               {f.options.map((o) => (
-                <option key={o} value={o}>{o || '(default)'}</option>
+                <option key={o} value={o}>{o || t('datacenter.optDefault')}</option>
               ))}
             </select>
           ) : (
@@ -100,7 +107,7 @@ function OptionsForm({ initial }: { initial: PveRow }) {
 
       <div className="mt-2 flex justify-end">
         <button className="btn-primary" onClick={() => { setError(null); mut.mutate(); }} disabled={mut.isPending}>
-          <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save options'}
+          <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('datacenter.saveOptions')}
         </button>
       </div>
     </div>

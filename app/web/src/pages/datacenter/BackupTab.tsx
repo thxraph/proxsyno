@@ -7,6 +7,7 @@ import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useT } from '../../lib/i18n';
 import {
   Banner,
   IconBtn,
@@ -23,6 +24,7 @@ const COMPRESS = ['0', 'gzip', 'lzo', 'zstd'];
 type Selection = 'all' | 'include' | 'exclude';
 
 export function BackupTab() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['dc', 'backup'],
@@ -41,7 +43,7 @@ export function BackupTab() {
   const columns: Column<PveRow>[] = [
     {
       key: 'schedule',
-      header: 'Schedule',
+      header: t('datacenter.schedule'),
       render: (j) => (
         <span className="flex items-center gap-2 font-mono text-xs text-zinc-100">
           <Clock className="h-3.5 w-3.5 text-zinc-500" aria-hidden />
@@ -49,27 +51,28 @@ export function BackupTab() {
         </span>
       ),
     },
-    { key: 'storage', header: 'Storage', render: (j) => str(j.storage) },
+    { key: 'storage', header: t('datacenter.tabStorage'), render: (j) => str(j.storage) },
     {
       key: 'selection',
-      header: 'Selection',
+      header: t('datacenter.selection'),
       render: (j) => {
-        if (bool01(j.all) && str(j.exclude)) return <Badge tone="warning">all except {str(j.exclude)}</Badge>;
-        if (bool01(j.all)) return <Badge tone="info">all guests</Badge>;
+        if (bool01(j.all) && str(j.exclude))
+          return <Badge tone="warning">{t('datacenter.allExcept', { ids: str(j.exclude) })}</Badge>;
+        if (bool01(j.all)) return <Badge tone="info">{t('datacenter.allGuests')}</Badge>;
         if (str(j.vmid)) return <span className="text-xs text-zinc-400">{str(j.vmid)}</span>;
-        if (str(j.pool)) return <Badge tone="neutral">pool: {str(j.pool)}</Badge>;
+        if (str(j.pool)) return <Badge tone="neutral">{t('datacenter.poolBadge', { pool: str(j.pool) })}</Badge>;
         return <span className="text-xs text-zinc-500">—</span>;
       },
     },
-    { key: 'mode', header: 'Mode', render: (j) => <Badge tone="neutral">{str(j.mode) || 'snapshot'}</Badge> },
+    { key: 'mode', header: t('datacenter.mode'), render: (j) => <Badge tone="neutral">{str(j.mode) || 'snapshot'}</Badge> },
     {
       key: 'enabled',
-      header: 'Enabled',
+      header: t('common.enabled'),
       render: (j) =>
         bool01(j.enabled) || j.enabled === undefined ? (
-          <Badge tone="success">enabled</Badge>
+          <Badge tone="success">{t('common.enabled')}</Badge>
         ) : (
-          <Badge tone="neutral">disabled</Badge>
+          <Badge tone="neutral">{t('common.disabled')}</Badge>
         ),
     },
     {
@@ -78,8 +81,8 @@ export function BackupTab() {
       align: 'right',
       render: (j) => (
         <div className="flex justify-end gap-1">
-          <IconBtn title="Edit" icon={Pencil} onClick={() => setEditing(j)} />
-          <IconBtn title="Delete" icon={Trash2} danger onClick={() => setToDelete(j)} />
+          <IconBtn title={t('common.edit')} icon={Pencil} onClick={() => setEditing(j)} />
+          <IconBtn title={t('common.delete')} icon={Trash2} danger onClick={() => setToDelete(j)} />
         </div>
       ),
     },
@@ -88,17 +91,17 @@ export function BackupTab() {
   return (
     <div>
       <TabHeader
-        title="Backup jobs"
+        title={t('datacenter.backupTabTitle')}
         icon={Archive}
         actions={
           <button className="btn-primary" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Add job
+            <Plus className="h-4 w-4" aria-hidden /> {t('datacenter.addJob')}
           </button>
         }
       />
 
       {q.isPending ? (
-        <DataTable columns={columns} rows={[]} rowKey={() => ''} emptyMessage="Loading…" />
+        <DataTable columns={columns} rows={[]} rowKey={() => ''} emptyMessage={t('common.loading')} />
       ) : q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
@@ -106,7 +109,7 @@ export function BackupTab() {
           columns={columns}
           rows={q.data ?? []}
           rowKey={(j) => str(j.id)}
-          emptyMessage="No backup jobs scheduled."
+          emptyMessage={t('datacenter.noBackupJobs')}
         />
       )}
 
@@ -122,13 +125,15 @@ export function BackupTab() {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete backup job"
+        title={t('datacenter.deleteBackupTitle')}
         message={
           <>
-            Delete the backup job scheduled <strong>{str(toDelete?.schedule)}</strong>?
+            {t('datacenter.deleteBackupMsgPre')}
+            <strong>{str(toDelete?.schedule)}</strong>
+            {t('datacenter.deleteBackupMsgPost')}
           </>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -149,6 +154,7 @@ function initialSelection(row: PveRow | null): Selection {
 }
 
 function BackupFormModal({ existing, onClose }: { existing: PveRow | null; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!existing;
 
@@ -180,14 +186,14 @@ function BackupFormModal({ existing, onClose }: { existing: PveRow | null; onClo
       qc.invalidateQueries({ queryKey: ['dc', 'backup'] });
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to save backup job')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedSaveBackup'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!schedule.trim()) return setError('A schedule is required.');
-    if (!effectiveStorage) return setError('A backup-capable storage is required.');
-    if (selection !== 'all' && !vmids.trim()) return setError('Enter at least one VMID.');
+    if (!schedule.trim()) return setError(t('datacenter.scheduleRequired'));
+    if (!effectiveStorage) return setError(t('datacenter.backupStorageRequired'));
+    if (selection !== 'all' && !vmids.trim()) return setError(t('datacenter.enterVmid'));
 
     const payload: Record<string, unknown> = {
       schedule: schedule.trim(),
@@ -218,31 +224,27 @@ function BackupFormModal({ existing, onClose }: { existing: PveRow | null; onClo
       open
       onClose={onClose}
       size="lg"
-      title={isEdit ? 'Edit backup job' : 'Add backup job'}
+      title={isEdit ? t('datacenter.editBackupTitle') : t('datacenter.addBackupTitle')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('datacenter.saveChanges') : t('common.create')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
 
-      <FormField
-        label="Schedule"
-        required
-        hint="systemd calendar event, e.g. 'mon..fri 02:00' or '*-*-* 02:00:00'."
-      >
+      <FormField label={t('datacenter.schedule')} required hint={t('datacenter.scheduleHint')}>
         <input className="input" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
       </FormField>
 
-      <FormField label="Target storage" required>
+      <FormField label={t('datacenter.targetStorage')} required>
         <select className="input" value={effectiveStorage} onChange={(e) => setStorage(e.target.value)}>
-          {backupStores.length === 0 && <option value="">No backup-capable storage</option>}
+          {backupStores.length === 0 && <option value="">{t('datacenter.noBackupStorage')}</option>}
           {backupStores.map((s) => (
             <option key={str(s.storage)} value={str(s.storage)}>
               {str(s.storage)}
@@ -251,20 +253,20 @@ function BackupFormModal({ existing, onClose }: { existing: PveRow | null; onClo
         </select>
       </FormField>
 
-      <FormField label="Guest selection">
+      <FormField label={t('datacenter.guestSelection')}>
         <select
           className="input"
           value={selection}
           onChange={(e) => setSelection(e.target.value as Selection)}
         >
-          <option value="all">All guests</option>
-          <option value="include">Only selected (include)</option>
-          <option value="exclude">All except selected (exclude)</option>
+          <option value="all">{t('datacenter.selAll')}</option>
+          <option value="include">{t('datacenter.selInclude')}</option>
+          <option value="exclude">{t('datacenter.selExclude')}</option>
         </select>
       </FormField>
 
       {selection !== 'all' && (
-        <FormField label="VMIDs" required hint="Comma-separated, e.g. 100, 101, 102.">
+        <FormField label={t('datacenter.vmids')} required hint={t('datacenter.vmidsHint')}>
           <input
             className="input"
             value={vmids}
@@ -275,7 +277,7 @@ function BackupFormModal({ existing, onClose }: { existing: PveRow | null; onClo
       )}
 
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Mode">
+        <FormField label={t('datacenter.mode')}>
           <select className="input" value={mode} onChange={(e) => setMode(e.target.value)}>
             {MODES.map((m) => (
               <option key={m} value={m}>
@@ -284,18 +286,18 @@ function BackupFormModal({ existing, onClose }: { existing: PveRow | null; onClo
             ))}
           </select>
         </FormField>
-        <FormField label="Compression">
+        <FormField label={t('datacenter.compression')}>
           <select className="input" value={compress} onChange={(e) => setCompress(e.target.value)}>
             {COMPRESS.map((c) => (
               <option key={c} value={c}>
-                {c === '0' ? 'none' : c}
+                {c === '0' ? t('datacenter.compressNone') : c}
               </option>
             ))}
           </select>
         </FormField>
       </div>
 
-      <Toggle label="Enabled" checked={enabled} onChange={setEnabled} />
+      <Toggle label={t('common.enabled')} checked={enabled} onChange={setEnabled} />
       {/* TODO: mailto / notification target, retention (prune-backups), per-pool selection. */}
     </Modal>
   );

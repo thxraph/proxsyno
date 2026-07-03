@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Globe, LocateFixed, Save } from 'lucide-react';
 import { pve, errMsg } from '../../api/client';
 import { formatUnix } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { FormField } from '../../components/FormField';
 import { ErrorState, LoadingState } from '../../components/states';
 import { str, type PveObj } from './util';
@@ -39,6 +40,7 @@ export function DnsTimeTab({ node }: { node: string }) {
 }
 
 function DnsCard({ node }: { node: string }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['node', 'dns', node],
@@ -72,30 +74,30 @@ function DnsCard({ node }: { node: string }) {
       return pve.put(`/pve/nodes/${node}/dns`, params);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['node', 'dns', node] }),
-    onError: (e) => setError(errMsg(e, 'Failed to save DNS settings')),
+    onError: (e) => setError(errMsg(e, t('node.failSaveDns'))),
   });
 
   return (
     <div className="card p-4">
-      <CardHeader icon={Globe} title="DNS" />
+      <CardHeader icon={Globe} title={t('node.dns')} />
       {q.isLoading ? (
-        <LoadingState label="Reading DNS configuration…" />
+        <LoadingState label={t('node.readingDns')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
         <div className="max-w-lg">
           {error && <SaveError message={error} />}
-          <FormField label="Search domain">
+          <FormField label={t('node.searchDomain')}>
             <input className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="example.com" />
           </FormField>
-          <FormField label="DNS server 1">
+          <FormField label={t('node.dnsServer1')}>
             <input className="input" value={dns1} onChange={(e) => setDns1(e.target.value)} placeholder="1.1.1.1" />
           </FormField>
-          <FormField label="DNS server 2">
-            <input className="input" value={dns2} onChange={(e) => setDns2(e.target.value)} placeholder="optional" />
+          <FormField label={t('node.dnsServer2')}>
+            <input className="input" value={dns2} onChange={(e) => setDns2(e.target.value)} placeholder={t('node.optional')} />
           </FormField>
-          <FormField label="DNS server 3">
-            <input className="input" value={dns3} onChange={(e) => setDns3(e.target.value)} placeholder="optional" />
+          <FormField label={t('node.dnsServer3')}>
+            <input className="input" value={dns3} onChange={(e) => setDns3(e.target.value)} placeholder={t('node.optional')} />
           </FormField>
           <button
             className="btn-primary"
@@ -105,7 +107,7 @@ function DnsCard({ node }: { node: string }) {
             }}
             disabled={mut.isPending}
           >
-            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save DNS'}
+            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('node.saveDns')}
           </button>
         </div>
       )}
@@ -114,6 +116,7 @@ function DnsCard({ node }: { node: string }) {
 }
 
 function TimeCard({ node }: { node: string }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['node', 'time', node],
@@ -134,7 +137,7 @@ function TimeCard({ node }: { node: string }) {
   const mut = useMutation({
     mutationFn: () => pve.put(`/pve/nodes/${node}/time`, { timezone }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['node', 'time', node] }),
-    onError: (e) => setError(errMsg(e, 'Failed to save timezone')),
+    onError: (e) => setError(errMsg(e, t('node.failSaveTimezone'))),
   });
 
   const localtime = q.data ? Number(q.data.localtime) : undefined;
@@ -149,18 +152,18 @@ function TimeCard({ node }: { node: string }) {
 
   return (
     <div className="card p-4">
-      <CardHeader icon={Clock} title="Time" />
+      <CardHeader icon={Clock} title={t('node.time')} />
       {q.isLoading ? (
-        <LoadingState label="Reading time configuration…" />
+        <LoadingState label={t('node.readingTime')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
         <div className="max-w-lg">
           {error && <SaveError message={error} />}
           <p className="mb-3 text-sm text-zinc-400">
-            Node local time: <span className="font-mono text-zinc-200">{localStr}</span>
+            {t('node.nodeLocalTime')} <span className="font-mono text-zinc-200">{localStr}</span>
           </p>
-          <FormField label="Timezone" hint="Pick an IANA timezone, or autodetect this browser's.">
+          <FormField label={t('node.timezone')} hint={t('node.timezoneHint')}>
             <div className="flex gap-2">
               <select
                 className="input flex-1"
@@ -180,9 +183,9 @@ function TimeCard({ node }: { node: string }) {
                   setError(null);
                   setTimezone(detectTimezone());
                 }}
-                title="Set to this browser's timezone"
+                title={t('node.autodetectTitle')}
               >
-                <LocateFixed className="h-4 w-4" aria-hidden /> Autodetect
+                <LocateFixed className="h-4 w-4" aria-hidden /> {t('node.autodetect')}
               </button>
             </div>
           </FormField>
@@ -194,7 +197,7 @@ function TimeCard({ node }: { node: string }) {
             }}
             disabled={mut.isPending || !timezone}
           >
-            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? 'Saving…' : 'Save timezone'}
+            <Save className="h-4 w-4" aria-hidden /> {mut.isPending ? t('common.saving') : t('node.saveTimezone')}
           </button>
         </div>
       )}

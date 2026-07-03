@@ -7,9 +7,11 @@ import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useT } from '../../lib/i18n';
 import { Banner, IconBtn, TabHeader, Toggle, bool01, errMsg, str, type PveRow } from './util';
 
 export function ReplicationTab() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['dc', 'replication'],
@@ -28,7 +30,7 @@ export function ReplicationTab() {
   const columns: Column<PveRow>[] = [
     {
       key: 'id',
-      header: 'Job',
+      header: t('datacenter.job'),
       render: (r) => (
         <span className="flex items-center gap-2 font-mono text-xs text-zinc-100">
           <Copy className="h-3.5 w-3.5 text-zinc-500" aria-hidden />
@@ -36,14 +38,14 @@ export function ReplicationTab() {
         </span>
       ),
     },
-    { key: 'guest', header: 'Guest', render: (r) => str(r.guest) || '—' },
-    { key: 'target', header: 'Target', render: (r) => <Badge tone="info">{str(r.target)}</Badge> },
-    { key: 'schedule', header: 'Schedule', render: (r) => <span className="font-mono text-xs text-zinc-400">{str(r.schedule) || '*/15'}</span> },
-    { key: 'rate', header: 'Rate', render: (r) => <span className="text-xs text-zinc-400">{str(r.rate) ? `${str(r.rate)} MB/s` : '—'}</span> },
+    { key: 'guest', header: t('datacenter.guest'), render: (r) => str(r.guest) || '—' },
+    { key: 'target', header: t('datacenter.target'), render: (r) => <Badge tone="info">{str(r.target)}</Badge> },
+    { key: 'schedule', header: t('datacenter.schedule'), render: (r) => <span className="font-mono text-xs text-zinc-400">{str(r.schedule) || '*/15'}</span> },
+    { key: 'rate', header: t('datacenter.rate'), render: (r) => <span className="text-xs text-zinc-400">{str(r.rate) ? `${str(r.rate)} MB/s` : '—'}</span> },
     {
       key: 'enabled',
-      header: 'Enabled',
-      render: (r) => (bool01(r.disable) ? <Badge tone="neutral">disabled</Badge> : <Badge tone="success">enabled</Badge>),
+      header: t('common.enabled'),
+      render: (r) => (bool01(r.disable) ? <Badge tone="neutral">{t('common.disabled')}</Badge> : <Badge tone="success">{t('common.enabled')}</Badge>),
     },
     {
       key: 'actions',
@@ -51,8 +53,8 @@ export function ReplicationTab() {
       align: 'right',
       render: (r) => (
         <div className="flex justify-end gap-1">
-          <IconBtn title="Edit" icon={Pencil} onClick={() => setEditing(r)} />
-          <IconBtn title="Delete" icon={Trash2} danger onClick={() => setToDelete(r)} />
+          <IconBtn title={t('common.edit')} icon={Pencil} onClick={() => setEditing(r)} />
+          <IconBtn title={t('common.delete')} icon={Trash2} danger onClick={() => setToDelete(r)} />
         </div>
       ),
     },
@@ -61,27 +63,27 @@ export function ReplicationTab() {
   return (
     <div>
       <TabHeader
-        title="Replication jobs"
+        title={t('datacenter.replicationTabTitle')}
         icon={Copy}
         actions={
           <button className="btn-primary" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Add job
+            <Plus className="h-4 w-4" aria-hidden /> {t('datacenter.addJob')}
           </button>
         }
       />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(r) => str(r.id)} emptyMessage={q.isPending ? 'Loading…' : 'No replication jobs.'} />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(r) => str(r.id)} emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noReplicationJobs')} />
       )}
       {(creating || editing) && (
         <ReplicationFormModal existing={editing} onClose={() => { setCreating(false); setEditing(null); }} />
       )}
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete replication job"
-        message={<>Delete replication job <strong>{str(toDelete?.id)}</strong>?</>}
-        confirmLabel="Delete"
+        title={t('datacenter.deleteReplicationTitle')}
+        message={<>{t('datacenter.deleteReplicationMsgPre')}<strong>{str(toDelete?.id)}</strong>{t('datacenter.deleteReplicationMsgPost')}</>}
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => { if (!toDelete) return; await delMut.mutateAsync(str(toDelete.id)); setToDelete(null); }}
@@ -91,6 +93,7 @@ export function ReplicationTab() {
 }
 
 function ReplicationFormModal({ existing, onClose }: { existing: PveRow | null; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!existing;
 
@@ -108,13 +111,13 @@ function ReplicationFormModal({ existing, onClose }: { existing: PveRow | null; 
         ? pve.put(`/pve/cluster/replication/${encodeURIComponent(id)}`, payload)
         : pve.post('/pve/cluster/replication', payload),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['dc', 'replication'] }); onClose(); },
-    onError: (e) => setError(errMsg(e, 'Failed to save replication job')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedSaveReplication'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!isEdit && !/^\d+-\d+$/.test(id.trim())) return setError('Job ID must be <vmid>-<number>, e.g. 100-0.');
-    if (!target.trim()) return setError('A target node is required.');
+    if (!isEdit && !/^\d+-\d+$/.test(id.trim())) return setError(t('datacenter.jobIdFormat'));
+    if (!target.trim()) return setError(t('datacenter.targetNodeRequired'));
     const payload: Record<string, unknown> = {
       target: target.trim(),
       schedule: schedule.trim(),
@@ -133,37 +136,37 @@ function ReplicationFormModal({ existing, onClose }: { existing: PveRow | null; 
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `Edit replication · ${id}` : 'Add replication job'}
+      title={isEdit ? t('datacenter.editReplicationTitle', { id }) : t('datacenter.addReplicationTitle')}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('datacenter.saveChanges') : t('common.create')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Job ID" required={!isEdit} hint="<vmid>-<number>, e.g. 100-0.">
+        <FormField label={t('datacenter.jobId')} required={!isEdit} hint={t('datacenter.jobIdHint')}>
           <input className="input" value={id} disabled={isEdit} onChange={(e) => setId(e.target.value)} placeholder="100-0" />
         </FormField>
-        <FormField label="Target node" required>
+        <FormField label={t('datacenter.targetNode')} required>
           <input className="input" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="pve2" />
         </FormField>
       </div>
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Schedule" hint="systemd calendar event.">
+        <FormField label={t('datacenter.schedule')} hint={t('datacenter.scheduleHintSimple')}>
           <input className="input" value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*/15" />
         </FormField>
-        <FormField label="Rate limit (MB/s)" hint="Blank = unlimited.">
+        <FormField label={t('datacenter.rateLimit')} hint={t('datacenter.rateLimitHint')}>
           <input className="input" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="10" />
         </FormField>
       </div>
-      <FormField label="Comment">
+      <FormField label={t('datacenter.comment')}>
         <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
       </FormField>
-      <Toggle label="Enabled" checked={enabled} onChange={setEnabled} />
+      <Toggle label={t('common.enabled')} checked={enabled} onChange={setEnabled} />
     </Modal>
   );
 }

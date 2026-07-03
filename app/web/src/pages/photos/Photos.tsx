@@ -6,6 +6,7 @@ import { cx } from '../../lib/format';
 import { FILES_ROOT, parentPath } from '../../lib/paths';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
+import { useT } from '../../lib/i18n';
 import { Breadcrumb, PhotoGrid } from './PhotoGrid';
 import { PhotoTimeline } from './PhotoTimeline';
 import { Lightbox } from './Lightbox';
@@ -17,19 +18,20 @@ const thumbUrl = (p: string) => `${API}/photos/thumb?path=${encodeURIComponent(p
 const rawUrl = (p: string) => `${API}/photos/raw?path=${encodeURIComponent(p)}`;
 
 type Filter = 'all' | 'image' | 'video';
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'image', label: 'Photos' },
-  { key: 'video', label: 'Videos' },
+const FILTERS: { key: Filter; labelKey: string }[] = [
+  { key: 'all', labelKey: 'media.all' },
+  { key: 'image', labelKey: 'media.filterPhotos' },
+  { key: 'video', labelKey: 'media.filterVideos' },
 ];
 
 type View = 'grid' | 'timeline';
-const VIEWS: { key: View; label: string; Icon: typeof LayoutGrid }[] = [
-  { key: 'grid', label: 'Grid', Icon: LayoutGrid },
-  { key: 'timeline', label: 'Timeline', Icon: CalendarRange },
+const VIEWS: { key: View; labelKey: string; Icon: typeof LayoutGrid }[] = [
+  { key: 'grid', labelKey: 'media.viewGrid', Icon: LayoutGrid },
+  { key: 'timeline', labelKey: 'media.viewTimeline', Icon: CalendarRange },
 ];
 
 export function Photos() {
+  const { t } = useT();
   const qc = useQueryClient();
   const [path, setPath] = useState(FILES_ROOT);
   const [filter, setFilter] = useState<Filter>('all');
@@ -74,7 +76,7 @@ export function Photos() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-lg font-semibold text-zinc-100">
-          <ImageIcon className="h-5 w-5 text-accent-400" aria-hidden /> Photos
+          <ImageIcon className="h-5 w-5 text-accent-400" aria-hidden /> {t('media.photosTitle')}
         </h1>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
@@ -88,9 +90,9 @@ export function Photos() {
                     ? 'bg-accent-500 font-medium text-white'
                     : 'text-zinc-400 hover:text-zinc-100',
                 )}
-                title={`${v.label} view`}
+                title={t('media.viewTitle', { view: t(v.labelKey) })}
               >
-                <v.Icon className="h-4 w-4" aria-hidden /> {v.label}
+                <v.Icon className="h-4 w-4" aria-hidden /> {t(v.labelKey)}
               </button>
             ))}
           </div>
@@ -106,7 +108,7 @@ export function Photos() {
                     : 'text-zinc-400 hover:text-zinc-100',
                 )}
               >
-                {f.label}
+                {t(f.labelKey)}
               </button>
             ))}
           </div>
@@ -120,13 +122,13 @@ export function Photos() {
             className="inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-accent-400"
             onClick={() => navigate(parentPath(path))}
           >
-            <ChevronRight className="h-4 w-4 rotate-180" aria-hidden /> Up one level
+            <ChevronRight className="h-4 w-4 rotate-180" aria-hidden /> {t('media.upOneLevel')}
           </button>
         )}
       </div>
 
       {listQ.isLoading ? (
-        <LoadingState label="Loading gallery…" />
+        <LoadingState label={t('media.loadingGallery')} />
       ) : listQ.isError ? (
         <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
       ) : view === 'timeline' ? (
@@ -164,14 +166,14 @@ export function Photos() {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete media"
+        title={t('media.deleteMediaTitle')}
         message={
           <>
-            Delete <strong>{toDelete?.name}</strong>? This permanently removes the file and cannot
-            be undone.
+            {t('media.deleteMediaPre')} <strong>{toDelete?.name}</strong>
+            {t('media.deleteMediaPost')}
           </>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={deleteMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {

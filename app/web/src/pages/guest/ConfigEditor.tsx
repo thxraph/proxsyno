@@ -8,6 +8,7 @@ import { Toggle } from '../Shares';
 import { ErrorState, LoadingState } from '../../components/states';
 import { cx } from '../../lib/format';
 import { guestBase, guestKey, cfgStr, cfgBool } from './util';
+import { useT } from '../../lib/i18n';
 
 export interface FieldDef {
   key: string;
@@ -27,6 +28,7 @@ interface ConfigEditorProps {
 }
 
 export function ConfigEditor({ guest, fields, renderExtra }: ConfigEditorProps) {
+  const { t } = useT();
   const qc = useQueryClient();
   const cfgQ = useQuery({
     queryKey: guestKey(guest, 'config'),
@@ -62,10 +64,10 @@ export function ConfigEditor({ guest, fields, renderExtra }: ConfigEditorProps) 
       setDraft({});
       qc.invalidateQueries({ queryKey: guestKey(guest, 'config') });
     },
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to save config')),
+    onError: (e) => setSubmitError(errMsg(e, t('guest.saveConfigError'))),
   });
 
-  if (cfgQ.isLoading) return <LoadingState label="Loading config…" />;
+  if (cfgQ.isLoading) return <LoadingState label={t('guest.loadingConfig')} />;
   if (cfgQ.isError) return <ErrorState error={cfgQ.error} onRetry={() => cfgQ.refetch()} />;
 
   return (
@@ -87,7 +89,7 @@ export function ConfigEditor({ guest, fields, renderExtra }: ConfigEditorProps) 
               />
             ) : f.kind === 'select' ? (
               <select className="input" value={value(f.key)} onChange={(e) => set(f.key, e.target.value)}>
-                <option value="">Default</option>
+                <option value="">{t('guest.defaultOption')}</option>
                 {(f.options ?? []).map((o) => (
                   <option key={o} value={o}>
                     {o}
@@ -117,7 +119,7 @@ export function ConfigEditor({ guest, fields, renderExtra }: ConfigEditorProps) 
           }}
         >
           <Save className="h-4 w-4" />
-          {mut.isPending ? 'Saving…' : dirty ? 'Save changes' : 'No changes'}
+          {mut.isPending ? t('common.saving') : dirty ? t('guest.saveChanges') : t('guest.noChanges')}
         </button>
       </div>
 

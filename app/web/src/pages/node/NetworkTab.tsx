@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Network, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { pve, errMsg } from '../../api/client';
+import { useT } from '../../lib/i18n';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
@@ -23,6 +24,7 @@ const TYPE_TONE: Record<string, Parameters<typeof Badge>[0]['tone']> = {
 };
 
 export function NetworkTab({ node }: { node: string }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['node', 'network', node],
@@ -55,29 +57,29 @@ export function NetworkTab({ node }: { node: string }) {
   const columns: Column<PveObj>[] = [
     {
       key: 'iface',
-      header: 'Interface',
+      header: t('node.colInterface'),
       render: (i) => (
         <span className="flex items-center gap-2 font-mono text-xs text-zinc-200">
           <Network className="h-3.5 w-3.5 text-zinc-500" aria-hidden /> {str(i, 'iface')}
         </span>
       ),
     },
-    { key: 'type', header: 'Type', render: (i) => <Badge tone={TYPE_TONE[str(i, 'type')] ?? 'neutral'}>{str(i, 'type')}</Badge> },
+    { key: 'type', header: t('node.colType'), render: (i) => <Badge tone={TYPE_TONE[str(i, 'type')] ?? 'neutral'}>{str(i, 'type')}</Badge> },
     {
       key: 'active',
-      header: 'Active',
+      header: t('node.colActive'),
       render: (i) => <Badge tone={bool(i, 'active') ? 'success' : 'neutral'}>{bool(i, 'active') ? 'up' : 'down'}</Badge>,
     },
     {
       key: 'autostart',
-      header: 'Autostart',
-      render: (i) => (bool(i, 'autostart') ? <Badge tone="success">yes</Badge> : <span className="text-xs text-zinc-500">no</span>),
+      header: t('node.colAutostart'),
+      render: (i) => (bool(i, 'autostart') ? <Badge tone="success">{t('common.yes')}</Badge> : <span className="text-xs text-zinc-500">{t('common.no')}</span>),
     },
-    { key: 'cidr', header: 'Address', render: (i) => <span className="font-mono text-xs text-zinc-300">{str(i, 'cidr') || str(i, 'address') || '—'}</span> },
-    { key: 'gateway', header: 'Gateway', render: (i) => <span className="font-mono text-xs text-zinc-400">{str(i, 'gateway') || '—'}</span> },
+    { key: 'cidr', header: t('node.colAddress'), render: (i) => <span className="font-mono text-xs text-zinc-300">{str(i, 'cidr') || str(i, 'address') || '—'}</span> },
+    { key: 'gateway', header: t('node.colGateway'), render: (i) => <span className="font-mono text-xs text-zinc-400">{str(i, 'gateway') || '—'}</span> },
     {
       key: 'ports',
-      header: 'Ports / slaves',
+      header: t('node.colPorts'),
       render: (i) => <span className="font-mono text-xs text-zinc-400">{str(i, 'bridge_ports') || str(i, 'bond_slaves') || str(i, 'slaves') || '—'}</span>,
     },
     {
@@ -86,12 +88,12 @@ export function NetworkTab({ node }: { node: string }) {
       align: 'right',
       render: (i) => (
         <div className="flex justify-end gap-1">
-          <button className="btn-ghost h-8 w-8 p-0" title="Edit" onClick={() => setEditing(i)}>
+          <button className="btn-ghost h-8 w-8 p-0" title={t('common.edit')} onClick={() => setEditing(i)}>
             <Pencil className="h-4 w-4" aria-hidden />
           </button>
           <button
             className="btn-ghost h-8 w-8 p-0 text-rose-400 hover:bg-rose-500/10"
-            title="Delete"
+            title={t('common.delete')}
             onClick={() => setToDelete(str(i, 'iface'))}
           >
             <Trash2 className="h-4 w-4" aria-hidden />
@@ -105,32 +107,33 @@ export function NetworkTab({ node }: { node: string }) {
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <Network className="h-4 w-4 text-zinc-400" aria-hidden /> Network interfaces
+          <Network className="h-4 w-4 text-zinc-400" aria-hidden /> {t('node.networkInterfaces')}
         </h3>
         <div className="flex gap-2">
           <button className="btn-secondary" onClick={() => setConfirmRevert(true)} disabled={revertMut.isPending}>
-            <RotateCcw className="h-4 w-4" aria-hidden /> Revert
+            <RotateCcw className="h-4 w-4" aria-hidden /> {t('node.revert')}
           </button>
           <button className="btn-secondary" onClick={() => setConfirmApply(true)} disabled={applyMut.isPending}>
-            <Check className="h-4 w-4" aria-hidden /> Apply configuration
+            <Check className="h-4 w-4" aria-hidden /> {t('node.applyConfiguration')}
           </button>
           <button className="btn-primary" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Create
+            <Plus className="h-4 w-4" aria-hidden /> {t('common.create')}
           </button>
         </div>
       </div>
 
       <p className="mb-3 text-xs text-zinc-500">
-        Changes are staged. Click <span className="text-zinc-300">Apply configuration</span> to reload
-        networking, or <span className="text-zinc-300">Revert</span> to discard pending edits.
+        {t('node.stagedNotePre')} <span className="text-zinc-300">{t('node.applyConfiguration')}</span>{' '}
+        {t('node.stagedNoteMid')} <span className="text-zinc-300">{t('node.revert')}</span>{' '}
+        {t('node.stagedNotePost')}
       </p>
 
       {q.isLoading ? (
-        <LoadingState label="Reading network configuration…" />
+        <LoadingState label={t('node.readingNetwork')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(i) => str(i, 'iface')} emptyMessage="No interfaces found." />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(i) => str(i, 'iface')} emptyMessage={t('node.noInterfaces')} />
       )}
 
       {(creating || editing) && (
@@ -147,14 +150,13 @@ export function NetworkTab({ node }: { node: string }) {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete interface"
+        title={t('node.deleteInterfaceTitle')}
         message={
           <>
-            Delete interface <strong>{toDelete}</strong>? You must Apply the configuration afterwards
-            for it to take effect.
+            {t('node.deleteInterfaceTitle')} <strong>{toDelete}</strong>{t('node.deleteInterfaceSuffix')}
           </>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -167,9 +169,9 @@ export function NetworkTab({ node }: { node: string }) {
       <ConfirmDialog
         open={confirmApply}
         destructive={false}
-        title="Apply network configuration"
-        message="Reload networking on the host to apply all pending changes. A misconfiguration can drop your connection to the node."
-        confirmLabel="Apply"
+        title={t('node.applyConfigTitle')}
+        message={t('node.applyConfigMessage')}
+        confirmLabel={t('node.applyConfirm')}
         busy={applyMut.isPending}
         onCancel={() => setConfirmApply(false)}
         onConfirm={async () => {
@@ -180,9 +182,9 @@ export function NetworkTab({ node }: { node: string }) {
 
       <ConfirmDialog
         open={confirmRevert}
-        title="Revert pending changes"
-        message="Discard all staged network changes that have not been applied yet?"
-        confirmLabel="Revert"
+        title={t('node.revertTitle')}
+        message={t('node.revertMessage')}
+        confirmLabel={t('node.revert')}
         busy={revertMut.isPending}
         onCancel={() => setConfirmRevert(false)}
         onConfirm={async () => {
@@ -205,6 +207,7 @@ function IfaceFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const isEdit = !!iface;
   const [name, setName] = useState(str(iface ?? undefined, 'iface'));
   const [type, setType] = useState<IfaceType>(((iface && str(iface, 'type')) || 'bridge') as IfaceType);
@@ -240,13 +243,13 @@ function IfaceFormModal({
       onSaved();
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to save interface')),
+    onError: (e) => setError(errMsg(e, t('node.failSaveInterface'))),
   });
 
   const submit = () => {
     setError(null);
     if (!name.trim()) {
-      setError('An interface name is required.');
+      setError(t('node.interfaceNameRequired'));
       return;
     }
     mut.mutate();
@@ -256,14 +259,14 @@ function IfaceFormModal({
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `Edit interface · ${name}` : 'Create interface'}
+      title={isEdit ? t('node.editInterfaceTitle', { name }) : t('node.createInterface')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={submit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('node.saveChanges') : t('common.create')}
           </button>
         </>
       }
@@ -271,14 +274,14 @@ function IfaceFormModal({
       {error && <div className="mb-4 rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-400">{error}</div>}
 
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Interface name" hint={isEdit ? undefined : 'e.g. vmbr1, bond0, eth0.100'}>
+        <FormField label={t('node.interfaceName')} hint={isEdit ? undefined : t('node.interfaceNameHint')}>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} disabled={isEdit} placeholder="vmbr1" />
         </FormField>
-        <FormField label="Type">
+        <FormField label={t('node.colType')}>
           <select className="input" value={type} onChange={(e) => setType(e.target.value as IfaceType)} disabled={isEdit}>
-            {CREATABLE_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
+            {CREATABLE_TYPES.map((ty) => (
+              <option key={ty} value={ty}>
+                {ty}
               </option>
             ))}
           </select>
@@ -286,37 +289,37 @@ function IfaceFormModal({
       </div>
 
       {type === 'bridge' && (
-        <FormField label="Bridge ports" hint="Space-separated, e.g. eth0 eth1">
+        <FormField label={t('node.bridgePorts')} hint={t('node.bridgePortsHint')}>
           <input className="input" value={ports} onChange={(e) => setPorts(e.target.value)} placeholder="eth0" />
         </FormField>
       )}
       {type === 'bond' && (
-        <FormField label="Bond slaves" hint="Space-separated physical interfaces">
+        <FormField label={t('node.bondSlaves')} hint={t('node.bondSlavesHint')}>
           <input className="input" value={ports} onChange={(e) => setPorts(e.target.value)} placeholder="eth0 eth1" />
         </FormField>
       )}
       {type === 'vlan' && (
-        <FormField label="VLAN tag">
+        <FormField label={t('node.vlanTag')}>
           <input className="input" type="number" value={vlanTag} onChange={(e) => setVlanTag(e.target.value)} placeholder="100" />
         </FormField>
       )}
 
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Address (IPv4)">
+        <FormField label={t('node.addressIpv4')}>
           <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="192.168.1.2" />
         </FormField>
-        <FormField label="Netmask">
+        <FormField label={t('node.netmask')}>
           <input className="input" value={netmask} onChange={(e) => setNetmask(e.target.value)} placeholder="255.255.255.0" />
         </FormField>
       </div>
 
-      <FormField label="Gateway">
+      <FormField label={t('node.gateway')}>
         <input className="input" value={gateway} onChange={(e) => setGateway(e.target.value)} placeholder="192.168.1.1" />
       </FormField>
 
       <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
         <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} className="h-4 w-4 accent-orange-500" />
-        Start on boot (autostart)
+        {t('node.startOnBoot')}
       </label>
     </Modal>
   );

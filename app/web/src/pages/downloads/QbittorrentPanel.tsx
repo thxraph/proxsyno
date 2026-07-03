@@ -19,6 +19,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
 import { LoadingState } from '../../components/states';
+import { useT } from '../../lib/i18n';
 import type { DownloadStatus, QbStatus, QbTorrent } from './types';
 
 const REFETCH_MS = 1500;
@@ -38,6 +39,7 @@ function pct(t: QbTorrent): number {
 }
 
 export function QbittorrentPanel() {
+  const { t } = useT();
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [toRemove, setToRemove] = useState<QbTorrent | null>(null);
@@ -67,12 +69,12 @@ export function QbittorrentPanel() {
         <div className="flex items-start gap-2 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden />
           <p>
-            qBittorrent is not configured. Set{' '}
-            <span className="font-mono">QBITTORRENT_URL</span> (and{' '}
+            {t('media.qbNotConfigured1')}{' '}
+            <span className="font-mono">QBITTORRENT_URL</span> {t('media.qbNotConfigured2')}{' '}
             <span className="font-mono">QBITTORRENT_USER</span>/
-            <span className="font-mono">QBITTORRENT_PASS</span>) in{' '}
-            <span className="font-mono">/etc/proxsyno/proxsyno.env</span> to drive an existing
-            qBittorrent instance from here.
+            <span className="font-mono">QBITTORRENT_PASS</span>{t('media.qbNotConfigured3')}{' '}
+            <span className="font-mono">/etc/proxsyno/proxsyno.env</span>{' '}
+            {t('media.qbNotConfigured4')}
           </p>
         </div>
       </section>
@@ -82,43 +84,43 @@ export function QbittorrentPanel() {
   const columns: Column<QbTorrent>[] = [
     {
       key: 'name',
-      header: 'Name',
-      render: (t) => (
+      header: t('media.colName'),
+      render: (tor) => (
         <div className="flex min-w-0 items-center gap-2">
           <Magnet className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
-          <p className="truncate font-medium text-zinc-100">{t.name}</p>
+          <p className="truncate font-medium text-zinc-100">{tor.name}</p>
         </div>
       ),
     },
     {
       key: 'status',
-      header: 'Status',
-      render: (t) => <Badge tone={STATUS_TONE[t.status]}>{t.status}</Badge>,
+      header: t('media.colStatus'),
+      render: (tor) => <Badge tone={STATUS_TONE[tor.status]}>{tor.status}</Badge>,
     },
     {
       key: 'progress',
-      header: 'Progress',
-      render: (t) => (
+      header: t('media.colProgress'),
+      render: (tor) => (
         <div className="w-44">
           <ProgressBar
-            value={pct(t)}
-            tone={t.status === 'done' ? 'success' : 'accent'}
+            value={pct(tor)}
+            tone={tor.status === 'done' ? 'success' : 'accent'}
             showLabel
           />
           <p className="mt-0.5 text-[11px] tabular-nums text-zinc-500">
-            {formatBytes(t.bytesDone)}
-            {t.bytesTotal > 0 ? ` / ${formatBytes(t.bytesTotal)}` : ''}
+            {formatBytes(tor.bytesDone)}
+            {tor.bytesTotal > 0 ? ` / ${formatBytes(tor.bytesTotal)}` : ''}
           </p>
         </div>
       ),
     },
     {
       key: 'speed',
-      header: 'Speed',
+      header: t('media.colSpeed'),
       align: 'right',
-      render: (t) => (
+      render: (tor) => (
         <span className="tabular-nums text-xs text-zinc-400">
-          {t.status === 'active' && t.speed > 0 ? formatBitrate(t.speed) : '—'}
+          {tor.status === 'active' && tor.speed > 0 ? formatBitrate(tor.speed) : '—'}
         </span>
       ),
     },
@@ -126,23 +128,23 @@ export function QbittorrentPanel() {
       key: 'actions',
       header: '',
       align: 'right',
-      render: (t) => (
+      render: (tor) => (
         <div className="flex justify-end gap-1">
-          {(t.status === 'active' || t.status === 'queued') && (
+          {(tor.status === 'active' || tor.status === 'queued') && (
             <IconBtn
-              title="Pause"
+              title={t('media.pause')}
               icon={Pause}
-              onClick={() => actionMut.mutate({ hash: t.hash, action: 'pause' })}
+              onClick={() => actionMut.mutate({ hash: tor.hash, action: 'pause' })}
             />
           )}
-          {t.status === 'paused' && (
+          {tor.status === 'paused' && (
             <IconBtn
-              title="Resume"
+              title={t('media.resume')}
               icon={Play}
-              onClick={() => actionMut.mutate({ hash: t.hash, action: 'resume' })}
+              onClick={() => actionMut.mutate({ hash: tor.hash, action: 'resume' })}
             />
           )}
-          <IconBtn title="Remove" icon={Trash2} danger onClick={() => setToRemove(t)} />
+          <IconBtn title={t('common.remove')} icon={Trash2} danger onClick={() => setToRemove(tor)} />
         </div>
       ),
     },
@@ -156,21 +158,21 @@ export function QbittorrentPanel() {
         <div className="flex items-start gap-2 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden />
           <p>
-            qBittorrent is configured but unreachable
-            {status.error ? <span className="text-zinc-500"> — {status.error}</span> : null}. Check
-            that the Web UI is running and the credentials are correct.
+            {t('media.qbUnreachable1')}
+            {status.error ? <span className="text-zinc-500"> — {status.error}</span> : null}
+            {t('media.qbUnreachable2')}
           </p>
         </div>
       )}
 
       {statusQ.isLoading ? (
-        <LoadingState label="Loading torrents…" />
+        <LoadingState label={t('media.loadingTorrents')} />
       ) : status?.available ? (
         <DataTable
           columns={columns}
           rows={status.torrents}
-          rowKey={(t) => t.hash}
-          emptyMessage="No torrents. Add a magnet or .torrent URL to get started."
+          rowKey={(tor) => tor.hash}
+          emptyMessage={t('media.noTorrents')}
         />
       ) : null}
 
@@ -178,14 +180,14 @@ export function QbittorrentPanel() {
 
       <ConfirmDialog
         open={!!toRemove}
-        title="Remove torrent"
+        title={t('media.removeTorrentTitle')}
         message={
           <>
-            Remove <strong>{toRemove?.name}</strong> from qBittorrent? Already downloaded files are
-            kept on disk.
+            {t('media.removeTorrentPre')} <strong>{toRemove?.name}</strong>{' '}
+            {t('media.removeTorrentPost')}
           </>
         }
-        confirmLabel="Remove"
+        confirmLabel={t('common.remove')}
         busy={actionMut.isPending}
         onCancel={() => setToRemove(null)}
         onConfirm={async () => {
@@ -207,12 +209,13 @@ function QbHeader({
   onAdd: () => void;
   disabled?: boolean;
 }) {
+  const { t } = useT();
   return (
     <div className="flex items-center justify-between rounded-xl bg-zinc-900 px-4 py-3">
       <div className="flex items-center gap-2">
         <Magnet className="h-4 w-4 text-accent-400" aria-hidden />
         <h2 className="text-sm font-semibold text-zinc-100">qBittorrent</h2>
-        <Badge tone="accent">backend</Badge>
+        <Badge tone="accent">{t('media.backend')}</Badge>
       </div>
       <div className="flex items-center gap-2">
         {ui && (
@@ -222,11 +225,11 @@ function QbHeader({
             target="_blank"
             rel="noreferrer"
           >
-            <ExternalLink className="h-4 w-4" aria-hidden /> Open Web UI
+            <ExternalLink className="h-4 w-4" aria-hidden /> {t('media.openWebUi')}
           </a>
         )}
         <button className="btn-primary" onClick={onAdd} disabled={disabled}>
-          <Plus className="h-4 w-4" aria-hidden /> Add torrent
+          <Plus className="h-4 w-4" aria-hidden /> {t('media.addTorrent')}
         </button>
       </div>
     </div>
@@ -234,6 +237,7 @@ function QbHeader({
 }
 
 function QbAddModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -244,14 +248,14 @@ function QbAddModal({ onClose }: { onClose: () => void }) {
       qc.invalidateQueries({ queryKey: ['downloads', 'qbittorrent'] });
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to add torrent')),
+    onError: (e) => setError(errMsg(e, t('media.failedAddTorrent'))),
   });
 
   const onSubmit = () => {
     setError(null);
     const trimmed = url.trim();
     if (!URL_RE.test(trimmed)) {
-      setError('Enter a magnet or http(s) .torrent URL.');
+      setError(t('media.enterTorrentUrlError'));
       return;
     }
     mut.mutate({ url: trimmed });
@@ -264,16 +268,16 @@ function QbAddModal({ onClose }: { onClose: () => void }) {
       size="md"
       title={
         <span className="flex items-center gap-2">
-          <Magnet className="h-4 w-4 text-accent-400" aria-hidden /> Add torrent
+          <Magnet className="h-4 w-4 text-accent-400" aria-hidden /> {t('media.addTorrent')}
         </span>
       }
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Adding…' : 'Add torrent'}
+            {mut.isPending ? t('media.adding') : t('media.addTorrent')}
           </button>
         </>
       }
@@ -282,7 +286,7 @@ function QbAddModal({ onClose }: { onClose: () => void }) {
         <div className="mb-4 rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-400">{error}</div>
       )}
 
-      <FormField label="Magnet or .torrent URL" required hint="Saved to qBittorrent's own default path.">
+      <FormField label={t('media.magnetUrlLabel')} required hint={t('media.qbSavePathHint')}>
         <input
           className="input"
           value={url}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Database, HardDrive, Layers, ShieldCheck } from 'lucide-react';
 import { pve } from '../../api/client';
 import { formatBytes } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
@@ -15,6 +16,7 @@ function healthTone(h: string): 'success' | 'danger' | 'neutral' {
 }
 
 export function DisksTab({ node }: { node: string }) {
+  const { t } = useT();
   const [smartDisk, setSmartDisk] = useState<string | null>(null);
 
   const disksQ = useQuery({
@@ -41,25 +43,25 @@ export function DisksTab({ node }: { node: string }) {
   const diskColumns: Column<PveObj>[] = [
     {
       key: 'dev',
-      header: 'Device',
+      header: t('node.colDevice'),
       render: (d) => (
         <span className="flex items-center gap-2 font-mono text-xs text-zinc-200">
           <HardDrive className="h-3.5 w-3.5 text-zinc-500" aria-hidden /> {str(d, 'devpath')}
         </span>
       ),
     },
-    { key: 'type', header: 'Type', render: (d) => <Badge tone="neutral">{str(d, 'type') || '—'}</Badge> },
-    { key: 'model', header: 'Model', render: (d) => <span className="text-xs text-zinc-300">{str(d, 'model') || '—'}</span> },
+    { key: 'type', header: t('node.colType'), render: (d) => <Badge tone="neutral">{str(d, 'type') || '—'}</Badge> },
+    { key: 'model', header: t('node.colModel'), render: (d) => <span className="text-xs text-zinc-300">{str(d, 'model') || '—'}</span> },
     {
       key: 'size',
-      header: 'Size',
+      header: t('node.colSize'),
       align: 'right',
       render: (d) => <span className="tabular-nums text-xs">{formatBytes(num(d, 'size'))}</span>,
     },
-    { key: 'serial', header: 'Serial', render: (d) => <span className="font-mono text-xs text-zinc-500">{str(d, 'serial') || '—'}</span> },
+    { key: 'serial', header: t('node.colSerial'), render: (d) => <span className="font-mono text-xs text-zinc-500">{str(d, 'serial') || '—'}</span> },
     {
       key: 'health',
-      header: 'Health',
+      header: t('node.colHealth'),
       render: (d) => {
         const h = str(d, 'health');
         return <Badge tone={healthTone(h)}>{h || 'N/A'}</Badge>;
@@ -87,38 +89,38 @@ export function DisksTab({ node }: { node: string }) {
 
   return (
     <div className="flex flex-col gap-px">
-      <Section title="Physical disks" icon={HardDrive}>
+      <Section title={t('node.physicalDisks')} icon={HardDrive}>
         {disksQ.isLoading ? (
-          <LoadingState label="Reading disks…" />
+          <LoadingState label={t('node.readingDisks')} />
         ) : disksQ.isError ? (
           <ErrorState error={disksQ.error} onRetry={() => disksQ.refetch()} />
         ) : (
-          <DataTable columns={diskColumns} rows={disksQ.data ?? []} rowKey={(d) => str(d, 'devpath')} emptyMessage="No disks detected." />
+          <DataTable columns={diskColumns} rows={disksQ.data ?? []} rowKey={(d) => str(d, 'devpath')} emptyMessage={t('node.noDisks')} />
         )}
       </Section>
 
-      <Section title="LVM volume groups" icon={Layers}>
+      <Section title={t('node.lvmVolumeGroups')} icon={Layers}>
         {lvmQ.isLoading ? (
-          <LoadingState label="Reading LVM…" />
+          <LoadingState label={t('node.readingLvm')} />
         ) : lvmQ.isError ? (
           <ErrorState error={lvmQ.error} onRetry={() => lvmQ.refetch()} />
         ) : (
           <DataTable
             columns={[
               { key: 'name', header: 'VG', render: (g) => <span className="font-mono text-xs text-zinc-200">{str(g, 'name')}</span> },
-              { key: 'size', header: 'Size', align: 'right', render: (g) => <span className="tabular-nums text-xs">{formatBytes(num(g, 'size'))}</span> },
-              { key: 'free', header: 'Free', align: 'right', render: (g) => <span className="tabular-nums text-xs">{formatBytes(num(g, 'free'))}</span> },
+              { key: 'size', header: t('node.colSize'), align: 'right', render: (g) => <span className="tabular-nums text-xs">{formatBytes(num(g, 'size'))}</span> },
+              { key: 'free', header: t('node.colFree'), align: 'right', render: (g) => <span className="tabular-nums text-xs">{formatBytes(num(g, 'free'))}</span> },
             ]}
             rows={vgs}
             rowKey={(g) => str(g, 'name')}
-            emptyMessage="No LVM volume groups."
+            emptyMessage={t('node.noLvm')}
           />
         )}
       </Section>
 
-      <Section title="LVM-thin pools" icon={Layers}>
+      <Section title={t('node.lvmThinPools')} icon={Layers}>
         {lvmthinQ.isLoading ? (
-          <LoadingState label="Reading LVM-thin…" />
+          <LoadingState label={t('node.readingLvmThin')} />
         ) : lvmthinQ.isError ? (
           <ErrorState error={lvmthinQ.error} onRetry={() => lvmthinQ.refetch()} />
         ) : (
@@ -126,19 +128,19 @@ export function DisksTab({ node }: { node: string }) {
             columns={[
               { key: 'lv', header: 'Pool', render: (p) => <span className="font-mono text-xs text-zinc-200">{str(p, 'lv')}</span> },
               { key: 'vg', header: 'VG', render: (p) => <span className="font-mono text-xs text-zinc-400">{str(p, 'vg')}</span> },
-              { key: 'size', header: 'Size', align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'lv_size'))}</span> },
-              { key: 'used', header: 'Used', align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'used'))}</span> },
+              { key: 'size', header: t('node.colSize'), align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'lv_size'))}</span> },
+              { key: 'used', header: t('node.colUsed'), align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'used'))}</span> },
             ]}
             rows={lvmthinQ.data ?? []}
             rowKey={(p) => `${str(p, 'vg')}/${str(p, 'lv')}`}
-            emptyMessage="No LVM-thin pools."
+            emptyMessage={t('node.noLvmThin')}
           />
         )}
       </Section>
 
-      <Section title="ZFS pools" icon={Database}>
+      <Section title={t('node.zfsPools')} icon={Database}>
         {zfsQ.isLoading ? (
-          <LoadingState label="Reading ZFS…" />
+          <LoadingState label={t('node.readingZfs')} />
         ) : zfsQ.isError ? (
           <ErrorState error={zfsQ.error} onRetry={() => zfsQ.refetch()} />
         ) : (
@@ -147,38 +149,38 @@ export function DisksTab({ node }: { node: string }) {
               { key: 'name', header: 'Pool', render: (p) => <span className="font-mono text-xs text-zinc-200">{str(p, 'name')}</span> },
               {
                 key: 'health',
-                header: 'Health',
+                header: t('node.colHealth'),
                 render: (p) => {
                   const h = str(p, 'health');
                   return <Badge tone={/online/i.test(h) ? 'success' : 'danger'}>{h || '—'}</Badge>;
                 },
               },
-              { key: 'size', header: 'Size', align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'size'))}</span> },
-              { key: 'alloc', header: 'Allocated', align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'alloc'))}</span> },
-              { key: 'free', header: 'Free', align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'free'))}</span> },
+              { key: 'size', header: t('node.colSize'), align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'size'))}</span> },
+              { key: 'alloc', header: t('node.colAllocated'), align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'alloc'))}</span> },
+              { key: 'free', header: t('node.colFree'), align: 'right', render: (p) => <span className="tabular-nums text-xs">{formatBytes(num(p, 'free'))}</span> },
             ]}
             rows={zfsQ.data ?? []}
             rowKey={(p) => str(p, 'name')}
-            emptyMessage="No ZFS pools."
+            emptyMessage={t('node.noZfs')}
           />
         )}
       </Section>
 
-      <Section title="Directory storage" icon={Database}>
+      <Section title={t('node.directoryStorage')} icon={Database}>
         {dirQ.isLoading ? (
-          <LoadingState label="Reading directories…" />
+          <LoadingState label={t('node.readingDirectories')} />
         ) : dirQ.isError ? (
           <ErrorState error={dirQ.error} onRetry={() => dirQ.refetch()} />
         ) : (
           <DataTable
             columns={[
-              { key: 'path', header: 'Path', render: (d) => <span className="font-mono text-xs text-zinc-200">{str(d, 'path')}</span> },
-              { key: 'device', header: 'Device', render: (d) => <span className="font-mono text-xs text-zinc-400">{str(d, 'device')}</span> },
+              { key: 'path', header: t('node.colPath'), render: (d) => <span className="font-mono text-xs text-zinc-200">{str(d, 'path')}</span> },
+              { key: 'device', header: t('node.colDevice'), render: (d) => <span className="font-mono text-xs text-zinc-400">{str(d, 'device')}</span> },
               { key: 'type', header: 'FS', render: (d) => <span className="text-xs text-zinc-300">{str(d, 'type')}</span> },
             ]}
             rows={dirQ.data ?? []}
             rowKey={(d) => str(d, 'path')}
-            emptyMessage="No directory storage."
+            emptyMessage={t('node.noDirectoryStorage')}
           />
         )}
       </Section>
@@ -200,6 +202,7 @@ function Section({ title, icon: Icon, children }: { title: string; icon: typeof 
 }
 
 function SmartModal({ node, disk, onClose }: { node: string; disk: string; onClose: () => void }) {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['node', 'smart', node, disk],
     queryFn: () => pve.get<PveObj>(`/pve/nodes/${node}/disks/smart?disk=${encodeURIComponent(disk)}`),
@@ -212,15 +215,15 @@ function SmartModal({ node, disk, onClose }: { node: string; disk: string; onClo
   const text = str(q.data, 'text');
 
   return (
-    <Modal open onClose={onClose} size="lg" title={`SMART · ${disk}`}>
+    <Modal open onClose={onClose} size="lg" title={t('node.smartModalTitle', { disk })}>
       {q.isLoading ? (
-        <LoadingState label="Reading SMART data…" />
+        <LoadingState label={t('node.readingSmart')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
         <div>
           <div className="mb-3 flex items-center gap-2">
-            <span className="text-xs uppercase tracking-wide text-zinc-500">Health</span>
+            <span className="text-xs uppercase tracking-wide text-zinc-500">{t('node.colHealth')}</span>
             <Badge tone={healthTone(health)}>{health || 'N/A'}</Badge>
           </div>
 
@@ -230,11 +233,11 @@ function SmartModal({ node, disk, onClose }: { node: string; disk: string; onClo
                 <thead>
                   <tr className="text-left uppercase tracking-wide text-zinc-500">
                     <th className="px-2 py-1 font-medium">ID</th>
-                    <th className="px-2 py-1 font-medium">Attribute</th>
-                    <th className="px-2 py-1 text-right font-medium">Value</th>
-                    <th className="px-2 py-1 text-right font-medium">Worst</th>
-                    <th className="px-2 py-1 text-right font-medium">Threshold</th>
-                    <th className="px-2 py-1 text-right font-medium">Raw</th>
+                    <th className="px-2 py-1 font-medium">{t('node.colAttribute')}</th>
+                    <th className="px-2 py-1 text-right font-medium">{t('node.colValue')}</th>
+                    <th className="px-2 py-1 text-right font-medium">{t('node.colWorst')}</th>
+                    <th className="px-2 py-1 text-right font-medium">{t('node.colThreshold')}</th>
+                    <th className="px-2 py-1 text-right font-medium">{t('node.colRaw')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -256,7 +259,7 @@ function SmartModal({ node, disk, onClose }: { node: string; disk: string; onClo
           ) : text ? (
             <pre className="max-h-[55vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-xs text-zinc-200">{text}</pre>
           ) : (
-            <p className="py-4 text-center text-sm text-zinc-500">No SMART attributes reported.</p>
+            <p className="py-4 text-center text-sm text-zinc-500">{t('node.noSmartAttributes')}</p>
           )}
         </div>
       )}

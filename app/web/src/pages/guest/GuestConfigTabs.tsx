@@ -1,5 +1,6 @@
 import type { GuestRef, PveConfig } from '../../lib/types';
 import { ConfigEditor, ReadOnlyKeys, type FieldDef } from './ConfigEditor';
+import { useT } from '../../lib/i18n';
 
 // Common qemu OS types (mirrors Proxmox's set; loose).
 const QEMU_OSTYPES = ['l26', 'l24', 'win11', 'win10', 'win8', 'win7', 'wxp', 'other', 'solaris'];
@@ -22,19 +23,20 @@ function splitKeys(config: PveConfig, editable: Set<string>, hwRe: RegExp) {
 }
 
 export function HardwareTab({ guest }: { guest: GuestRef }) {
+  const { t } = useT();
   const isQemu = guest.type === 'qemu';
   const fields: FieldDef[] = isQemu
     ? [
-        { key: 'name', label: 'Name', kind: 'text' },
-        { key: 'cores', label: 'Cores', kind: 'number' },
-        { key: 'memory', label: 'Memory (MB)', kind: 'number' },
-        { key: 'onboot', label: 'Start at boot', kind: 'toggle' },
+        { key: 'name', label: t('guest.name'), kind: 'text' },
+        { key: 'cores', label: t('guest.cores'), kind: 'number' },
+        { key: 'memory', label: t('guest.memoryMb'), kind: 'number' },
+        { key: 'onboot', label: t('guest.startAtBoot'), kind: 'toggle' },
       ]
     : [
-        { key: 'hostname', label: 'Hostname', kind: 'text' },
-        { key: 'cores', label: 'Cores', kind: 'number' },
-        { key: 'memory', label: 'Memory (MB)', kind: 'number' },
-        { key: 'onboot', label: 'Start at boot', kind: 'toggle' },
+        { key: 'hostname', label: t('guest.hostname'), kind: 'text' },
+        { key: 'cores', label: t('guest.cores'), kind: 'number' },
+        { key: 'memory', label: t('guest.memoryMb'), kind: 'number' },
+        { key: 'onboot', label: t('guest.startAtBoot'), kind: 'toggle' },
       ];
 
   return (
@@ -46,11 +48,11 @@ export function HardwareTab({ guest }: { guest: GuestRef }) {
         return (
           <div className="space-y-5">
             <ReadOnlyKeys
-              title={isQemu ? 'Devices (read-only)' : 'Mounts & network (read-only)'}
+              title={isQemu ? t('guest.devicesReadonly') : t('guest.mountsNetworkReadonly')}
               config={config}
               keys={hardware}
             />
-            <ReadOnlyKeys title="Other config (read-only)" config={config} keys={raw} />
+            <ReadOnlyKeys title={t('guest.otherConfigReadonly')} config={config} keys={raw} />
           </div>
         );
       }}
@@ -59,23 +61,24 @@ export function HardwareTab({ guest }: { guest: GuestRef }) {
 }
 
 export function OptionsTab({ guest }: { guest: GuestRef }) {
+  const { t } = useT();
   const isQemu = guest.type === 'qemu';
   const fields: FieldDef[] = [
     isQemu
-      ? { key: 'name', label: 'Name', kind: 'text' }
-      : { key: 'hostname', label: 'Hostname', kind: 'text' },
-    { key: 'onboot', label: 'Start at boot', kind: 'toggle' },
-    { key: 'protection', label: 'Protection', kind: 'toggle', hint: 'Block destructive actions.' },
+      ? { key: 'name', label: t('guest.name'), kind: 'text' }
+      : { key: 'hostname', label: t('guest.hostname'), kind: 'text' },
+    { key: 'onboot', label: t('guest.startAtBoot'), kind: 'toggle' },
+    { key: 'protection', label: t('guest.protection'), kind: 'toggle', hint: t('guest.protectionHint') },
     {
       key: 'startup',
-      label: 'Startup/shutdown order',
+      label: t('guest.startupOrder'),
       kind: 'text',
       placeholder: 'order=1,up=30,down=60',
-      hint: 'Proxmox startup string.',
+      hint: t('guest.startupHint'),
     },
   ];
   if (isQemu) {
-    fields.push({ key: 'ostype', label: 'OS type', kind: 'select', options: QEMU_OSTYPES });
+    fields.push({ key: 'ostype', label: t('guest.osType'), kind: 'select', options: QEMU_OSTYPES });
   }
   return <ConfigEditor guest={guest} fields={fields} />;
 }

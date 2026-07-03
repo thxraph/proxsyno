@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { SummaryTab } from './SummaryTab';
 import { StorageTab } from './StorageTab';
 import { BackupTab } from './BackupTab';
@@ -21,35 +22,36 @@ import { OptionsTab } from './OptionsTab';
 
 type TabId = 'summary' | 'storage' | 'backup' | 'permissions' | 'replication' | 'ha' | 'options';
 
-const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
-  { id: 'summary', label: 'Summary', icon: Activity },
-  { id: 'storage', label: 'Storage', icon: Database },
-  { id: 'backup', label: 'Backup', icon: Archive },
-  { id: 'permissions', label: 'Permissions', icon: Shield },
-  { id: 'replication', label: 'Replication', icon: Copy },
-  { id: 'ha', label: 'HA', icon: HeartPulse },
-  { id: 'options', label: 'Options', icon: SlidersHorizontal },
+const TABS: { id: TabId; labelKey: string; icon: LucideIcon }[] = [
+  { id: 'summary', labelKey: 'tabSummary', icon: Activity },
+  { id: 'storage', labelKey: 'tabStorage', icon: Database },
+  { id: 'backup', labelKey: 'tabBackup', icon: Archive },
+  { id: 'permissions', labelKey: 'tabPermissions', icon: Shield },
+  { id: 'replication', labelKey: 'tabReplication', icon: Copy },
+  { id: 'ha', labelKey: 'tabHa', icon: HeartPulse },
+  { id: 'options', labelKey: 'tabOptions', icon: SlidersHorizontal },
 ];
 
 export function DatacenterApp() {
+  const { t } = useT();
   const [tab, setTab] = useState<TabId>('summary');
 
   return (
     <div className="flex flex-col">
       <div className="mb-4 flex items-center gap-2">
         <Network className="h-5 w-5 text-accent-500" aria-hidden />
-        <h1 className="text-xl font-semibold text-zinc-100">Datacenter</h1>
+        <h1 className="text-xl font-semibold text-zinc-100">{t('datacenter.title')}</h1>
       </div>
 
       <nav className="mb-6 flex flex-wrap gap-1 border-b border-zinc-800">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
+        {TABS.map((entry) => {
+          const Icon = entry.icon;
+          const active = tab === entry.id;
           return (
             <button
-              key={t.id}
+              key={entry.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => setTab(entry.id)}
               className={cx(
                 '-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
                 active
@@ -57,7 +59,7 @@ export function DatacenterApp() {
                   : 'border-transparent text-zinc-400 hover:text-zinc-200',
               )}
             >
-              <Icon className="h-4 w-4" aria-hidden /> {t.label}
+              <Icon className="h-4 w-4" aria-hidden /> {t(`datacenter.${entry.labelKey}`)}
             </button>
           );
         })}

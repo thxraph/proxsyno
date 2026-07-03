@@ -15,6 +15,7 @@ import {
 import { api, errMsg } from '../../api/client';
 import { cx, formatBytes } from '../../lib/format';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useT } from '../../lib/i18n';
 import { MARKDOWN_CSS, renderMarkdown } from './markdown';
 import type { Note, NoteAttachment } from './types';
 
@@ -41,6 +42,7 @@ export function NoteEditor({
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [title, setTitle] = useState(note.title);
   const [notebook, setNotebook] = useState(note.notebook);
@@ -89,7 +91,7 @@ export function NoteEditor({
       qc.invalidateQueries({ queryKey: ['note', note.id] });
       onSaved();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to save note')),
+    onError: (e) => setError(errMsg(e, t('media.failedSaveNote'))),
   });
 
   const delMut = useMutation({
@@ -99,7 +101,7 @@ export function NoteEditor({
       setConfirmDelete(false);
       onDeleted();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to delete note')),
+    onError: (e) => setError(errMsg(e, t('media.failedDeleteNote'))),
   });
 
   const uploadMut = useMutation({
@@ -112,7 +114,7 @@ export function NoteEditor({
       qc.invalidateQueries({ queryKey: ['note', note.id] });
       qc.invalidateQueries({ queryKey: ['notes'] });
     },
-    onError: (e) => setError(errMsg(e, 'Failed to upload attachment')),
+    onError: (e) => setError(errMsg(e, t('media.failedUpload'))),
   });
 
   const removeAttMut = useMutation({
@@ -122,7 +124,7 @@ export function NoteEditor({
       qc.invalidateQueries({ queryKey: ['note', note.id] });
       qc.invalidateQueries({ queryKey: ['notes'] });
     },
-    onError: (e) => setError(errMsg(e, 'Failed to remove attachment')),
+    onError: (e) => setError(errMsg(e, t('media.failedRemoveAtt'))),
   });
 
   return (
@@ -133,21 +135,21 @@ export function NoteEditor({
           className="min-w-0 flex-1 bg-transparent text-base font-semibold text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Untitled"
+          placeholder={t('media.untitled')}
         />
         <Segmented view={view} onChange={setView} />
         <button
           className="btn-primary h-8 px-3 py-0"
           onClick={() => saveMut.mutate()}
           disabled={!dirty || saveMut.isPending}
-          title={dirty ? 'Save changes' : 'No unsaved changes'}
+          title={dirty ? t('media.saveChanges') : t('media.noUnsavedChanges')}
         >
-          <Save className="h-4 w-4" aria-hidden /> {saveMut.isPending ? 'Saving…' : 'Save'}
+          <Save className="h-4 w-4" aria-hidden /> {saveMut.isPending ? t('common.saving') : t('common.save')}
         </button>
         <button
           className="btn-ghost h-8 w-8 p-0 text-rose-400 hover:bg-rose-500/10"
           onClick={() => setConfirmDelete(true)}
-          title="Delete note"
+          title={t('media.deleteNote')}
         >
           <Trash2 className="h-4 w-4" aria-hidden />
         </button>
@@ -159,21 +161,21 @@ export function NoteEditor({
           className="input h-8 w-44 py-0"
           value={notebook}
           onChange={(e) => setNotebook(e.target.value)}
-          placeholder="Notebook"
+          placeholder={t('media.notebookPlaceholder')}
         />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1">
           <Tag className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden />
-          {tags.map((t) => (
+          {tags.map((tag) => (
             <span
-              key={t}
+              key={tag}
               className="inline-flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-200"
             >
-              {t}
+              {tag}
               <button
                 type="button"
-                onClick={() => removeTag(t)}
+                onClick={() => removeTag(tag)}
                 className="text-zinc-500 hover:text-rose-400"
-                title={`Remove ${t}`}
+                title={t('media.removeTagTitle', { tag })}
               >
                 <X className="h-3 w-3" aria-hidden />
               </button>
@@ -192,16 +194,16 @@ export function NoteEditor({
               }
             }}
             onBlur={() => tagInput.trim() && addTags(tagInput)}
-            placeholder={tags.length === 0 ? 'Add tags…' : ''}
+            placeholder={tags.length === 0 ? t('media.addTagsPlaceholder') : ''}
           />
         </div>
       </div>
 
       {/* Attachments row */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2">
-        <label className="btn-ghost h-7 cursor-pointer px-2 py-0 text-xs" title="Add attachment">
+        <label className="btn-ghost h-7 cursor-pointer px-2 py-0 text-xs" title={t('media.addAttachment')}>
           <Paperclip className="h-3.5 w-3.5" aria-hidden />
-          Attach
+          {t('media.attach')}
           <input
             type="file"
             multiple
@@ -228,7 +230,7 @@ export function NoteEditor({
         ) : (
           <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
             {note.attachments.length === 0 ? (
-              <span className="text-xs text-zinc-600">No attachments</span>
+              <span className="text-xs text-zinc-600">{t('media.noAttachments')}</span>
             ) : (
               note.attachments.map((a) => (
                 <span
@@ -238,7 +240,7 @@ export function NoteEditor({
                   <a
                     href={`/api/notes/${note.id}/attachments/${a.id}`}
                     className="inline-flex items-center gap-1 text-zinc-200 hover:text-orange-300"
-                    title={`Download ${a.filename}`}
+                    title={t('media.downloadFile', { name: a.filename })}
                   >
                     <Download className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden />
                     <span className="max-w-[12rem] truncate">{a.filename}</span>
@@ -248,7 +250,7 @@ export function NoteEditor({
                     type="button"
                     onClick={() => setRemoveTarget(a)}
                     className="text-zinc-500 hover:text-rose-400"
-                    title={`Remove ${a.filename}`}
+                    title={t('media.removeFile', { name: a.filename })}
                   >
                     <X className="h-3.5 w-3.5" aria-hidden />
                   </button>
@@ -273,7 +275,7 @@ export function NoteEditor({
             )}
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="Write in markdown…"
+            placeholder={t('media.writeMarkdown')}
             spellCheck={false}
           />
         )}
@@ -287,13 +289,14 @@ export function NoteEditor({
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Delete note"
+        title={t('media.deleteNote')}
         message={
           <p>
-            Delete <strong>{note.title || 'Untitled'}</strong>? This cannot be undone.
+            {t('media.deleteNotePre')} <strong>{note.title || t('media.untitled')}</strong>
+            {t('media.deleteNotePost')}
           </p>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => delMut.mutate()}
@@ -301,13 +304,14 @@ export function NoteEditor({
 
       <ConfirmDialog
         open={removeTarget !== null}
-        title="Remove attachment"
+        title={t('media.removeAttachmentTitle')}
         message={
           <p>
-            Remove <strong>{removeTarget?.filename}</strong>? This deletes the file.
+            {t('media.removeAttPre')} <strong>{removeTarget?.filename}</strong>
+            {t('media.removeAttPost')}
           </p>
         }
-        confirmLabel="Remove"
+        confirmLabel={t('common.remove')}
         busy={removeAttMut.isPending}
         onCancel={() => setRemoveTarget(null)}
         onConfirm={() => removeTarget && removeAttMut.mutate(removeTarget)}
@@ -317,10 +321,11 @@ export function NoteEditor({
 }
 
 function Segmented({ view, onChange }: { view: ViewMode; onChange: (v: ViewMode) => void }) {
+  const { t } = useT();
   const opts: { key: ViewMode; icon: typeof Pencil; label: string }[] = [
-    { key: 'edit', icon: Pencil, label: 'Edit' },
-    { key: 'split', icon: Columns2, label: 'Split' },
-    { key: 'preview', icon: Eye, label: 'Preview' },
+    { key: 'edit', icon: Pencil, label: t('common.edit') },
+    { key: 'split', icon: Columns2, label: t('media.split') },
+    { key: 'preview', icon: Eye, label: t('media.preview') },
   ];
   return (
     <div className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-800">

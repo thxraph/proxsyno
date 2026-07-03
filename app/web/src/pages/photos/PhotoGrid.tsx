@@ -3,6 +3,7 @@ import { ChevronRight, Film, HardDrive, Folder, Image as ImageIcon, Trash2 } fro
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { cx } from '../../lib/format';
 import { FILES_ROOT } from '../../lib/paths';
+import { useT } from '../../lib/i18n';
 import type { MediaFolder, MediaItem } from './types';
 
 // Above this many items the grid is row-windowed inside a bounded scroll box.
@@ -58,6 +59,7 @@ interface MediaCellProps {
 // Single gallery cell, shared by the grid and timeline so the markup stays
 // identical. `index` is the absolute item index (for onOpenItem).
 export function MediaCell({ item, index, hasThumbnailer, thumbUrl, onOpenItem, onDelete }: MediaCellProps) {
+  const { t } = useT();
   // Videos only get a thumbnail when a server-side thumbnailer exists;
   // otherwise show a film placeholder (an <img> can't render a video).
   const showThumb = item.kind === 'image' || hasThumbnailer;
@@ -91,8 +93,8 @@ export function MediaCell({ item, index, hasThumbnailer, thumbUrl, onOpenItem, o
       <button
         onClick={() => onDelete(item)}
         className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-zinc-200 opacity-0 transition-opacity hover:bg-rose-600 hover:text-white group-hover:opacity-100"
-        title="Delete"
-        aria-label={`Delete ${item.name}`}
+        title={t('common.delete')}
+        aria-label={t('media.deleteItemAria', { name: item.name })}
       >
         <Trash2 className="h-3.5 w-3.5" aria-hidden />
       </button>
@@ -101,6 +103,7 @@ export function MediaCell({ item, index, hasThumbnailer, thumbUrl, onOpenItem, o
 }
 
 export function Breadcrumb({ path, onNavigate }: { path: string; onNavigate: (p: string) => void }) {
+  const { t } = useT();
   const segments = path.replace(/\/+$/, '').split('/').filter(Boolean);
   return (
     <nav className="flex flex-wrap items-center gap-1 text-sm">
@@ -108,7 +111,7 @@ export function Breadcrumb({ path, onNavigate }: { path: string; onNavigate: (p:
         className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-zinc-300 hover:bg-zinc-800 hover:text-accent-400"
         onClick={() => onNavigate(FILES_ROOT)}
       >
-        <HardDrive className="h-4 w-4" aria-hidden /> root
+        <HardDrive className="h-4 w-4" aria-hidden /> {t('media.root')}
       </button>
       {segments.map((seg, i) => {
         const target = '/' + segments.slice(0, i + 1).join('/');
@@ -153,6 +156,7 @@ export function PhotoGrid({
   onOpenItem,
   onDelete,
 }: PhotoGridProps) {
+  const { t } = useT();
   const virtualize = items.length > VIRTUALIZE_THRESHOLD;
 
   // Measure the scroll container's width (before paint) so we can derive the
@@ -230,7 +234,7 @@ export function PhotoGrid({
       {folders.length === 0 && items.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-zinc-400">
           <ImageIcon className="h-8 w-8 text-zinc-600" aria-hidden />
-          <p className="text-sm">No photos or videos in this folder.</p>
+          <p className="text-sm">{t('media.noPhotos')}</p>
         </div>
       )}
     </div>

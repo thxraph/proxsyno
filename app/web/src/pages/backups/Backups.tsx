@@ -24,33 +24,46 @@ import { SubmitError } from '../../components/SubmitError';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { Toggle } from '../Shares';
 import { formatBytes, formatDate } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+
+const WEEKDAY_KEYS = [
+  'weekdaySunday',
+  'weekdayMonday',
+  'weekdayTuesday',
+  'weekdayWednesday',
+  'weekdayThursday',
+  'weekdayFriday',
+  'weekdaySaturday',
+];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function scheduleSummary(s: BackupSchedule): string {
-  const t = `${pad(s.hour)}:${pad(s.minute)}`;
-  if (s.frequency === 'daily') return `Daily at ${t}`;
-  if (s.frequency === 'weekly') return `Weekly on ${WEEKDAYS[s.weekday]} at ${t}`;
-  if (s.frequency === 'monthly') return `Monthly on day ${s.day} at ${t}`;
-  return 'Manual only';
+function scheduleSummary(t: TFn, s: BackupSchedule): string {
+  const time = `${pad(s.hour)}:${pad(s.minute)}`;
+  if (s.frequency === 'daily') return t('apps.scheduleDaily', { time });
+  if (s.frequency === 'weekly')
+    return t('apps.scheduleWeekly', { day: t(`apps.${WEEKDAY_KEYS[s.weekday]}`), time });
+  if (s.frequency === 'monthly') return t('apps.scheduleMonthly', { day: s.day, time });
+  return t('apps.manualOnly');
 }
 
 function RunBadge({ run }: { run?: BackupRun }) {
+  const { t } = useT();
   if (!run)
     return (
       <Badge tone="neutral">
-        <CircleDashed className="h-3 w-3" /> Never run
+        <CircleDashed className="h-3 w-3" /> {t('apps.neverRun')}
       </Badge>
     );
   return run.ok ? (
     <Badge tone="success">
-      <CheckCircle2 className="h-3 w-3" /> OK
+      <CheckCircle2 className="h-3 w-3" /> {t('apps.statusOk')}
     </Badge>
   ) : (
     <Badge tone="danger">
-      <XCircle className="h-3 w-3" /> Failed
+      <XCircle className="h-3 w-3" /> {t('apps.statusFailed')}
     </Badge>
   );
 }
@@ -99,6 +112,7 @@ const BLANK: FormState = {
 };
 
 export function Backups() {
+  const { t } = useT();
   const qc = useQueryClient();
   const jobsQ = useQuery({ queryKey: ['backups'], queryFn: () => api.get<BackupJob[]>('/backups') });
 
@@ -129,31 +143,31 @@ export function Backups() {
   return (
     <div>
       <PageHeader
-        title="Backups"
-        description="Scheduled rsync jobs — source folder to a local target"
+        title={t('apps.backupsTitle')}
+        description={t('apps.backupsDescription')}
         actions={
           <button
             type="button"
             className="btn-primary"
             onClick={() => setEditing({ mode: 'create' })}
           >
-            <Plus className="h-4 w-4" aria-hidden /> New job
+            <Plus className="h-4 w-4" aria-hidden /> {t('apps.newJob')}
           </button>
         }
       />
 
       {jobsQ.isLoading ? (
-        <LoadingState label="Loading backup jobs…" />
+        <LoadingState label={t('apps.loadingBackupJobs')} />
       ) : jobsQ.isError ? (
         <ErrorState error={jobsQ.error} onRetry={() => jobsQ.refetch()} />
       ) : jobs.length === 0 ? (
         <EmptyState
           icon={Archive}
-          title="No backup jobs yet"
-          message="Create a job to rsync a folder to a local target on a schedule."
+          title={t('apps.noBackupJobsTitle')}
+          message={t('apps.noBackupJobsMessage')}
           action={
             <button type="button" className="btn-primary" onClick={() => setEditing({ mode: 'create' })}>
-              <Plus className="h-4 w-4" aria-hidden /> New job
+              <Plus className="h-4 w-4" aria-hidden /> {t('apps.newJob')}
             </button>
           }
         />
@@ -167,7 +181,7 @@ export function Backups() {
                     <Archive className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
                     <span className="font-semibold text-slate-900 dark:text-slate-50">{job.name}</span>
                     <RunBadge run={job.lastRun} />
-                    {job.mirror && <Badge tone="warning">Mirror</Badge>}
+                    {job.mirror && <Badge tone="warning">{t('apps.mirror')}</Badge>}
                   </div>
                   <div className="mt-2 space-y-1 text-sm text-slate-600 dark:text-slate-300">
                     <div className="flex items-center gap-2">
@@ -180,9 +194,9 @@ export function Backups() {
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs text-slate-500 dark:text-slate-400">
                       <span className="flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5" aria-hidden /> {scheduleSummary(job.schedule)}
+                        <Clock className="h-3.5 w-3.5" aria-hidden /> {scheduleSummary(t, job.schedule)}
                       </span>
-                      {job.nextRunMs != null && <span>Next: {formatDate(job.nextRunMs)}</span>}
+                      {job.nextRunMs != null && <span>{t('apps.nextRun', { date: formatDate(job.nextRunMs) })}</span>}
                     </div>
                   </div>
                 </div>
@@ -196,17 +210,17 @@ export function Backups() {
                       setRunningName(job.name);
                       runMut.mutate(job.name);
                     }}
-                    title="Run now"
+                    title={t('apps.runNow')}
                   >
                     <Play className="h-4 w-4" aria-hidden />
-                    {runningName === job.name ? 'Running…' : 'Run now'}
+                    {runningName === job.name ? t('apps.running') : t('apps.runNow')}
                   </button>
                   <button
                     type="button"
                     className="btn-ghost h-9 w-9 rounded-lg p-0"
                     onClick={() => setEditing({ mode: 'edit', job })}
-                    title="Edit"
-                    aria-label="Edit"
+                    title={t('common.edit')}
+                    aria-label={t('common.edit')}
                   >
                     <Pencil className="h-4 w-4" aria-hidden />
                   </button>
@@ -214,8 +228,8 @@ export function Backups() {
                     type="button"
                     className="btn-ghost h-9 w-9 rounded-lg p-0 text-rose-500"
                     onClick={() => setConfirmDelete(job)}
-                    title="Delete"
-                    aria-label="Delete"
+                    title={t('common.delete')}
+                    aria-label={t('common.delete')}
                   >
                     <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
@@ -249,9 +263,9 @@ export function Backups() {
       {confirmDelete && (
         <ConfirmDialog
           open
-          title={`Delete backup job “${confirmDelete.name}”?`}
-          message="This removes the schedule and run history. Files already copied to the destination are left untouched."
-          confirmLabel="Delete"
+          title={t('apps.deleteJobTitle', { name: confirmDelete.name })}
+          message={t('apps.deleteJobMessage')}
+          confirmLabel={t('common.delete')}
           busy={deleteMut.isPending}
           onConfirm={() => deleteMut.mutate(confirmDelete.name)}
           onCancel={() => setConfirmDelete(null)}
@@ -272,6 +286,7 @@ function BackupJobModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const [form, setForm] = useState<FormState>(
     job
       ? { name: job.name, source: job.source, dest: job.dest, mirror: job.mirror, schedule: job.schedule }
@@ -287,7 +302,7 @@ function BackupJobModal({
         : api.put<BackupJob>(`/backups/${form.name}`, body);
     },
     onSuccess: onSaved,
-    onError: (e) => setError(errMsg(e, 'Failed to save job')),
+    onError: (e) => setError(errMsg(e, t('apps.failedSaveJob'))),
   });
 
   const s = form.schedule;
@@ -302,13 +317,13 @@ function BackupJobModal({
       title={
         <span className="flex items-center gap-2">
           <Archive className="h-4 w-4 text-orange-400" aria-hidden />
-          {mode === 'create' ? 'New backup job' : `Edit ${form.name}`}
+          {mode === 'create' ? t('apps.newBackupJob') : t('apps.editJob', { name: form.name })}
         </span>
       }
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={save.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             className="btn-primary"
@@ -318,7 +333,7 @@ function BackupJobModal({
               save.mutate();
             }}
           >
-            {save.isPending ? 'Saving…' : 'Save'}
+            {save.isPending ? t('common.saving') : t('common.save')}
           </button>
         </>
       }
@@ -326,7 +341,7 @@ function BackupJobModal({
       {error && <SubmitError message={error} />}
 
       {mode === 'create' && (
-        <FormField label="Name" hint="Letters, digits, _ and - (used as the job id).">
+        <FormField label={t('apps.fieldName')} hint={t('apps.jobNameHint')}>
           <input
             className="input"
             value={form.name}
@@ -336,7 +351,7 @@ function BackupJobModal({
         </FormField>
       )}
 
-      <FormField label="Source folder" hint="Absolute path to back up.">
+      <FormField label={t('apps.sourceFolder')} hint={t('apps.sourceFolderHint')}>
         <input
           className="input font-mono text-sm"
           value={form.source}
@@ -345,7 +360,7 @@ function BackupJobModal({
         />
       </FormField>
 
-      <FormField label="Destination folder" hint="Absolute path; created if missing.">
+      <FormField label={t('apps.destFolder')} hint={t('apps.destFolderHint')}>
         <input
           className="input font-mono text-sm"
           value={form.dest}
@@ -356,44 +371,44 @@ function BackupJobModal({
 
       <div className="mb-4">
         <Toggle
-          label="Mirror (delete files at the destination that no longer exist at the source)"
+          label={t('apps.mirrorToggle')}
           checked={form.mirror}
           onChange={(v) => setForm({ ...form, mirror: v })}
         />
       </div>
 
-      <FormField label="Schedule">
+      <FormField label={t('apps.schedule')}>
         <select
           className="input"
           value={s.frequency}
           onChange={(e) => setSchedule({ frequency: e.target.value as BackupSchedule['frequency'] })}
         >
-          <option value="disabled">Manual only</option>
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
+          <option value="disabled">{t('apps.manualOnly')}</option>
+          <option value="daily">{t('apps.freqDaily')}</option>
+          <option value="weekly">{t('apps.freqWeekly')}</option>
+          <option value="monthly">{t('apps.freqMonthly')}</option>
         </select>
       </FormField>
 
       {s.frequency !== 'disabled' && (
         <div className="flex flex-wrap gap-3">
           {s.frequency === 'weekly' && (
-            <FormField label="Day of week" className="flex-1">
+            <FormField label={t('apps.dayOfWeek')} className="flex-1">
               <select
                 className="input"
                 value={s.weekday}
                 onChange={(e) => setSchedule({ weekday: Number(e.target.value) })}
               >
-                {WEEKDAYS.map((d, i) => (
-                  <option key={d} value={i}>
-                    {d}
+                {WEEKDAY_KEYS.map((key, i) => (
+                  <option key={key} value={i}>
+                    {t(`apps.${key}`)}
                   </option>
                 ))}
               </select>
             </FormField>
           )}
           {s.frequency === 'monthly' && (
-            <FormField label="Day of month (1–28)" className="flex-1">
+            <FormField label={t('apps.dayOfMonth')} className="flex-1">
               <input
                 className="input"
                 type="number"
@@ -404,7 +419,7 @@ function BackupJobModal({
               />
             </FormField>
           )}
-          <FormField label="Time" className="flex-1">
+          <FormField label={t('apps.time')} className="flex-1">
             <input
               className="input"
               type="time"

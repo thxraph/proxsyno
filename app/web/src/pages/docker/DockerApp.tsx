@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import type { Guest } from '../../lib/types';
-import { capitalize, formatDate } from '../../lib/format';
+import { formatDate } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { PageHeader } from '../../components/PageHeader';
 import { IconBtn } from '../../components/IconBtn';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -39,6 +40,7 @@ const CONTAINERS_REFETCH_MS = 5000;
 const CONFIRM_ACTIONS: ContainerAction[] = ['stop', 'remove'];
 
 export function DockerApp() {
+  const { t } = useT();
   const guestsQ = useQuery({
     queryKey: ['proxmox', 'guests'],
     queryFn: () => api.get<Guest[]>('/proxmox/guests'),
@@ -67,7 +69,7 @@ export function DockerApp() {
     <div>
       <PageHeader
         title="Docker"
-        description="Manage Docker containers running inside a guest"
+        description={t('apps.dockerDescription')}
         actions={
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-slate-400" aria-hidden />
@@ -75,9 +77,9 @@ export function DockerApp() {
               className="input w-56"
               value={selectedKey}
               onChange={(e) => setSelectedKey(e.target.value)}
-              aria-label="Select guest"
+              aria-label={t('apps.selectGuest')}
             >
-              {guests.length === 0 && <option value="">No guests</option>}
+              {guests.length === 0 && <option value="">{t('apps.noGuests')}</option>}
               {guests.map((g) => (
                 <option key={`${g.type}-${g.vmid}`} value={`${g.type}-${g.vmid}`}>
                   {(g.name || `guest-${g.vmid}`)} · {g.type === 'qemu' ? 'VM' : 'LXC'} {g.vmid} ({g.status})
@@ -89,11 +91,11 @@ export function DockerApp() {
       />
 
       {guestsQ.isLoading ? (
-        <LoadingState label="Loading guests…" />
+        <LoadingState label={t('apps.loadingGuests')} />
       ) : guestsQ.isError ? (
         <ErrorState error={guestsQ.error} onRetry={() => guestsQ.refetch()} />
       ) : !selected ? (
-        <EmptyState icon={Boxes} title="No guests" message="No VMs or containers were found on this host." />
+        <EmptyState icon={Boxes} title={t('apps.noGuests')} message={t('apps.noGuestsMessage')} />
       ) : (
         <GuestDocker key={selectedKey} guest={selected} />
       )}
@@ -102,6 +104,7 @@ export function DockerApp() {
 }
 
 function GuestDocker({ guest }: { guest: Guest }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const statusQ = useQuery({
     queryKey: ['docker', 'status', guest.type, guest.vmid],
@@ -147,7 +150,7 @@ function GuestDocker({ guest }: { guest: Guest }) {
     else actionMut.mutate({ c, action });
   };
 
-  if (statusQ.isLoading) return <LoadingState label="Probing Docker…" />;
+  if (statusQ.isLoading) return <LoadingState label={t('apps.probingDocker')} />;
   if (statusQ.isError) return <ErrorState error={statusQ.error} onRetry={() => statusQ.refetch()} />;
 
   if (!reachable) {
@@ -155,14 +158,14 @@ function GuestDocker({ guest }: { guest: Guest }) {
     return (
       <EmptyState
         icon={Boxes}
-        title={status?.dockerInstalled ? 'Docker not reachable' : 'Docker not available'}
+        title={status?.dockerInstalled ? t('apps.dockerNotReachable') : t('apps.dockerNotAvailable')}
         message={
           <span>
-            {status?.reason ?? 'Docker is not available in this guest.'}
+            {status?.reason ?? t('apps.dockerNotAvailableReason')}
             {status?.transport === 'agent' && !status?.dockerInstalled && (
               <span className="mt-2 block text-xs">
-                For VMs, install and start <code className="font-mono">qemu-guest-agent</code> inside the guest,
-                then install Docker.
+                {t('apps.vmAgentHintPre')} <code className="font-mono">qemu-guest-agent</code>{' '}
+                {t('apps.vmAgentHintPost')}
               </span>
             )}
           </span>
@@ -171,10 +174,13 @@ function GuestDocker({ guest }: { guest: Guest }) {
     );
   }
 
+  const actionLabel = (action: ContainerAction) =>
+    action === 'stop' ? t('apps.stop') : t('common.remove');
+
   const columns: Column<DockerContainer>[] = [
     {
       key: 'name',
-      header: 'Name',
+      header: t('apps.colName'),
       render: (c) => (
         <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
           <ContainerIcon className="h-4 w-4 text-slate-400" />
@@ -184,22 +190,22 @@ function GuestDocker({ guest }: { guest: Guest }) {
     },
     {
       key: 'image',
-      header: 'Image',
+      header: t('apps.colImage'),
       render: (c) => (
         <span className="flex items-center gap-2">
           <span className="font-mono text-xs">{c.image}</span>
           {updatesMap.get(c.image) === true && (
             <Badge tone="accent">
-              <ArrowUpCircle className="h-3 w-3" /> Update
+              <ArrowUpCircle className="h-3 w-3" /> {t('apps.updateBadge')}
             </Badge>
           )}
         </span>
       ),
     },
-    { key: 'state', header: 'State', render: (c) => <StateBadge state={c.state} /> },
+    { key: 'state', header: t('apps.colState'), render: (c) => <StateBadge state={c.state} /> },
     {
       key: 'ports',
-      header: 'Ports',
+      header: t('apps.colPorts'),
       render: (c) =>
         c.ports.length ? (
           <div className="flex flex-col gap-0.5">
@@ -216,7 +222,7 @@ function GuestDocker({ guest }: { guest: Guest }) {
     },
     {
       key: 'created',
-      header: 'Created',
+      header: t('apps.colCreated'),
       render: (c) => <span className="text-xs text-slate-500 dark:text-slate-400">{formatDate(c.createdSec * 1000)}</span>,
     },
     {
@@ -225,17 +231,17 @@ function GuestDocker({ guest }: { guest: Guest }) {
       align: 'right',
       render: (c) => (
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          <IconBtn title="Logs" icon={FileText} onClick={() => setLogsFor(c)} />
+          <IconBtn title={t('apps.logs')} icon={FileText} onClick={() => setLogsFor(c)} />
           {c.state === 'running' ? (
             <>
               <IconBtn
-                title="Restart"
+                title={t('apps.restart')}
                 icon={RotateCcw}
                 disabled={actionMut.isPending}
                 onClick={() => runAction(c, 'restart')}
               />
               <IconBtn
-                title="Stop"
+                title={t('apps.stop')}
                 icon={Square}
                 danger
                 disabled={actionMut.isPending}
@@ -244,14 +250,14 @@ function GuestDocker({ guest }: { guest: Guest }) {
             </>
           ) : (
             <IconBtn
-              title="Start"
+              title={t('apps.start')}
               icon={Play}
               disabled={actionMut.isPending}
               onClick={() => runAction(c, 'start')}
             />
           )}
           <IconBtn
-            title="Remove"
+            title={t('common.remove')}
             icon={Trash2}
             danger
             disabled={actionMut.isPending}
@@ -268,7 +274,10 @@ function GuestDocker({ guest }: { guest: Guest }) {
         <p className="text-xs text-slate-400">
           {statusQ.data?.dockerVersion && (
             <>
-              Docker {statusQ.data.dockerVersion} · transport {statusQ.data.transport}
+              {t('apps.dockerVersionLine', {
+                version: statusQ.data.dockerVersion,
+                transport: statusQ.data.transport,
+              })}
             </>
           )}
         </p>
@@ -277,28 +286,28 @@ function GuestDocker({ guest }: { guest: Guest }) {
             className="btn-secondary"
             onClick={() => updatesQ.refetch()}
             disabled={updatesQ.isFetching}
-            title="Compare each running image against its registry digest"
+            title={t('apps.checkUpdatesTitle')}
           >
             <ArrowUpCircle className={`h-4 w-4 ${updatesQ.isFetching ? 'animate-pulse' : ''}`} />
-            {updatesQ.isFetching ? 'Checking…' : 'Check for updates'}
+            {updatesQ.isFetching ? t('apps.checking') : t('apps.checkForUpdates')}
           </button>
           <button className="btn-secondary" onClick={() => containersQ.refetch()}>
-            <RefreshCw className="h-4 w-4" /> Refresh
+            <RefreshCw className="h-4 w-4" /> {t('common.refresh')}
           </button>
           <button className="btn-primary" onClick={() => setRunning(true)}>
-            <Plus className="h-4 w-4" /> Run container
+            <Plus className="h-4 w-4" /> {t('apps.runContainer')}
           </button>
         </div>
       </div>
 
       {updatesQ.isError && (
         <div className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">
-          {errMsg(updatesQ.error, 'Failed to check for updates')}
+          {errMsg(updatesQ.error, t('apps.failedCheckUpdates'))}
         </div>
       )}
 
       {containersQ.isLoading ? (
-        <LoadingState label="Loading containers…" />
+        <LoadingState label={t('apps.loadingContainers')} />
       ) : containersQ.isError ? (
         <ErrorState error={containersQ.error} onRetry={() => containersQ.refetch()} />
       ) : (
@@ -307,7 +316,7 @@ function GuestDocker({ guest }: { guest: Guest }) {
           rows={containersQ.data ?? []}
           rowKey={(c) => c.id}
           onRowClick={(c) => setDetailFor(c)}
-          emptyMessage="No containers in this guest yet."
+          emptyMessage={t('apps.noContainers')}
         />
       )}
 
@@ -321,17 +330,17 @@ function GuestDocker({ guest }: { guest: Guest }) {
 
       <ConfirmDialog
         open={!!pending}
-        title={pending ? `${capitalize(pending.action)} container` : ''}
+        title={pending ? t('apps.confirmActionTitle', { action: actionLabel(pending.action) }) : ''}
         message={
           pending ? (
             <>
-              {capitalize(pending.action)} <strong>{pending.c.name || pending.c.id.slice(0, 12)}</strong>?
+              {actionLabel(pending.action)} <strong>{pending.c.name || pending.c.id.slice(0, 12)}</strong>?
             </>
           ) : (
             ''
           )
         }
-        confirmLabel={pending ? capitalize(pending.action) : 'Confirm'}
+        confirmLabel={pending ? actionLabel(pending.action) : t('common.confirm')}
         busy={actionMut.isPending}
         onCancel={() => setPending(null)}
         onConfirm={async () => {
@@ -365,6 +374,7 @@ function composeTone(status: string): BadgeTone {
 }
 
 function ComposeSection({ guest }: { guest: Guest }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const projectsQ = useQuery({
     queryKey: ['docker', 'compose', guest.type, guest.vmid],
@@ -378,18 +388,18 @@ function ComposeSection({ guest }: { guest: Guest }) {
     mutationFn: (project: string) =>
       api.post<ComposeUpdateResult>(`/docker/${guest.type}/${guest.vmid}/compose/${project}/update`, undefined),
     onSuccess: (_data, project) => {
-      setResult({ project, ok: true, msg: `${project} pulled and recreated.` });
+      setResult({ project, ok: true, msg: t('apps.pulledRecreated', { project }) });
       qc.invalidateQueries({ queryKey: ['docker', 'compose', guest.type, guest.vmid] });
       qc.invalidateQueries({ queryKey: ['docker', 'containers', guest.type, guest.vmid] });
     },
-    onError: (e, project) => setResult({ project, ok: false, msg: errMsg(e, `Failed to update ${project}`) }),
+    onError: (e, project) => setResult({ project, ok: false, msg: errMsg(e, t('apps.failedUpdate', { project })) }),
     onSettled: () => setPending(null),
   });
 
   const columns: Column<ComposeProject>[] = [
     {
       key: 'project',
-      header: 'Project',
+      header: t('apps.colProject'),
       render: (p) => (
         <div className="flex flex-col">
           <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
@@ -402,10 +412,10 @@ function ComposeSection({ guest }: { guest: Guest }) {
         </div>
       ),
     },
-    { key: 'status', header: 'Status', render: (p) => <Badge tone={composeTone(p.status)}>{p.status || '—'}</Badge> },
+    { key: 'status', header: t('apps.colStatus'), render: (p) => <Badge tone={composeTone(p.status)}>{p.status || '—'}</Badge> },
     {
       key: 'services',
-      header: 'Services',
+      header: t('apps.colServices'),
       render: (p) => (
         <span className="text-xs text-slate-500 dark:text-slate-400">{p.services ?? '—'}</span>
       ),
@@ -425,7 +435,7 @@ function ComposeSection({ guest }: { guest: Guest }) {
               title="docker compose pull && up -d"
             >
               <ArrowUpCircle className={`h-4 w-4 ${busy ? 'animate-pulse' : ''}`} />
-              {busy ? 'Updating…' : 'Pull & recreate'}
+              {busy ? t('apps.updating') : t('apps.pullRecreate')}
             </button>
           </div>
         );
@@ -437,10 +447,10 @@ function ComposeSection({ guest }: { guest: Guest }) {
     <div className="mt-8">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-          <Layers className="h-4 w-4 text-slate-400" /> Compose projects
+          <Layers className="h-4 w-4 text-slate-400" /> {t('apps.composeProjects')}
         </h3>
         <button className="btn-secondary" onClick={() => projectsQ.refetch()} disabled={projectsQ.isFetching}>
-          <RefreshCw className={`h-4 w-4 ${projectsQ.isFetching ? 'animate-spin' : ''}`} /> Refresh
+          <RefreshCw className={`h-4 w-4 ${projectsQ.isFetching ? 'animate-spin' : ''}`} /> {t('common.refresh')}
         </button>
       </div>
 
@@ -457,7 +467,7 @@ function ComposeSection({ guest }: { guest: Guest }) {
       )}
 
       {projectsQ.isLoading ? (
-        <LoadingState label="Loading compose projects…" />
+        <LoadingState label={t('apps.loadingComposeProjects')} />
       ) : projectsQ.isError ? (
         <ErrorState error={projectsQ.error} onRetry={() => projectsQ.refetch()} />
       ) : (
@@ -465,25 +475,26 @@ function ComposeSection({ guest }: { guest: Guest }) {
           columns={columns}
           rows={projectsQ.data ?? []}
           rowKey={(p) => p.project}
-          emptyMessage="No compose projects in this guest."
+          emptyMessage={t('apps.noComposeProjects')}
         />
       )}
 
       <ConfirmDialog
         open={!!pending}
         destructive={false}
-        title="Pull & recreate"
+        title={t('apps.pullRecreate')}
         message={
           pending ? (
             <>
-              Pull the latest images for <strong>{pending.project}</strong> and recreate its containers
-              (<code className="font-mono">docker compose pull &amp;&amp; up -d</code>)?
+              {t('apps.composePullConfirmPre')} <strong>{pending.project}</strong>{' '}
+              {t('apps.composePullConfirmPost')}
+              {' '}(<code className="font-mono">docker compose pull &amp;&amp; up -d</code>)?
             </>
           ) : (
             ''
           )
         }
-        confirmLabel="Pull & recreate"
+        confirmLabel={t('apps.pullRecreate')}
         busy={updateMut.isPending}
         onCancel={() => setPending(null)}
         onConfirm={() => {
@@ -503,6 +514,7 @@ function LogsModal({
   container: DockerContainer;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const logsQ = useQuery({
     queryKey: ['docker', 'logs', guest.type, guest.vmid, container.id],
     queryFn: () =>
@@ -510,14 +522,14 @@ function LogsModal({
   });
 
   return (
-    <Modal open onClose={onClose} size="lg" title={`Logs · ${container.name || container.id.slice(0, 12)}`}>
+    <Modal open onClose={onClose} size="lg" title={t('apps.logsTitle', { name: container.name || container.id.slice(0, 12) })}>
       {logsQ.isLoading ? (
-        <LoadingState label="Loading logs…" />
+        <LoadingState label={t('apps.loadingLogs')} />
       ) : logsQ.isError ? (
         <ErrorState error={logsQ.error} onRetry={() => logsQ.refetch()} />
       ) : (
         <pre className="max-h-[60vh] overflow-auto rounded-lg bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-200">
-          {logsQ.data?.logs?.trim() ? logsQ.data.logs : 'No log output.'}
+          {logsQ.data?.logs?.trim() ? logsQ.data.logs : t('apps.noLogOutput')}
         </pre>
       )}
     </Modal>
@@ -533,15 +545,16 @@ function DetailModal({
   container: DockerContainer;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const detailQ = useQuery({
     queryKey: ['docker', 'inspect', guest.type, guest.vmid, container.id],
     queryFn: () => api.get<unknown>(`/docker/${guest.type}/${guest.vmid}/containers/${container.id}`),
   });
 
   return (
-    <Modal open onClose={onClose} size="lg" title={`Inspect · ${container.name || container.id.slice(0, 12)}`}>
+    <Modal open onClose={onClose} size="lg" title={t('apps.inspectTitle', { name: container.name || container.id.slice(0, 12) })}>
       {detailQ.isLoading ? (
-        <LoadingState label="Inspecting…" />
+        <LoadingState label={t('apps.inspecting')} />
       ) : detailQ.isError ? (
         <ErrorState error={detailQ.error} onRetry={() => detailQ.refetch()} />
       ) : (

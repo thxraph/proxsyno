@@ -14,12 +14,14 @@ import { api } from '../../api/client';
 import { cx, formatDate } from '../../lib/format';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { ErrorState, LoadingState } from '../../components/states';
+import { useT } from '../../lib/i18n';
 import { NoteEditor } from './NoteEditor';
 import type { Note, NotesIndex, NoteSummary } from './types';
 
 // `null` selects the "All Notes" pseudo-notebook — collision-proof, since a real
 // notebook name is always a string.
 export function NoteStation() {
+  const { t } = useT();
   const qc = useQueryClient();
   const isMobile = useIsMobile();
   const [search, setSearch] = useState('');
@@ -94,12 +96,12 @@ export function NoteStation() {
       <div className={cx('card w-48 shrink-0 flex-col', isMobile ? 'hidden' : 'flex')}>
         <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2.5 text-zinc-300">
           <NotebookPen className="h-4 w-4 text-orange-400" aria-hidden />
-          <span className="font-semibold">Notebooks</span>
+          <span className="font-semibold">{t('media.notebooks')}</span>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <NotebookItem
             icon={StickyNote}
-            label="All Notes"
+            label={t('media.allNotes')}
             count={allNotes.length}
             active={notebook === null}
             onClick={() => setNotebook(null)}
@@ -135,14 +137,14 @@ export function NoteStation() {
               className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search notes…"
+              placeholder={t('media.searchNotes')}
             />
           </div>
           <button
             className="btn-primary h-8 w-8 shrink-0 p-0"
             onClick={() => createMut.mutate()}
             disabled={createMut.isPending}
-            title="New note"
+            title={t('media.newNote')}
           >
             <Plus className="h-4 w-4" aria-hidden />
           </button>
@@ -151,7 +153,7 @@ export function NoteStation() {
         {/* Mobile notebook filter (replaces the hidden sidebar). */}
         {isMobile && (
           <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-zinc-800 p-2">
-            {[{ key: null, label: 'All' }, ...notebooks.map((nb) => ({ key: nb, label: nb }))].map(
+            {[{ key: null, label: t('media.all') }, ...notebooks.map((nb) => ({ key: nb, label: nb }))].map(
               (c) => (
                 <button
                   key={c.key ?? '__all__'}
@@ -195,13 +197,13 @@ export function NoteStation() {
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {indexQ.isLoading ? (
-            <LoadingState label="Loading notes…" />
+            <LoadingState label={t('media.loadingNotes')} />
           ) : indexQ.isError ? (
             <ErrorState error={indexQ.error} onRetry={() => indexQ.refetch()} />
           ) : notes.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center text-zinc-500">
               <FileText className="h-6 w-6" aria-hidden />
-              <p className="text-xs">{q || tagFilter ? 'No matching notes.' : 'No notes yet.'}</p>
+              <p className="text-xs">{q || tagFilter ? t('media.noMatchingNotes') : t('media.noNotesYet')}</p>
             </div>
           ) : (
             <ul className="flex flex-col gap-px p-1.5">
@@ -236,13 +238,13 @@ export function NoteStation() {
             onClick={() => setSelectedId(null)}
             className="flex h-11 shrink-0 items-center gap-1 border-b border-zinc-800 px-2 text-sm text-zinc-300 active:bg-zinc-800"
           >
-            <ChevronLeft className="h-5 w-5" aria-hidden /> Notes
+            <ChevronLeft className="h-5 w-5" aria-hidden /> {t('media.notes')}
           </button>
         )}
         {!selectedId ? (
           <EmptyEditor />
         ) : noteQ.isLoading ? (
-          <LoadingState label="Opening note…" />
+          <LoadingState label={t('media.openingNote')} />
         ) : noteQ.isError ? (
           <ErrorState error={noteQ.error} onRetry={() => noteQ.refetch()} />
         ) : noteQ.data ? (
@@ -298,6 +300,7 @@ function NoteListItem({
   active: boolean;
   onClick: () => void;
 }) {
+  const { t } = useT();
   return (
     <li>
       <button
@@ -309,7 +312,7 @@ function NoteListItem({
         )}
       >
         <div className={cx('truncate font-medium', active ? 'text-orange-200' : 'text-zinc-100')}>
-          {note.title || 'Untitled'}
+          {note.title || t('media.untitled')}
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
           {showNotebook && <span className="truncate">{note.notebook}</span>}
@@ -334,10 +337,11 @@ function NoteListItem({
 }
 
 function EmptyEditor() {
+  const { t } = useT();
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-zinc-500">
       <StickyNote className="h-8 w-8" aria-hidden />
-      <p className="text-sm">Select a note, or create a new one.</p>
+      <p className="text-sm">{t('media.selectOrCreate')}</p>
     </div>
   );
 }

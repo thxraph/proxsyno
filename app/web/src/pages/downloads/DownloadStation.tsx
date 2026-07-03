@@ -20,6 +20,7 @@ import { Badge, type BadgeTone } from '../../components/Badge';
 import { ProgressBar } from '../../components/ProgressBar';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
+import { useT } from '../../lib/i18n';
 import { AddDownloadModal } from './AddDownloadModal';
 import { QbittorrentPanel } from './QbittorrentPanel';
 import type { DownloadCapabilities, DownloadJob, DownloadStatus } from './types';
@@ -40,6 +41,7 @@ function pct(job: DownloadJob): number {
 }
 
 export function DownloadStation() {
+  const { t } = useT();
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [toRemove, setToRemove] = useState<DownloadJob | null>(null);
@@ -73,7 +75,7 @@ export function DownloadStation() {
   const columns: Column<DownloadJob>[] = [
     {
       key: 'name',
-      header: 'Name',
+      header: t('media.colName'),
       render: (j) => (
         <div className="flex min-w-0 items-center gap-2">
           {j.url.toLowerCase().startsWith('magnet:') ? (
@@ -90,7 +92,7 @@ export function DownloadStation() {
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('media.colStatus'),
       render: (j) => (
         <div className="flex flex-col gap-0.5">
           <Badge tone={STATUS_TONE[j.status]}>{j.status}</Badge>
@@ -102,7 +104,7 @@ export function DownloadStation() {
     },
     {
       key: 'progress',
-      header: 'Progress',
+      header: t('media.colProgress'),
       render: (j) => (
         <div className="w-44">
           <ProgressBar
@@ -119,7 +121,7 @@ export function DownloadStation() {
     },
     {
       key: 'speed',
-      header: 'Speed',
+      header: t('media.colSpeed'),
       align: 'right',
       render: (j) => (
         <span className="tabular-nums text-xs text-zinc-400">
@@ -136,12 +138,12 @@ export function DownloadStation() {
           {(j.status === 'active' || j.status === 'queued') && (
             <>
               <IconBtn
-                title="Pause"
+                title={t('media.pause')}
                 icon={Pause}
                 onClick={() => actionMut.mutate({ id: j.id, action: 'pause' })}
               />
               <IconBtn
-                title="Cancel"
+                title={t('common.cancel')}
                 icon={XCircle}
                 onClick={() => actionMut.mutate({ id: j.id, action: 'cancel' })}
               />
@@ -149,19 +151,19 @@ export function DownloadStation() {
           )}
           {j.status === 'paused' && (
             <IconBtn
-              title="Resume"
+              title={t('media.resume')}
               icon={Play}
               onClick={() => actionMut.mutate({ id: j.id, action: 'resume' })}
             />
           )}
           {j.status === 'error' && (
             <IconBtn
-              title="Retry"
+              title={t('common.retry')}
               icon={RotateCcw}
               onClick={() => actionMut.mutate({ id: j.id, action: 'resume' })}
             />
           )}
-          <IconBtn title="Remove" icon={Trash2} danger onClick={() => setToRemove(j)} />
+          <IconBtn title={t('common.remove')} icon={Trash2} danger onClick={() => setToRemove(j)} />
         </div>
       ),
     },
@@ -170,19 +172,19 @@ export function DownloadStation() {
   return (
     <div className="flex flex-col gap-px">
       <PageHeader
-        title="Download Station"
-        description="Download files by URL into a folder under the file jail"
+        title={t('media.downloadStationTitle')}
+        description={t('media.downloadStationDesc')}
         actions={
           <button className="btn-primary" onClick={() => setAdding(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Add download
+            <Plus className="h-4 w-4" aria-hidden /> {t('media.addDownload')}
           </button>
         }
       />
 
       <div className="flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-3">
         <Download className="h-4 w-4 text-accent-400" aria-hidden />
-        <h2 className="text-sm font-semibold text-zinc-100">Built-in fetcher</h2>
-        <Badge tone="accent">backend</Badge>
+        <h2 className="text-sm font-semibold text-zinc-100">{t('media.builtinFetcher')}</h2>
+        <Badge tone="accent">{t('media.backend')}</Badge>
         {capsQ.data && (
           <span className="text-[11px] uppercase tracking-wide text-zinc-500">
             {capsQ.data.engine}
@@ -194,15 +196,15 @@ export function DownloadStation() {
         <div className="flex items-start gap-2 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-zinc-300">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden />
           <p>
-            Using the <span className="font-medium text-zinc-100">wget</span> engine — only
-            http/https downloads are available. Install <span className="font-mono">aria2c</span> on
-            the host to enable magnet and torrent links.
+            {t('media.wgetNotice1')} <span className="font-medium text-zinc-100">wget</span>{' '}
+            {t('media.wgetNotice2')} <span className="font-mono">aria2c</span>{' '}
+            {t('media.wgetNotice3')}
           </p>
         </div>
       )}
 
       {listQ.isLoading ? (
-        <LoadingState label="Loading downloads…" />
+        <LoadingState label={t('media.loadingDownloads')} />
       ) : listQ.isError ? (
         <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
       ) : (
@@ -210,7 +212,7 @@ export function DownloadStation() {
           columns={columns}
           rows={listQ.data ?? []}
           rowKey={(j) => j.id}
-          emptyMessage="No downloads yet. Add one to get started."
+          emptyMessage={t('media.noDownloads')}
         />
       )}
 
@@ -222,14 +224,14 @@ export function DownloadStation() {
 
       <ConfirmDialog
         open={!!toRemove}
-        title="Remove download"
+        title={t('media.removeDownloadTitle')}
         message={
           <>
-            Remove <strong>{toRemove?.filename ?? toRemove?.url}</strong> from the list? Already
-            downloaded files are kept on disk.
+            {t('media.removeDownloadPre')} <strong>{toRemove?.filename ?? toRemove?.url}</strong>{' '}
+            {t('media.removeDownloadPost')}
           </>
         }
-        confirmLabel="Remove"
+        confirmLabel={t('common.remove')}
         busy={removeMut.isPending}
         onCancel={() => setToRemove(null)}
         onConfirm={async () => {

@@ -6,6 +6,7 @@ import { Badge } from '../../components/Badge';
 import { ErrorState, LoadingState } from '../../components/states';
 import { formatUnix } from '../../lib/format';
 import { guestKey, cfgStr } from './util';
+import { useT } from '../../lib/i18n';
 
 function statusTone(status: string | undefined): 'success' | 'danger' | 'warning' {
   if (!status || status === 'OK') return 'success';
@@ -14,6 +15,7 @@ function statusTone(status: string | undefined): 'success' | 'danger' | 'warning
 }
 
 export function GuestTasksTab({ guest }: { guest: GuestRef }) {
+  const { t } = useT();
   const tasksQ = useQuery({
     queryKey: guestKey(guest, 'tasks'),
     queryFn: () =>
@@ -24,43 +26,43 @@ export function GuestTasksTab({ guest }: { guest: GuestRef }) {
   const columns: Column<PveTask>[] = [
     {
       key: 'type',
-      header: 'Type',
-      render: (t) => <span className="font-mono text-xs text-slate-700 dark:text-slate-200">{cfgStr(t.type) || '—'}</span>,
+      header: t('guest.colType'),
+      render: (task) => <span className="font-mono text-xs text-slate-700 dark:text-slate-200">{cfgStr(task.type) || '—'}</span>,
     },
     {
       key: 'status',
-      header: 'Status',
-      render: (t) => {
-        const s = t.status ?? (t.endtime ? 'OK' : 'running');
-        return <Badge tone={statusTone(t.status)}>{s}</Badge>;
+      header: t('guest.colStatus'),
+      render: (task) => {
+        const s = task.status ?? (task.endtime ? 'OK' : 'running');
+        return <Badge tone={statusTone(task.status)}>{s}</Badge>;
       },
     },
     {
       key: 'starttime',
-      header: 'Started',
-      render: (t) => <span className="text-xs tabular-nums text-slate-500">{formatUnix(t.starttime)}</span>,
+      header: t('guest.colStarted'),
+      render: (task) => <span className="text-xs tabular-nums text-slate-500">{formatUnix(task.starttime)}</span>,
     },
     {
       key: 'endtime',
-      header: 'Ended',
-      render: (t) => <span className="text-xs tabular-nums text-slate-500">{formatUnix(t.endtime)}</span>,
+      header: t('guest.colEnded'),
+      render: (task) => <span className="text-xs tabular-nums text-slate-500">{formatUnix(task.endtime)}</span>,
     },
     {
       key: 'user',
-      header: 'User',
-      render: (t) => <span className="text-xs text-slate-500">{cfgStr(t.user) || '—'}</span>,
+      header: t('guest.colUser'),
+      render: (task) => <span className="text-xs text-slate-500">{cfgStr(task.user) || '—'}</span>,
     },
   ];
 
-  if (tasksQ.isLoading) return <LoadingState label="Loading tasks…" />;
+  if (tasksQ.isLoading) return <LoadingState label={t('guest.loadingTasks')} />;
   if (tasksQ.isError) return <ErrorState error={tasksQ.error} onRetry={() => tasksQ.refetch()} />;
 
   return (
     <DataTable
       columns={columns}
       rows={tasksQ.data ?? []}
-      rowKey={(t) => t.upid}
-      emptyMessage="No recent tasks for this guest."
+      rowKey={(task) => task.upid}
+      emptyMessage={t('guest.noTasks')}
     />
   );
 }

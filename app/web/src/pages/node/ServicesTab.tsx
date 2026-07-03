@@ -7,13 +7,25 @@ import { Badge } from '../../components/Badge';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/states';
 import { IconBtn } from '../../components/IconBtn';
-import { capitalize, cx } from '../../lib/format';
+import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { str, type PveObj } from './util';
 
 type ServiceAction = 'start' | 'stop' | 'restart';
 const CONFIRM_ACTIONS: ServiceAction[] = ['stop', 'restart'];
+const ACTION_LABEL: Record<ServiceAction, string> = {
+  start: 'node.actionStart',
+  stop: 'node.actionStop',
+  restart: 'node.actionRestart',
+};
+const CONFIRM_TITLE: Record<ServiceAction, string> = {
+  start: 'node.confirmStartTitle',
+  stop: 'node.confirmStopTitle',
+  restart: 'node.confirmRestartTitle',
+};
 
 export function ServicesTab({ node }: { node: string }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['node', 'services', node],
@@ -49,13 +61,13 @@ export function ServicesTab({ node }: { node: string }) {
   const columns: Column<PveObj>[] = [
     {
       key: 'service',
-      header: 'Service',
+      header: t('node.colService'),
       render: (s) => <span className="font-mono text-xs text-zinc-200">{str(s, 'service') || str(s, 'name')}</span>,
     },
-    { key: 'desc', header: 'Description', render: (s) => <span className="text-zinc-300">{str(s, 'desc')}</span> },
+    { key: 'desc', header: t('node.colDescription'), render: (s) => <span className="text-zinc-300">{str(s, 'desc')}</span> },
     {
       key: 'state',
-      header: 'State',
+      header: t('node.colState'),
       render: (s) => {
         const state = str(s, 'state');
         return <Badge tone={state === 'running' ? 'success' : state === 'dead' ? 'neutral' : 'warning'}>{state || '—'}</Badge>;
@@ -63,7 +75,7 @@ export function ServicesTab({ node }: { node: string }) {
     },
     {
       key: 'watchdog',
-      header: 'Auto-restart',
+      header: t('node.colAutoRestart'),
       render: (s) => {
         const service = str(s, 'service') || str(s, 'name');
         const on = watchdogOn.has(service);
@@ -74,7 +86,7 @@ export function ServicesTab({ node }: { node: string }) {
             aria-checked={on}
             disabled={watchdogMut.isPending}
             onClick={() => watchdogMut.mutate({ service, enabled: !on })}
-            title={`Restart on failure: ${on ? 'on' : 'off'}`}
+            title={on ? t('node.restartOnFailureOn') : t('node.restartOnFailureOff')}
             className={cx(
               'relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50',
               on ? 'bg-orange-500' : 'bg-zinc-700',
@@ -101,11 +113,11 @@ export function ServicesTab({ node }: { node: string }) {
           <div className="flex justify-end gap-1">
             {running ? (
               <>
-                <IconBtn title="Restart" icon={RotateCcw} disabled={mut.isPending} onClick={() => run(service, 'restart')} />
-                <IconBtn title="Stop" icon={Square} danger disabled={mut.isPending} onClick={() => run(service, 'stop')} />
+                <IconBtn title={t('node.actionRestart')} icon={RotateCcw} disabled={mut.isPending} onClick={() => run(service, 'restart')} />
+                <IconBtn title={t('node.actionStop')} icon={Square} danger disabled={mut.isPending} onClick={() => run(service, 'stop')} />
               </>
             ) : (
-              <IconBtn title="Start" icon={Play} disabled={mut.isPending} onClick={() => run(service, 'start')} />
+              <IconBtn title={t('node.actionStart')} icon={Play} disabled={mut.isPending} onClick={() => run(service, 'start')} />
             )}
           </div>
         );
@@ -117,15 +129,15 @@ export function ServicesTab({ node }: { node: string }) {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <Wrench className="h-4 w-4 text-zinc-400" aria-hidden /> System services
+          <Wrench className="h-4 w-4 text-zinc-400" aria-hidden /> {t('node.systemServices')}
         </h3>
         <button className="btn-secondary" onClick={() => q.refetch()}>
-          <RefreshCw className="h-4 w-4" aria-hidden /> Refresh
+          <RefreshCw className="h-4 w-4" aria-hidden /> {t('common.refresh')}
         </button>
       </div>
 
       {q.isLoading ? (
-        <LoadingState label="Loading services…" />
+        <LoadingState label={t('node.loadingServices')} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
@@ -133,24 +145,24 @@ export function ServicesTab({ node }: { node: string }) {
           columns={columns}
           rows={q.data ?? []}
           rowKey={(s) => str(s, 'service') || str(s, 'name')}
-          emptyMessage="No services reported."
+          emptyMessage={t('node.noServices')}
         />
       )}
 
       <ConfirmDialog
         open={!!pending}
-        title={pending ? `${capitalize(pending.action)} service` : ''}
+        title={pending ? t(CONFIRM_TITLE[pending.action]) : ''}
         message={
           pending ? (
             <>
-              {capitalize(pending.action)} <strong>{pending.service}</strong>? This may interrupt running
-              workloads that depend on it.
+              {t(ACTION_LABEL[pending.action])} <strong>{pending.service}</strong>?{' '}
+              {t('node.confirmServiceSuffix')}
             </>
           ) : (
             ''
           )
         }
-        confirmLabel={pending ? capitalize(pending.action) : 'Confirm'}
+        confirmLabel={pending ? t(ACTION_LABEL[pending.action]) : t('common.confirm')}
         busy={mut.isPending}
         onCancel={() => setPending(null)}
         onConfirm={async () => {

@@ -7,6 +7,7 @@ import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useT } from '../../lib/i18n';
 import {
   Banner,
   IconBtn,
@@ -23,7 +24,7 @@ type StorageType = (typeof STORAGE_TYPES)[number];
 
 interface StorageField {
   key: string;
-  label: string;
+  labelKey: string;
   placeholder?: string;
   required?: boolean;
   // create-only fields can't be changed by PUT in Proxmox.
@@ -32,22 +33,22 @@ interface StorageField {
 }
 
 const TYPE_FIELDS: Record<StorageType, StorageField[]> = {
-  dir: [{ key: 'path', label: 'Directory path', placeholder: '/mnt/data', required: true, createOnly: true }],
-  lvm: [{ key: 'vgname', label: 'Volume group', required: true, createOnly: true }],
+  dir: [{ key: 'path', labelKey: 'sfDirectoryPath', placeholder: '/mnt/data', required: true, createOnly: true }],
+  lvm: [{ key: 'vgname', labelKey: 'sfVolumeGroup', required: true, createOnly: true }],
   lvmthin: [
-    { key: 'vgname', label: 'Volume group', required: true, createOnly: true },
-    { key: 'thinpool', label: 'Thin pool', required: true, createOnly: true },
+    { key: 'vgname', labelKey: 'sfVolumeGroup', required: true, createOnly: true },
+    { key: 'thinpool', labelKey: 'sfThinPool', required: true, createOnly: true },
   ],
-  zfspool: [{ key: 'pool', label: 'ZFS pool', placeholder: 'tank/data', required: true, createOnly: true }],
+  zfspool: [{ key: 'pool', labelKey: 'sfZfsPool', placeholder: 'tank/data', required: true, createOnly: true }],
   nfs: [
-    { key: 'server', label: 'Server', placeholder: '10.0.0.1', required: true },
-    { key: 'export', label: 'Export path', placeholder: '/export/share', required: true, createOnly: true },
+    { key: 'server', labelKey: 'server', placeholder: '10.0.0.1', required: true },
+    { key: 'export', labelKey: 'sfExportPath', placeholder: '/export/share', required: true, createOnly: true },
   ],
   cifs: [
-    { key: 'server', label: 'Server', placeholder: '10.0.0.1', required: true },
-    { key: 'share', label: 'Share', required: true, createOnly: true },
-    { key: 'username', label: 'Username' },
-    { key: 'password', label: 'Password', password: true },
+    { key: 'server', labelKey: 'server', placeholder: '10.0.0.1', required: true },
+    { key: 'share', labelKey: 'sfShare', required: true, createOnly: true },
+    { key: 'username', labelKey: 'username' },
+    { key: 'password', labelKey: 'password', password: true },
   ],
 };
 
@@ -62,6 +63,7 @@ function contentFor(type: StorageType): string[] {
 }
 
 export function StorageTab() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['dc', 'storage'],
@@ -80,7 +82,7 @@ export function StorageTab() {
   const columns: Column<PveRow>[] = [
     {
       key: 'storage',
-      header: 'ID',
+      header: t('datacenter.id'),
       render: (s) => (
         <span className="flex items-center gap-2 font-medium text-zinc-100">
           <Database className="h-4 w-4 text-zinc-500" aria-hidden />
@@ -88,10 +90,10 @@ export function StorageTab() {
         </span>
       ),
     },
-    { key: 'type', header: 'Type', render: (s) => <Badge tone="info">{str(s.type)}</Badge> },
+    { key: 'type', header: t('datacenter.type'), render: (s) => <Badge tone="info">{str(s.type)}</Badge> },
     {
       key: 'content',
-      header: 'Content',
+      header: t('datacenter.content'),
       render: (s) => (
         <div className="flex flex-wrap gap-1">
           {str(s.content)
@@ -107,17 +109,17 @@ export function StorageTab() {
     },
     {
       key: 'nodes',
-      header: 'Nodes',
-      render: (s) => <span className="text-xs text-zinc-400">{str(s.nodes) || 'all'}</span>,
+      header: t('datacenter.nodes'),
+      render: (s) => <span className="text-xs text-zinc-400">{str(s.nodes) || t('datacenter.allNodes')}</span>,
     },
     {
       key: 'enabled',
-      header: 'Enabled',
+      header: t('common.enabled'),
       render: (s) =>
         bool01(s.disable) ? (
-          <Badge tone="neutral">disabled</Badge>
+          <Badge tone="neutral">{t('common.disabled')}</Badge>
         ) : (
-          <Badge tone="success">enabled</Badge>
+          <Badge tone="success">{t('common.enabled')}</Badge>
         ),
     },
     {
@@ -126,8 +128,8 @@ export function StorageTab() {
       align: 'right',
       render: (s) => (
         <div className="flex justify-end gap-1">
-          <IconBtn title="Edit" icon={Pencil} onClick={() => setEditing(s)} />
-          <IconBtn title="Delete" icon={Trash2} danger onClick={() => setToDelete(s)} />
+          <IconBtn title={t('common.edit')} icon={Pencil} onClick={() => setEditing(s)} />
+          <IconBtn title={t('common.delete')} icon={Trash2} danger onClick={() => setToDelete(s)} />
         </div>
       ),
     },
@@ -136,17 +138,17 @@ export function StorageTab() {
   return (
     <div>
       <TabHeader
-        title="Storage"
+        title={t('datacenter.tabStorage')}
         icon={Database}
         actions={
           <button className="btn-primary" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> Add storage
+            <Plus className="h-4 w-4" aria-hidden /> {t('datacenter.addStorage')}
           </button>
         }
       />
 
       {q.isPending ? (
-        <DataTable columns={columns} rows={[]} rowKey={() => ''} emptyMessage="Loading…" />
+        <DataTable columns={columns} rows={[]} rowKey={() => ''} emptyMessage={t('common.loading')} />
       ) : q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
@@ -154,7 +156,7 @@ export function StorageTab() {
           columns={columns}
           rows={q.data ?? []}
           rowKey={(s) => str(s.storage)}
-          emptyMessage="No storages configured."
+          emptyMessage={t('datacenter.noStorages')}
         />
       )}
 
@@ -170,14 +172,15 @@ export function StorageTab() {
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete storage"
+        title={t('datacenter.deleteStorageTitle')}
         message={
           <>
-            Remove storage <strong>{str(toDelete?.storage)}</strong> from the cluster
-            configuration? This does not erase the underlying data.
+            {t('datacenter.deleteStorageMsgPre')}
+            <strong>{str(toDelete?.storage)}</strong>
+            {t('datacenter.deleteStorageMsgPost')}
           </>
         }
-        confirmLabel="Delete"
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -191,6 +194,7 @@ export function StorageTab() {
 }
 
 function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!existing;
 
@@ -219,7 +223,7 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
       qc.invalidateQueries({ queryKey: ['dc', 'storage'] });
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to save storage')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedSaveStorage'))),
   });
 
   const onTypeChange = (t: StorageType) => {
@@ -235,10 +239,10 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
 
   const onSubmit = () => {
     setError(null);
-    if (!isEdit && !id.trim()) return setError('A storage ID is required.');
+    if (!isEdit && !id.trim()) return setError(t('datacenter.storageIdRequired'));
     for (const f of TYPE_FIELDS[type]) {
       if (f.required && !isEdit && !fields[f.key]?.trim()) {
-        return setError(`${f.label} is required.`);
+        return setError(t('datacenter.fieldRequired', { field: t(`datacenter.${f.labelKey}`) }));
       }
     }
     const payload: Record<string, unknown> = {
@@ -264,14 +268,14 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
       open
       onClose={onClose}
       size="lg"
-      title={isEdit ? `Edit storage · ${id}` : 'Add storage'}
+      title={isEdit ? t('datacenter.editStorageTitle', { id }) : t('datacenter.addStorage')}
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('datacenter.saveChanges') : t('common.create')}
           </button>
         </>
       }
@@ -279,7 +283,7 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
       {error && <Banner tone="error">{error}</Banner>}
 
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Storage ID" required={!isEdit}>
+        <FormField label={t('datacenter.storageIdLabel')} required={!isEdit}>
           <input
             className="input"
             value={id}
@@ -288,7 +292,7 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
             placeholder="local-data"
           />
         </FormField>
-        <FormField label="Type" required>
+        <FormField label={t('datacenter.type')} required>
           <select
             className="input"
             value={type}
@@ -307,9 +311,9 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
       {TYPE_FIELDS[type].map((f) => (
         <FormField
           key={f.key}
-          label={f.label}
+          label={t(`datacenter.${f.labelKey}`)}
           required={f.required && !isEdit}
-          hint={isEdit && f.createOnly ? 'Cannot be changed after creation.' : undefined}
+          hint={isEdit && f.createOnly ? t('datacenter.cannotChangeAfterCreation') : undefined}
         >
           <input
             className="input"
@@ -322,7 +326,7 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
         </FormField>
       ))}
 
-      <FormField label="Content" hint="What this storage may hold.">
+      <FormField label={t('datacenter.content')} hint={t('datacenter.contentHint')}>
         <div className="flex flex-wrap gap-2">
           {contentFor(type).map((c) => {
             const active = content.includes(c);
@@ -344,7 +348,7 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
         </div>
       </FormField>
 
-      <FormField label="Nodes" hint="Comma-separated; leave blank for all nodes.">
+      <FormField label={t('datacenter.nodes')} hint={t('datacenter.nodesHint')}>
         <input
           className="input"
           value={nodes}
@@ -353,7 +357,7 @@ function StorageFormModal({ existing, onClose }: { existing: PveRow | null; onCl
         />
       </FormField>
 
-      <Toggle label="Enabled" checked={enabled} onChange={setEnabled} />
+      <Toggle label={t('common.enabled')} checked={enabled} onChange={setEnabled} />
     </Modal>
   );
 }

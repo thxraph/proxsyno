@@ -31,16 +31,32 @@ import { SubmitError } from '../../components/SubmitError';
 import { ErrorState, LoadingState } from '../../components/states';
 import { formatBytes, formatDate, formatUnix } from '../../lib/format';
 import { guestKey, cfgStr } from './util';
+import { useT } from '../../lib/i18n';
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+
+const WEEKDAY_KEYS = [
+  'weekdaySunday',
+  'weekdayMonday',
+  'weekdayTuesday',
+  'weekdayWednesday',
+  'weekdayThursday',
+  'weekdayFriday',
+  'weekdaySaturday',
+];
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function scheduleSummary(s: BackupSchedule): string {
-  const t = `${pad(s.hour)}:${pad(s.minute)}`;
-  if (s.frequency === 'daily') return `Daily at ${t}`;
-  if (s.frequency === 'weekly') return `Weekly on ${WEEKDAYS[s.weekday]} at ${t}`;
-  if (s.frequency === 'monthly') return `Monthly on day ${s.day} at ${t}`;
-  return 'Manual only';
+function weekdayLabel(t: TFn, i: number): string {
+  return t(`guest.${WEEKDAY_KEYS[i]}`);
+}
+
+function scheduleSummary(t: TFn, s: BackupSchedule): string {
+  const time = `${pad(s.hour)}:${pad(s.minute)}`;
+  if (s.frequency === 'daily') return t('guest.schedDaily', { time });
+  if (s.frequency === 'weekly')
+    return t('guest.schedWeekly', { day: weekdayLabel(t, s.weekday), time });
+  if (s.frequency === 'monthly') return t('guest.schedMonthly', { day: s.day, time });
+  return t('guest.manualOnly');
 }
 
 interface BackupListResult {
@@ -49,6 +65,7 @@ interface BackupListResult {
 }
 
 export function GuestBackupTab({ guest }: { guest: GuestRef }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [storage, setStorage] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -80,11 +97,11 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
     mutationFn: () =>
       pve.post(`/pve/nodes/${guest.node}/vzdump`, { vmid: guest.vmid, storage }),
     onSuccess: () => {
-      setNote('Backup task started — check the Task Log tab for progress.');
+      setNote(t('guest.backupStarted'));
       qc.invalidateQueries({ queryKey: guestKey(guest, 'backups') });
       qc.invalidateQueries({ queryKey: guestKey(guest, 'tasks') });
     },
-    onError: (e) => setSubmitError(errMsg(e, 'Failed to start backup')),
+    onError: (e) => setSubmitError(errMsg(e, t('guest.backupStartError'))),
   });
 
   const storages = backupsQ.data?.storages ?? [];
@@ -93,7 +110,7 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
   const columns: Column<PveStorageContent>[] = [
     {
       key: 'volid',
-      header: 'Volume',
+      header: t('guest.colVolume'),
       render: (b) => (
         <span className="flex items-center gap-2 break-all font-mono text-xs text-slate-700 dark:text-slate-200">
           <Archive className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
@@ -103,18 +120,18 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
     },
     {
       key: 'size',
-      header: 'Size',
+      header: t('guest.colSize'),
       align: 'right',
       render: (b) => <span className="tabular-nums text-xs">{formatBytes(b.size)}</span>,
     },
     {
       key: 'ctime',
-      header: 'Created',
+      header: t('guest.colCreated'),
       render: (b) => <span className="text-xs tabular-nums text-slate-500">{formatUnix(b.ctime)}</span>,
     },
     {
       key: 'notes',
-      header: 'Notes',
+      header: t('guest.colNotes'),
       render: (b) => <span className="text-xs text-slate-500">{cfgStr(b.notes) || '—'}</span>,
     },
   ];
@@ -123,7 +140,7 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
     <div className="space-y-4">
       <div className="card p-5">
         <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
-          <Database className="h-4 w-4 text-accent-500" aria-hidden /> Backup now
+          <Database className="h-4 w-4 text-accent-500" aria-hidden /> {t('guest.backupNow')}
         </p>
         {submitError && (
           <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">
@@ -136,13 +153,13 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
           </div>
         )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <FormField label="Target storage" className="mb-0 flex-1">
+          <FormField label={t('guest.targetStorage')} className="mb-0 flex-1">
             <select
               className="input"
               value={effectiveStorage}
               onChange={(e) => setStorage(e.target.value)}
             >
-              {storages.length === 0 && <option value="">No backup-capable storage</option>}
+              {storages.length === 0 && <option value="">{t('guest.noBackupStorage')}</option>}
               {storages.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -160,18 +177,18 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
             }}
           >
             <Play className="h-4 w-4" />
-            {vzdumpMut.isPending ? 'Starting…' : 'Backup now'}
+            {vzdumpMut.isPending ? t('guest.starting') : t('guest.backupNow')}
           </button>
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          Runs vzdump with default mode. Progress appears in the Task Log tab.
+          {t('guest.backupHint')}
         </p>
       </div>
 
       <ScheduledBackups guest={guest} storages={storages} />
 
       {backupsQ.isLoading ? (
-        <LoadingState label="Loading backups…" />
+        <LoadingState label={t('guest.loadingBackups')} />
       ) : backupsQ.isError ? (
         <ErrorState error={backupsQ.error} onRetry={() => backupsQ.refetch()} />
       ) : (
@@ -179,7 +196,7 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
           columns={columns}
           rows={backupsQ.data?.backups ?? []}
           rowKey={(b) => b.volid}
-          emptyMessage="No backups found for this guest."
+          emptyMessage={t('guest.noBackups')}
         />
       )}
     </div>
@@ -189,10 +206,11 @@ export function GuestBackupTab({ guest }: { guest: GuestRef }) {
 /* ---------------------------- scheduled backups --------------------------- */
 
 function RunBadge({ run }: { run?: GuestBackupRun }) {
+  const { t } = useT();
   if (!run)
     return (
       <Badge tone="neutral">
-        <CircleDashed className="h-3 w-3" /> Never run
+        <CircleDashed className="h-3 w-3" /> {t('guest.neverRun')}
       </Badge>
     );
   return run.ok ? (
@@ -201,12 +219,13 @@ function RunBadge({ run }: { run?: GuestBackupRun }) {
     </Badge>
   ) : (
     <Badge tone="danger">
-      <XCircle className="h-3 w-3" /> Failed
+      <XCircle className="h-3 w-3" /> {t('guest.runFailed')}
     </Badge>
   );
 }
 
 function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: string[] }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const jobsQ = useQuery({
     queryKey: ['guest-backups'],
@@ -244,20 +263,20 @@ function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: stri
     <div className="card p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
-          <CalendarClock className="h-4 w-4 text-accent-500" aria-hidden /> Scheduled backups
+          <CalendarClock className="h-4 w-4 text-accent-500" aria-hidden /> {t('guest.scheduledBackups')}
         </p>
         <button type="button" className="btn-secondary" onClick={() => setEditing({ mode: 'create' })}>
-          <Plus className="h-4 w-4" aria-hidden /> New schedule
+          <Plus className="h-4 w-4" aria-hidden /> {t('guest.newSchedule')}
         </button>
       </div>
 
       {jobsQ.isLoading ? (
-        <LoadingState label="Loading schedules…" />
+        <LoadingState label={t('guest.loadingSchedules')} />
       ) : jobsQ.isError ? (
         <ErrorState error={jobsQ.error} onRetry={() => jobsQ.refetch()} />
       ) : jobs.length === 0 ? (
         <p className="py-2 text-sm text-slate-500 dark:text-slate-400">
-          No scheduled backups for this guest. Create one to run vzdump on a timer.
+          {t('guest.noSchedules')}
         </p>
       ) : (
         <div className="space-y-2">
@@ -273,11 +292,15 @@ function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: stri
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                   <span className="flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" aria-hidden /> {scheduleSummary(job.schedule)}
+                    <Clock className="h-3.5 w-3.5" aria-hidden /> {scheduleSummary(t, job.schedule)}
                   </span>
-                  <span>Storage: {job.storage}</span>
-                  <span>Keep: {job.keep > 0 ? `last ${job.keep}` : 'all'}</span>
-                  {job.nextRunMs != null && <span>Next: {formatDate(job.nextRunMs)}</span>}
+                  <span>{t('guest.storagePrefix', { storage: job.storage })}</span>
+                  <span>
+                    {t('guest.keepPrefix', {
+                      value: job.keep > 0 ? t('guest.keepLast', { count: job.keep }) : t('guest.keepAll'),
+                    })}
+                  </span>
+                  {job.nextRunMs != null && <span>{t('guest.nextPrefix', { date: formatDate(job.nextRunMs) })}</span>}
                 </div>
                 {job.lastRun && (
                   <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -299,17 +322,17 @@ function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: stri
                     setRunningName(job.name);
                     runMut.mutate(job.name);
                   }}
-                  title="Run now"
+                  title={t('guest.runNow')}
                 >
                   <Play className="h-4 w-4" aria-hidden />
-                  {runningName === job.name ? 'Running…' : 'Run now'}
+                  {runningName === job.name ? t('guest.runningEllipsis') : t('guest.runNow')}
                 </button>
                 <button
                   type="button"
                   className="btn-ghost h-9 w-9 rounded-lg p-0"
                   onClick={() => setEditing({ mode: 'edit', job })}
-                  title="Edit"
-                  aria-label="Edit"
+                  title={t('common.edit')}
+                  aria-label={t('common.edit')}
                 >
                   <Pencil className="h-4 w-4" aria-hidden />
                 </button>
@@ -317,8 +340,8 @@ function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: stri
                   type="button"
                   className="btn-ghost h-9 w-9 rounded-lg p-0 text-rose-500"
                   onClick={() => setConfirmDelete(job)}
-                  title="Delete"
-                  aria-label="Delete"
+                  title={t('common.delete')}
+                  aria-label={t('common.delete')}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden />
                 </button>
@@ -345,9 +368,9 @@ function ScheduledBackups({ guest, storages }: { guest: GuestRef; storages: stri
       {confirmDelete && (
         <ConfirmDialog
           open
-          title={`Delete schedule “${confirmDelete.name}”?`}
-          message="This removes the systemd timer and run history. Existing dumps on the storage are left untouched."
-          confirmLabel="Delete"
+          title={t('guest.deleteScheduleTitle', { name: confirmDelete.name })}
+          message={t('guest.deleteScheduleMessage')}
+          confirmLabel={t('common.delete')}
           busy={deleteMut.isPending}
           onConfirm={() => deleteMut.mutate(confirmDelete.name)}
           onCancel={() => setConfirmDelete(null)}
@@ -379,6 +402,7 @@ function ScheduleModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { t } = useT();
   const [form, setForm] = useState<FormState>(
     job
       ? { name: job.name, storage: job.storage, keep: job.keep, schedule: job.schedule }
@@ -404,7 +428,7 @@ function ScheduleModal({
         : api.put<GuestBackupJob>(`/guest-backups/${form.name}`, body);
     },
     onSuccess: onSaved,
-    onError: (e) => setError(errMsg(e, 'Failed to save schedule')),
+    onError: (e) => setError(errMsg(e, t('guest.saveScheduleError'))),
   });
 
   const s = form.schedule;
@@ -419,13 +443,15 @@ function ScheduleModal({
       title={
         <span className="flex items-center gap-2">
           <CalendarClock className="h-4 w-4 text-accent-500" aria-hidden />
-          {mode === 'create' ? `New schedule for guest ${guest.vmid}` : `Edit ${form.name}`}
+          {mode === 'create'
+            ? t('guest.newScheduleTitle', { vmid: guest.vmid })
+            : t('guest.editScheduleTitle', { name: form.name })}
         </span>
       }
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={save.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             className="btn-primary"
@@ -435,7 +461,7 @@ function ScheduleModal({
               save.mutate();
             }}
           >
-            {save.isPending ? 'Saving…' : 'Save'}
+            {save.isPending ? t('common.saving') : t('common.save')}
           </button>
         </>
       }
@@ -443,7 +469,7 @@ function ScheduleModal({
       {error && <SubmitError message={error} />}
 
       {mode === 'create' && (
-        <FormField label="Name" hint="Letters, digits, _ and - (used as the timer id).">
+        <FormField label={t('guest.name')} hint={t('guest.scheduleNameHint')}>
           <input
             className="input"
             value={form.name}
@@ -453,13 +479,13 @@ function ScheduleModal({
         </FormField>
       )}
 
-      <FormField label="Target storage" hint="Backup-capable Proxmox storage.">
+      <FormField label={t('guest.targetStorage')} hint={t('guest.targetStorageHint')}>
         <select
           className="input"
           value={form.storage}
           onChange={(e) => setForm({ ...form, storage: e.target.value })}
         >
-          {storages.length === 0 && <option value="">No backup-capable storage</option>}
+          {storages.length === 0 && <option value="">{t('guest.noBackupStorage')}</option>}
           {storages.map((st) => (
             <option key={st} value={st}>
               {st}
@@ -468,7 +494,7 @@ function ScheduleModal({
         </select>
       </FormField>
 
-      <FormField label="Keep (retention)" hint="Retain the newest N dumps for this guest. 0 keeps all.">
+      <FormField label={t('guest.keepRetention')} hint={t('guest.keepHint')}>
         <input
           className="input"
           type="number"
@@ -479,38 +505,38 @@ function ScheduleModal({
         />
       </FormField>
 
-      <FormField label="Schedule">
+      <FormField label={t('guest.scheduleLabel')}>
         <select
           className="input"
           value={s.frequency}
           onChange={(e) => setSchedule({ frequency: e.target.value as BackupSchedule['frequency'] })}
         >
-          <option value="disabled">Manual only</option>
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
+          <option value="disabled">{t('guest.manualOnly')}</option>
+          <option value="daily">{t('guest.daily')}</option>
+          <option value="weekly">{t('guest.weekly')}</option>
+          <option value="monthly">{t('guest.monthly')}</option>
         </select>
       </FormField>
 
       {s.frequency !== 'disabled' && (
         <div className="flex flex-wrap gap-3">
           {s.frequency === 'weekly' && (
-            <FormField label="Day of week" className="flex-1">
+            <FormField label={t('guest.dayOfWeek')} className="flex-1">
               <select
                 className="input"
                 value={s.weekday}
                 onChange={(e) => setSchedule({ weekday: Number(e.target.value) })}
               >
-                {WEEKDAYS.map((d, i) => (
-                  <option key={d} value={i}>
-                    {d}
+                {WEEKDAY_KEYS.map((key, i) => (
+                  <option key={key} value={i}>
+                    {weekdayLabel(t, i)}
                   </option>
                 ))}
               </select>
             </FormField>
           )}
           {s.frequency === 'monthly' && (
-            <FormField label="Day of month (1–28)" className="flex-1">
+            <FormField label={t('guest.dayOfMonth')} className="flex-1">
               <input
                 className="input"
                 type="number"
@@ -521,7 +547,7 @@ function ScheduleModal({
               />
             </FormField>
           )}
-          <FormField label="Time" className="flex-1">
+          <FormField label={t('guest.time')} className="flex-1">
             <input
               className="input"
               type="time"

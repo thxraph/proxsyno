@@ -4,6 +4,7 @@ import { Link2 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
+import { useT } from '../../lib/i18n';
 import { DestinationPicker } from './DestinationPicker';
 import type { DownloadCapabilities, DownloadJob } from './types';
 
@@ -16,6 +17,7 @@ export function AddDownloadModal({
   capabilities?: DownloadCapabilities;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [url, setUrl] = useState('');
   const [dest, setDest] = useState('/mnt');
@@ -28,18 +30,18 @@ export function AddDownloadModal({
       qc.invalidateQueries({ queryKey: ['downloads'] });
       onClose();
     },
-    onError: (e) => setError(errMsg(e, 'Failed to add download')),
+    onError: (e) => setError(errMsg(e, t('media.failedAddDownload'))),
   });
 
   const onSubmit = () => {
     setError(null);
     const trimmed = url.trim();
     if (!URL_RE.test(trimmed)) {
-      setError('Enter an http(s) or magnet URL.');
+      setError(t('media.enterUrlError'));
       return;
     }
     if (trimmed.toLowerCase().startsWith('magnet:') && capabilities && !capabilities.magnet) {
-      setError('Magnet links require aria2c, which is not installed on this host.');
+      setError(t('media.magnetNeedsAria'));
       return;
     }
     mut.mutate({ url: trimmed, dest });
@@ -52,16 +54,16 @@ export function AddDownloadModal({
       size="md"
       title={
         <span className="flex items-center gap-2">
-          <Link2 className="h-4 w-4 text-accent-400" aria-hidden /> Add download
+          <Link2 className="h-4 w-4 text-accent-400" aria-hidden /> {t('media.addDownload')}
         </span>
       }
       footer={
         <>
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Adding…' : 'Add download'}
+            {mut.isPending ? t('media.adding') : t('media.addDownload')}
           </button>
         </>
       }
@@ -73,11 +75,7 @@ export function AddDownloadModal({
       <FormField
         label="URL"
         required
-        hint={
-          capabilities?.magnet
-            ? 'http(s), magnet or .torrent URLs are supported.'
-            : 'http(s) URLs. Magnet/torrent need aria2c (not installed).'
-        }
+        hint={capabilities?.magnet ? t('media.urlHintMagnet') : t('media.urlHintNoMagnet')}
       >
         <input
           className="input"
@@ -89,7 +87,7 @@ export function AddDownloadModal({
         />
       </FormField>
 
-      <FormField label="Destination folder" required>
+      <FormField label={t('media.destinationFolder')} required>
         <DestinationPicker value={dest} onChange={setDest} />
       </FormField>
     </Modal>

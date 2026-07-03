@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { LucideIcon } from 'lucide-react';
 import { ErrorState, LoadingState } from '../../components/states';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 
 // Shared helpers re-exported for the datacenter tabs.
 export { errMsg } from '../../api/client';
@@ -36,7 +37,8 @@ export function QueryGate<T>({
   loading?: string;
   children: (data: T) => ReactNode;
 }) {
-  if (query.isPending) return <LoadingState label={loading ?? 'Loading…'} />;
+  const { t } = useT();
+  if (query.isPending) return <LoadingState label={loading ?? t('common.loading')} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   return <>{children(query.data as T)}</>;
 }
@@ -100,6 +102,7 @@ export function Toggle({
 
 // A monospace, copyable value (used for the one-time API token secret).
 export function CopyField({ value }: { value: string }) {
+  const { t } = useT();
   return (
     <div className="flex items-stretch gap-2">
       <code className="flex-1 break-all rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100">
@@ -110,7 +113,7 @@ export function CopyField({ value }: { value: string }) {
         className="btn-secondary shrink-0"
         onClick={() => void navigator.clipboard?.writeText(value)}
       >
-        Copy
+        {t('datacenter.copy')}
       </button>
     </div>
   );

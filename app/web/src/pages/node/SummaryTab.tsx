@@ -3,17 +3,19 @@ import { Activity, Cpu, Gauge, HardDrive, MemoryStick, Server, Timer } from 'luc
 import type { ReactNode } from 'react';
 import { pve } from '../../api/client';
 import { formatBytes, formatUptime } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { ProgressBar } from '../../components/ProgressBar';
 import { ErrorState, LoadingState } from '../../components/states';
 import { num, str, type PveObj } from './util';
 
 export function SummaryTab({ node }: { node: string }) {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['node', 'status', node],
     queryFn: () => pve.get<PveObj>(`/pve/nodes/${node}/status`),
   });
 
-  if (q.isLoading) return <LoadingState label="Reading node status…" />;
+  if (q.isLoading) return <LoadingState label={t('node.readingStatus')} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
 
   const s = q.data ?? {};
@@ -35,14 +37,14 @@ export function SummaryTab({ node }: { node: string }) {
   return (
     <div className="flex flex-col gap-px">
       <div className="grid grid-cols-1 gap-px sm:grid-cols-2">
-        <MetricCard icon={Cpu} label="CPU usage" value={`${(cpuFrac * 100).toFixed(1)}%`} sub={cpuModel || undefined}>
+        <MetricCard icon={Cpu} label={t('node.cpuUsage')} value={`${(cpuFrac * 100).toFixed(1)}%`} sub={cpuModel || undefined}>
           <ProgressBar value={cpuFrac * 100} autoTone showLabel />
-          {cpus !== undefined && <p className="mt-1 text-xs text-zinc-500">{cpus} CPU(s)</p>}
+          {cpus !== undefined && <p className="mt-1 text-xs text-zinc-500">{t('node.cpuCount', { count: cpus })}</p>}
         </MetricCard>
 
         <MetricCard
           icon={MemoryStick}
-          label="Memory"
+          label={t('node.memory')}
           value={`${formatBytes(memUsed)} / ${formatBytes(memTotal)}`}
         >
           <ProgressBar value={memTotal ? (memUsed / memTotal) * 100 : 0} autoTone showLabel />
@@ -50,7 +52,7 @@ export function SummaryTab({ node }: { node: string }) {
 
         <MetricCard
           icon={HardDrive}
-          label="Root filesystem"
+          label={t('node.rootFilesystem')}
           value={`${formatBytes(rootUsed)} / ${formatBytes(rootTotal)}`}
         >
           <ProgressBar value={rootTotal ? (rootUsed / rootTotal) * 100 : 0} autoTone showLabel />
@@ -58,26 +60,26 @@ export function SummaryTab({ node }: { node: string }) {
 
         <MetricCard
           icon={Gauge}
-          label="Swap"
-          value={swapTotal ? `${formatBytes(swapUsed)} / ${formatBytes(swapTotal)}` : 'Not configured'}
+          label={t('node.swap')}
+          value={swapTotal ? `${formatBytes(swapUsed)} / ${formatBytes(swapTotal)}` : t('node.notConfigured')}
         >
           {swapTotal ? (
             <ProgressBar value={(swapUsed / swapTotal) * 100} autoTone showLabel />
           ) : (
-            <p className="text-xs text-zinc-500">No swap space.</p>
+            <p className="text-xs text-zinc-500">{t('node.noSwap')}</p>
           )}
         </MetricCard>
       </div>
 
       <div className="grid grid-cols-1 gap-px sm:grid-cols-3">
-        <InfoCard icon={Timer} label="Uptime" value={formatUptime(num(s, 'uptime'))} />
-        <InfoCard icon={Activity} label="Load average" value={load} mono />
-        <InfoCard icon={Server} label="Kernel" value={str(s, 'kversion') || '—'} mono />
+        <InfoCard icon={Timer} label={t('node.uptime')} value={formatUptime(num(s, 'uptime'))} />
+        <InfoCard icon={Activity} label={t('node.loadAverage')} value={load} mono />
+        <InfoCard icon={Server} label={t('node.kernel')} value={str(s, 'kversion') || '—'} mono />
       </div>
 
       <div className="grid grid-cols-1 gap-px sm:grid-cols-2">
-        <InfoCard icon={Server} label="PVE version" value={str(s, 'pveversion') || '—'} mono />
-        <InfoCard icon={Activity} label="IO delay" value={`${((num(s, 'wait') ?? 0) * 100).toFixed(1)}%`} />
+        <InfoCard icon={Server} label={t('node.pveVersion')} value={str(s, 'pveversion') || '—'} mono />
+        <InfoCard icon={Activity} label={t('node.ioDelay')} value={`${((num(s, 'wait') ?? 0) * 100).toFixed(1)}%`} />
       </div>
     </div>
   );

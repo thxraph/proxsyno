@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
 import { formatBytes, formatDate } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import type { MediaItem } from './types';
 
 interface LightboxProps {
@@ -14,6 +15,7 @@ interface LightboxProps {
 }
 
 export function Lightbox({ items, index, rawUrl, onIndex, onClose, onDelete }: LightboxProps) {
+  const { t } = useT();
   const item = items[index];
   const hasPrev = index > 0;
   const hasNext = index < items.length - 1;
@@ -50,16 +52,16 @@ export function Lightbox({ items, index, rawUrl, onIndex, onClose, onDelete }: L
           <button
             onClick={() => onDelete(item)}
             className="rounded-lg p-2 text-zinc-300 hover:bg-rose-600 hover:text-white"
-            title="Delete"
-            aria-label="Delete"
+            title={t('common.delete')}
+            aria-label={t('common.delete')}
           >
             <Trash2 className="h-5 w-5" aria-hidden />
           </button>
           <button
             onClick={onClose}
             className="rounded-lg p-2 text-zinc-300 hover:bg-zinc-800"
-            title="Close"
-            aria-label="Close"
+            title={t('common.close')}
+            aria-label={t('common.close')}
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
@@ -77,8 +79,8 @@ export function Lightbox({ items, index, rawUrl, onIndex, onClose, onDelete }: L
           <button
             onClick={() => onIndex(index - 1)}
             className="absolute left-4 z-10 rounded-full bg-black/50 p-2 text-zinc-100 hover:bg-accent-500"
-            title="Previous"
-            aria-label="Previous"
+            title={t('media.previous')}
+            aria-label={t('media.previous')}
           >
             <ChevronLeft className="h-6 w-6" aria-hidden />
           </button>
@@ -104,8 +106,8 @@ export function Lightbox({ items, index, rawUrl, onIndex, onClose, onDelete }: L
           <button
             onClick={() => onIndex(index + 1)}
             className="absolute right-4 z-10 rounded-full bg-black/50 p-2 text-zinc-100 hover:bg-accent-500"
-            title="Next"
-            aria-label="Next"
+            title={t('common.next')}
+            aria-label={t('common.next')}
           >
             <ChevronRight className="h-6 w-6" aria-hidden />
           </button>

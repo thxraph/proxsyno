@@ -6,17 +6,18 @@ import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { EmptyState, ErrorState, LoadingState } from '../../components/states';
 import { formatDate } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import type { SurveillanceEvent } from './types';
 
 const EVENTS_REFETCH_MS = 10_000;
 
 // Time-range filter → "after" cutoff in epoch seconds (null = no limit).
-const RANGES: { label: string; hours: number | null }[] = [
-  { label: 'Last hour', hours: 1 },
-  { label: 'Last 6 hours', hours: 6 },
-  { label: 'Last 24 hours', hours: 24 },
-  { label: 'Last 7 days', hours: 24 * 7 },
-  { label: 'All time', hours: null },
+const RANGES: { labelKey: string; hours: number | null }[] = [
+  { labelKey: 'media.rangeLastHour', hours: 1 },
+  { labelKey: 'media.rangeLast6h', hours: 6 },
+  { labelKey: 'media.rangeLast24h', hours: 24 },
+  { labelKey: 'media.rangeLast7d', hours: 24 * 7 },
+  { labelKey: 'media.rangeAllTime', hours: null },
 ];
 
 function durationLabel(sec: number | null): string | null {
@@ -28,6 +29,7 @@ function durationLabel(sec: number | null): string | null {
 }
 
 function EventThumb({ event }: { event: SurveillanceEvent }) {
+  const { t } = useT();
   const [errored, setErrored] = useState(false);
   if (errored || !event.hasSnapshot) {
     return (
@@ -39,7 +41,7 @@ function EventThumb({ event }: { event: SurveillanceEvent }) {
   return (
     <img
       src={`/api/surveillance/event/${encodeURIComponent(event.id)}/thumbnail.jpg`}
-      alt={`${event.label} on ${event.camera}`}
+      alt={t('media.eventThumbAlt', { label: event.label, camera: event.camera })}
       className="aspect-video w-full bg-zinc-950 object-cover"
       onError={() => setErrored(true)}
     />
@@ -47,6 +49,7 @@ function EventThumb({ event }: { event: SurveillanceEvent }) {
 }
 
 export function EventsList({ cameras }: { cameras: string[] }) {
+  const { t } = useT();
   const [camera, setCamera] = useState('');
   const [label, setLabel] = useState('');
   const [rangeIdx, setRangeIdx] = useState(2); // default: last 24 hours
@@ -83,9 +86,9 @@ export function EventsList({ cameras }: { cameras: string[] }) {
   const filters = (
     <div className="flex flex-wrap items-end gap-3 rounded-xl bg-zinc-900 p-3">
       <label className="flex flex-col gap-1">
-        <span className="label">Camera</span>
+        <span className="label">{t('media.cameraLabel')}</span>
         <select className="input" value={camera} onChange={(e) => setCamera(e.target.value)}>
-          <option value="">All cameras</option>
+          <option value="">{t('media.allCameras')}</option>
           {cameras.map((c) => (
             <option key={c} value={c}>
               {c}
@@ -94,9 +97,9 @@ export function EventsList({ cameras }: { cameras: string[] }) {
         </select>
       </label>
       <label className="flex flex-col gap-1">
-        <span className="label">Object</span>
+        <span className="label">{t('media.objectLabel')}</span>
         <select className="input" value={label} onChange={(e) => setLabel(e.target.value)}>
-          <option value="">All objects</option>
+          <option value="">{t('media.allObjects')}</option>
           {labels.map((l) => (
             <option key={l} value={l} className="capitalize">
               {l}
@@ -105,15 +108,15 @@ export function EventsList({ cameras }: { cameras: string[] }) {
         </select>
       </label>
       <label className="flex flex-col gap-1">
-        <span className="label">Time range</span>
+        <span className="label">{t('media.timeRange')}</span>
         <select
           className="input"
           value={rangeIdx}
           onChange={(e) => setRangeIdx(Number(e.target.value))}
         >
           {RANGES.map((r, i) => (
-            <option key={r.label} value={i}>
-              {r.label}
+            <option key={r.labelKey} value={i}>
+              {t(r.labelKey)}
             </option>
           ))}
         </select>
@@ -128,14 +131,14 @@ export function EventsList({ cameras }: { cameras: string[] }) {
       {filters}
 
       {eventsQ.isLoading ? (
-        <LoadingState label="Loading events…" />
+        <LoadingState label={t('media.loadingEvents')} />
       ) : eventsQ.isError ? (
         <ErrorState error={eventsQ.error} onRetry={() => eventsQ.refetch()} />
       ) : events.length === 0 ? (
         <EmptyState
           icon={Inbox}
-          title="No events"
-          message="No detections match these filters. Try a wider time range or clear the filters."
+          title={t('media.noEvents')}
+          message={t('media.noEventsMsg')}
         />
       ) : (
         <ul className="grid gap-px sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -150,7 +153,7 @@ export function EventsList({ cameras }: { cameras: string[] }) {
                   <EventThumb event={ev} />
                   {ev.hasClip && (
                     <span className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100">
-                      <Film className="h-3 w-3 text-orange-400" aria-hidden /> Clip
+                      <Film className="h-3 w-3 text-orange-400" aria-hidden /> {t('media.clip')}
                     </span>
                   )}
                   {durationLabel(ev.durationSec) && (
@@ -195,7 +198,7 @@ export function EventsList({ cameras }: { cameras: string[] }) {
             ) : active.hasSnapshot ? (
               <img
                 src={`/api/surveillance/event/${encodeURIComponent(active.id)}/snapshot.jpg`}
-                alt={`${active.label} snapshot`}
+                alt={t('media.eventSnapshotAlt', { label: active.label })}
                 className="w-full rounded-lg bg-zinc-950 object-contain"
               />
             ) : (

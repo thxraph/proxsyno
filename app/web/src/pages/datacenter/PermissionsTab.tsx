@@ -20,6 +20,7 @@ import { Modal } from '../../components/Modal';
 import { FormField } from '../../components/FormField';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import {
   Banner,
   CopyField,
@@ -34,36 +35,37 @@ import {
 
 type SubTab = 'users' | 'groups' | 'roles' | 'acl' | 'tokens' | 'realms';
 
-const SUB_TABS: { id: SubTab; label: string; icon: LucideIcon }[] = [
-  { id: 'users', label: 'Users', icon: UserCog },
-  { id: 'groups', label: 'Groups', icon: Users },
-  { id: 'roles', label: 'Roles', icon: Shield },
-  { id: 'acl', label: 'Permissions', icon: ListTree },
-  { id: 'tokens', label: 'API Tokens', icon: KeyRound },
-  { id: 'realms', label: 'Realms', icon: Server },
+const SUB_TABS: { id: SubTab; labelKey: string; icon: LucideIcon }[] = [
+  { id: 'users', labelKey: 'subUsers', icon: UserCog },
+  { id: 'groups', labelKey: 'subGroups', icon: Users },
+  { id: 'roles', labelKey: 'subRoles', icon: Shield },
+  { id: 'acl', labelKey: 'subAcl', icon: ListTree },
+  { id: 'tokens', labelKey: 'subTokens', icon: KeyRound },
+  { id: 'realms', labelKey: 'subRealms', icon: Server },
 ];
 
 export function PermissionsTab() {
+  const { t } = useT();
   const [sub, setSub] = useState<SubTab>('users');
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap gap-1">
-        {SUB_TABS.map((t) => {
-          const Icon = t.icon;
+        {SUB_TABS.map((entry) => {
+          const Icon = entry.icon;
           return (
             <button
-              key={t.id}
+              key={entry.id}
               type="button"
-              onClick={() => setSub(t.id)}
+              onClick={() => setSub(entry.id)}
               className={cx(
                 'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-                sub === t.id
+                sub === entry.id
                   ? 'bg-accent-500/15 text-accent-400'
                   : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200',
               )}
             >
-              <Icon className="h-4 w-4" aria-hidden /> {t.label}
+              <Icon className="h-4 w-4" aria-hidden /> {t(`datacenter.${entry.labelKey}`)}
             </button>
           );
         })}
@@ -111,6 +113,7 @@ function SectionToolbar({ title, onAdd, addLabel }: { title: string; onAdd?: () 
 /* ---------- Users ---------- */
 
 function UsersSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['dc', 'users'], queryFn: () => pve.get<PveRow[]>('/pve/access/users') });
   const [creating, setCreating] = useState(false);
@@ -125,7 +128,7 @@ function UsersSection() {
   const columns: Column<PveRow>[] = [
     {
       key: 'userid',
-      header: 'User',
+      header: t('datacenter.user'),
       render: (u) => (
         <span className="flex items-center gap-2 font-medium text-zinc-100">
           <UserCog className="h-4 w-4 text-zinc-500" aria-hidden />
@@ -135,36 +138,36 @@ function UsersSection() {
     },
     {
       key: 'enable',
-      header: 'Status',
+      header: t('datacenter.status'),
       render: (u) =>
         bool01(u.enable) || u.enable === undefined ? (
-          <Badge tone="success">enabled</Badge>
+          <Badge tone="success">{t('common.enabled')}</Badge>
         ) : (
-          <Badge tone="neutral">disabled</Badge>
+          <Badge tone="neutral">{t('common.disabled')}</Badge>
         ),
     },
     {
       key: 'groups',
-      header: 'Groups',
+      header: t('datacenter.groups'),
       render: (u) => <span className="text-xs text-zinc-400">{str(u.groups) || '—'}</span>,
     },
     {
       key: 'expire',
-      header: 'Expires',
+      header: t('datacenter.expires'),
       render: (u) => (
-        <span className="text-xs text-zinc-400">{num(u.expire) ? unixToDate(num(u.expire)) : 'never'}</span>
+        <span className="text-xs text-zinc-400">{num(u.expire) ? unixToDate(num(u.expire)) : t('datacenter.never')}</span>
       ),
     },
-    { key: 'email', header: 'Email', render: (u) => <span className="text-xs text-zinc-400">{str(u.email) || '—'}</span> },
+    { key: 'email', header: t('datacenter.email'), render: (u) => <span className="text-xs text-zinc-400">{str(u.email) || '—'}</span> },
     {
       key: 'actions',
       header: '',
       align: 'right',
       render: (u) => (
         <div className="flex justify-end gap-1">
-          <IconBtn title="Edit" icon={Pencil} onClick={() => setEditing(u)} />
+          <IconBtn title={t('common.edit')} icon={Pencil} onClick={() => setEditing(u)} />
           <IconBtn
-            title="Delete"
+            title={t('common.delete')}
             icon={Trash2}
             danger
             disabled={str(u.userid) === 'root@pam'}
@@ -177,7 +180,7 @@ function UsersSection() {
 
   return (
     <div>
-      <SectionToolbar title="Users" onAdd={() => setCreating(true)} addLabel="New user" />
+      <SectionToolbar title={t('datacenter.subUsers')} onAdd={() => setCreating(true)} addLabel={t('datacenter.newUser')} />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
@@ -185,7 +188,7 @@ function UsersSection() {
           columns={columns}
           rows={q.data ?? []}
           rowKey={(u) => str(u.userid)}
-          emptyMessage={q.isPending ? 'Loading…' : 'No users.'}
+          emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noUsers')}
         />
       )}
       {(creating || editing) && (
@@ -193,9 +196,9 @@ function UsersSection() {
       )}
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete user"
-        message={<>Delete user <strong>{str(toDelete?.userid)}</strong>?</>}
-        confirmLabel="Delete"
+        title={t('datacenter.deleteUserTitle')}
+        message={<>{t('datacenter.deleteUserMsgPre')}<strong>{str(toDelete?.userid)}</strong>{t('datacenter.deleteUserMsgPost')}</>}
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => {
@@ -209,6 +212,7 @@ function UsersSection() {
 }
 
 function UserFormModal({ existing, onClose }: { existing: PveRow | null; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!existing;
   const domainsQ = useQuery({ queryKey: ['dc', 'domains'], queryFn: () => pve.get<PveRow[]>('/pve/access/domains') });
@@ -231,12 +235,12 @@ function UserFormModal({ existing, onClose }: { existing: PveRow | null; onClose
         ? pve.put(`/pve/access/users/${encodeURIComponent(existingId)}`, payload)
         : pve.post('/pve/access/users', payload),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['dc', 'users'] }); onClose(); },
-    onError: (e) => setError(errMsg(e, 'Failed to save user')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedSaveUser'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!isEdit && !name.trim()) return setError('A username is required.');
+    if (!isEdit && !name.trim()) return setError(t('datacenter.usernameRequired'));
     const payload: Record<string, unknown> = {
       enable: enable ? 1 : 0,
       expire: dateToUnix(expire),
@@ -256,22 +260,22 @@ function UserFormModal({ existing, onClose }: { existing: PveRow | null; onClose
       open
       onClose={onClose}
       size="lg"
-      title={isEdit ? `Edit user · ${existingId}` : 'New user'}
+      title={isEdit ? t('datacenter.editUserTitle', { id: existingId }) : t('datacenter.newUser')}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create user'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('datacenter.saveChanges') : t('datacenter.createUser')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Username" required={!isEdit}>
+        <FormField label={t('datacenter.username')} required={!isEdit}>
           <input className="input" value={name} disabled={isEdit} onChange={(e) => setName(e.target.value)} placeholder="alice" />
         </FormField>
-        <FormField label="Realm">
+        <FormField label={t('datacenter.realm')}>
           <select className="input" value={realm} disabled={isEdit} onChange={(e) => setRealm(e.target.value)}>
             {(domainsQ.data ?? []).map((d) => (
               <option key={str(d.realm)} value={str(d.realm)}>{str(d.realm)}</option>
@@ -280,25 +284,25 @@ function UserFormModal({ existing, onClose }: { existing: PveRow | null; onClose
         </FormField>
       </div>
       {!isEdit && (
-        <FormField label="Password" hint="Required for pve realm users; ignored for pam.">
+        <FormField label={t('datacenter.password')} hint={t('datacenter.passwordHint')}>
           <input className="input" type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
         </FormField>
       )}
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Groups" hint="Comma-separated group IDs.">
+        <FormField label={t('datacenter.groups')} hint={t('datacenter.groupsHint')}>
           <input className="input" value={groups} onChange={(e) => setGroups(e.target.value)} placeholder="admins" />
         </FormField>
-        <FormField label="Expires" hint="Blank = never.">
+        <FormField label={t('datacenter.expires')} hint={t('datacenter.blankNever')}>
           <input className="input" type="date" value={expire} onChange={(e) => setExpire(e.target.value)} />
         </FormField>
       </div>
-      <FormField label="Email">
+      <FormField label={t('datacenter.email')}>
         <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
       </FormField>
-      <FormField label="Comment">
+      <FormField label={t('datacenter.comment')}>
         <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
       </FormField>
-      <Toggle label="Enabled" checked={enable} onChange={setEnable} />
+      <Toggle label={t('common.enabled')} checked={enable} onChange={setEnable} />
     </Modal>
   );
 }
@@ -306,6 +310,7 @@ function UserFormModal({ existing, onClose }: { existing: PveRow | null; onClose
 /* ---------- Groups ---------- */
 
 function GroupsSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['dc', 'groups'], queryFn: () => pve.get<PveRow[]>('/pve/access/groups') });
   const [creating, setCreating] = useState(false);
@@ -320,7 +325,7 @@ function GroupsSection() {
   const columns: Column<PveRow>[] = [
     {
       key: 'groupid',
-      header: 'Group',
+      header: t('datacenter.group'),
       render: (g) => (
         <span className="flex items-center gap-2 font-medium text-zinc-100">
           <Users className="h-4 w-4 text-zinc-500" aria-hidden />
@@ -328,16 +333,16 @@ function GroupsSection() {
         </span>
       ),
     },
-    { key: 'members', header: 'Members', render: (g) => <span className="text-xs text-zinc-400">{str(g.users) || '—'}</span> },
-    { key: 'comment', header: 'Comment', render: (g) => <span className="text-xs text-zinc-400">{str(g.comment) || '—'}</span> },
+    { key: 'members', header: t('datacenter.members'), render: (g) => <span className="text-xs text-zinc-400">{str(g.users) || '—'}</span> },
+    { key: 'comment', header: t('datacenter.comment'), render: (g) => <span className="text-xs text-zinc-400">{str(g.comment) || '—'}</span> },
     {
       key: 'actions',
       header: '',
       align: 'right',
       render: (g) => (
         <div className="flex justify-end gap-1">
-          <IconBtn title="Edit" icon={Pencil} onClick={() => setEditing(g)} />
-          <IconBtn title="Delete" icon={Trash2} danger onClick={() => setToDelete(g)} />
+          <IconBtn title={t('common.edit')} icon={Pencil} onClick={() => setEditing(g)} />
+          <IconBtn title={t('common.delete')} icon={Trash2} danger onClick={() => setToDelete(g)} />
         </div>
       ),
     },
@@ -345,20 +350,20 @@ function GroupsSection() {
 
   return (
     <div>
-      <SectionToolbar title="Groups" onAdd={() => setCreating(true)} addLabel="New group" />
+      <SectionToolbar title={t('datacenter.subGroups')} onAdd={() => setCreating(true)} addLabel={t('datacenter.newGroup')} />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(g) => str(g.groupid)} emptyMessage={q.isPending ? 'Loading…' : 'No groups.'} />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(g) => str(g.groupid)} emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noGroups')} />
       )}
       {(creating || editing) && (
         <GroupFormModal existing={editing} onClose={() => { setCreating(false); setEditing(null); }} />
       )}
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete group"
-        message={<>Delete group <strong>{str(toDelete?.groupid)}</strong>?</>}
-        confirmLabel="Delete"
+        title={t('datacenter.deleteGroupTitle')}
+        message={<>{t('datacenter.deleteGroupMsgPre')}<strong>{str(toDelete?.groupid)}</strong>{t('datacenter.deleteGroupMsgPost')}</>}
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => { if (!toDelete) return; await delMut.mutateAsync(str(toDelete.groupid)); setToDelete(null); }}
@@ -368,6 +373,7 @@ function GroupsSection() {
 }
 
 function GroupFormModal({ existing, onClose }: { existing: PveRow | null; onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const isEdit = !!existing;
   const [groupid, setGroupid] = useState(str(existing?.groupid));
@@ -380,12 +386,12 @@ function GroupFormModal({ existing, onClose }: { existing: PveRow | null; onClos
         ? pve.put(`/pve/access/groups/${encodeURIComponent(groupid)}`, payload)
         : pve.post('/pve/access/groups', payload),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['dc', 'groups'] }); onClose(); },
-    onError: (e) => setError(errMsg(e, 'Failed to save group')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedSaveGroup'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!isEdit && !groupid.trim()) return setError('A group ID is required.');
+    if (!isEdit && !groupid.trim()) return setError(t('datacenter.groupIdRequired'));
     const payload: Record<string, unknown> = { comment: comment.trim() };
     if (!isEdit) payload.groupid = groupid.trim();
     mut.mutate(payload);
@@ -395,21 +401,21 @@ function GroupFormModal({ existing, onClose }: { existing: PveRow | null; onClos
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `Edit group · ${groupid}` : 'New group'}
+      title={isEdit ? t('datacenter.editGroupTitle', { id: groupid }) : t('datacenter.newGroup')}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create group'}
+            {mut.isPending ? t('common.saving') : isEdit ? t('datacenter.saveChanges') : t('datacenter.createGroup')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
-      <FormField label="Group ID" required={!isEdit}>
+      <FormField label={t('datacenter.groupId')} required={!isEdit}>
         <input className="input" value={groupid} disabled={isEdit} onChange={(e) => setGroupid(e.target.value)} placeholder="admins" />
       </FormField>
-      <FormField label="Comment">
+      <FormField label={t('datacenter.comment')}>
         <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
       </FormField>
     </Modal>
@@ -419,13 +425,14 @@ function GroupFormModal({ existing, onClose }: { existing: PveRow | null; onClos
 /* ---------- Roles ---------- */
 
 function RolesSection() {
+  const { t } = useT();
   const q = useQuery({ queryKey: ['dc', 'roles'], queryFn: () => pve.get<PveRow[]>('/pve/access/roles') });
   const [viewing, setViewing] = useState<PveRow | null>(null);
 
   const columns: Column<PveRow>[] = [
     {
       key: 'roleid',
-      header: 'Role',
+      header: t('datacenter.role'),
       render: (r) => (
         <span className="flex items-center gap-2 font-medium text-zinc-100">
           <Shield className="h-4 w-4 text-zinc-500" aria-hidden />
@@ -433,10 +440,10 @@ function RolesSection() {
         </span>
       ),
     },
-    { key: 'special', header: 'Built-in', render: (r) => (bool01(r.special) ? <Badge tone="info">built-in</Badge> : <Badge tone="neutral">custom</Badge>) },
+    { key: 'special', header: t('datacenter.builtIn'), render: (r) => (bool01(r.special) ? <Badge tone="info">{t('datacenter.builtInBadge')}</Badge> : <Badge tone="neutral">{t('datacenter.customBadge')}</Badge>) },
     {
       key: 'privs',
-      header: 'Privileges',
+      header: t('datacenter.privileges'),
       render: (r) => <span className="line-clamp-1 font-mono text-xs text-zinc-400">{str(r.privs) || '—'}</span>,
     },
     {
@@ -445,7 +452,7 @@ function RolesSection() {
       align: 'right',
       render: (r) => (
         <button className="btn-secondary h-8 px-2 text-xs" onClick={() => setViewing(r)}>
-          <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> View
+          <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> {t('datacenter.view')}
         </button>
       ),
     },
@@ -453,11 +460,11 @@ function RolesSection() {
 
   return (
     <div>
-      <SectionToolbar title="Roles" />
+      <SectionToolbar title={t('datacenter.subRoles')} />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(r) => str(r.roleid)} emptyMessage={q.isPending ? 'Loading…' : 'No roles.'} />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(r) => str(r.roleid)} emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noRoles')} />
       )}
       {viewing && <RolePrivsModal roleid={str(viewing.roleid)} onClose={() => setViewing(null)} />}
     </div>
@@ -465,6 +472,7 @@ function RolesSection() {
 }
 
 function RolePrivsModal({ roleid, onClose }: { roleid: string; onClose: () => void }) {
+  const { t } = useT();
   const q = useQuery({
     queryKey: ['dc', 'role', roleid],
     queryFn: () => pve.get<PveRow>(`/pve/access/roles/${encodeURIComponent(roleid)}`),
@@ -473,13 +481,13 @@ function RolePrivsModal({ roleid, onClose }: { roleid: string; onClose: () => vo
   const privs = Object.keys(q.data ?? {}).filter((k) => bool01((q.data as PveRow)?.[k])).sort();
 
   return (
-    <Modal open onClose={onClose} title={`Role · ${roleid}`} footer={<button className="btn-secondary" onClick={onClose}>Close</button>}>
+    <Modal open onClose={onClose} title={t('datacenter.roleTitle', { id: roleid })} footer={<button className="btn-secondary" onClick={onClose}>{t('common.close')}</button>}>
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : q.isPending ? (
-        <p className="text-sm text-zinc-400">Loading…</p>
+        <p className="text-sm text-zinc-400">{t('common.loading')}</p>
       ) : privs.length === 0 ? (
-        <p className="text-sm text-zinc-400">This role grants no privileges.</p>
+        <p className="text-sm text-zinc-400">{t('datacenter.noPrivileges')}</p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {privs.map((p) => (
@@ -494,6 +502,7 @@ function RolePrivsModal({ roleid, onClose }: { roleid: string; onClose: () => vo
 /* ---------- ACL ---------- */
 
 function AclSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['dc', 'acl'], queryFn: () => pve.get<PveRow[]>('/pve/access/acl') });
   const [adding, setAdding] = useState(false);
@@ -517,18 +526,18 @@ function AclSection() {
   });
 
   const columns: Column<PveRow>[] = [
-    { key: 'path', header: 'Path', render: (a) => <span className="font-mono text-xs text-zinc-100">{str(a.path)}</span> },
-    { key: 'roleid', header: 'Role', render: (a) => <Badge tone="info">{str(a.roleid)}</Badge> },
-    { key: 'type', header: 'Type', render: (a) => <Badge tone="neutral">{str(a.type)}</Badge> },
-    { key: 'ugid', header: 'User / Group', render: (a) => <span className="text-xs text-zinc-300">{str(a.ugid)}</span> },
-    { key: 'propagate', header: 'Propagate', render: (a) => (bool01(a.propagate) ? 'yes' : 'no') },
+    { key: 'path', header: t('datacenter.path'), render: (a) => <span className="font-mono text-xs text-zinc-100">{str(a.path)}</span> },
+    { key: 'roleid', header: t('datacenter.role'), render: (a) => <Badge tone="info">{str(a.roleid)}</Badge> },
+    { key: 'type', header: t('datacenter.type'), render: (a) => <Badge tone="neutral">{str(a.type)}</Badge> },
+    { key: 'ugid', header: t('datacenter.userSlashGroup'), render: (a) => <span className="text-xs text-zinc-300">{str(a.ugid)}</span> },
+    { key: 'propagate', header: t('datacenter.propagate'), render: (a) => (bool01(a.propagate) ? t('common.yes') : t('common.no')) },
     {
       key: 'actions',
       header: '',
       align: 'right',
       render: (a) => (
         <div className="flex justify-end">
-          <IconBtn title="Remove" icon={Trash2} danger onClick={() => setToRemove(a)} />
+          <IconBtn title={t('common.remove')} icon={Trash2} danger onClick={() => setToRemove(a)} />
         </div>
       ),
     },
@@ -536,7 +545,7 @@ function AclSection() {
 
   return (
     <div>
-      <SectionToolbar title="Permissions (ACL)" onAdd={() => setAdding(true)} addLabel="Add permission" />
+      <SectionToolbar title={t('datacenter.aclTitle')} onAdd={() => setAdding(true)} addLabel={t('datacenter.addPermission')} />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
@@ -544,20 +553,22 @@ function AclSection() {
           columns={columns}
           rows={q.data ?? []}
           rowKey={(a) => `${str(a.path)}|${str(a.roleid)}|${str(a.type)}|${str(a.ugid)}`}
-          emptyMessage={q.isPending ? 'Loading…' : 'No ACL entries.'}
+          emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noAclEntries')}
         />
       )}
       {adding && <AclAddModal onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!toRemove}
-        title="Remove permission"
+        title={t('datacenter.removePermissionTitle')}
         message={
           <>
-            Remove <strong>{str(toRemove?.roleid)}</strong> for{' '}
-            <strong>{str(toRemove?.ugid)}</strong> on <code>{str(toRemove?.path)}</code>?
+            {t('datacenter.removeAclMsgPre')}<strong>{str(toRemove?.roleid)}</strong>
+            {t('datacenter.removeAclMsgMid')}<strong>{str(toRemove?.ugid)}</strong>
+            {t('datacenter.removeAclMsgOn')}<code>{str(toRemove?.path)}</code>
+            {t('datacenter.removeAclMsgPost')}
           </>
         }
-        confirmLabel="Remove"
+        confirmLabel={t('common.remove')}
         busy={removeMut.isPending}
         onCancel={() => setToRemove(null)}
         onConfirm={async () => { if (!toRemove) return; await removeMut.mutateAsync(toRemove); setToRemove(null); }}
@@ -567,6 +578,7 @@ function AclSection() {
 }
 
 function AclAddModal({ onClose }: { onClose: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const rolesQ = useQuery({ queryKey: ['dc', 'roles'], queryFn: () => pve.get<PveRow[]>('/pve/access/roles') });
 
@@ -593,14 +605,14 @@ function AclAddModal({ onClose }: { onClose: () => void }) {
       return pve.put('/pve/access/acl', payload);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['dc', 'acl'] }); onClose(); },
-    onError: (e) => setError(errMsg(e, 'Failed to add permission')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedAddPermission'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!path.trim()) return setError('A path is required.');
-    if (!effectiveRole) return setError('Select a role.');
-    if (!ugid.trim()) return setError('Enter a user, group or token ID.');
+    if (!path.trim()) return setError(t('datacenter.pathRequired'));
+    if (!effectiveRole) return setError(t('datacenter.selectRole'));
+    if (!ugid.trim()) return setError(t('datacenter.enterUgid'));
     mut.mutate();
   };
 
@@ -608,21 +620,21 @@ function AclAddModal({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title="Add permission"
+      title={t('datacenter.addPermission')}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Saving…' : 'Add'}
+            {mut.isPending ? t('common.saving') : t('common.add')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
-      <FormField label="Path" required hint="e.g. / or /vms/100 or /storage/local.">
+      <FormField label={t('datacenter.path')} required hint={t('datacenter.pathHint')}>
         <input className="input" value={path} onChange={(e) => setPath(e.target.value)} />
       </FormField>
-      <FormField label="Role" required>
+      <FormField label={t('datacenter.role')} required>
         <select className="input" value={effectiveRole} onChange={(e) => setRole(e.target.value)}>
           {roles.map((r) => (
             <option key={str(r.roleid)} value={str(r.roleid)}>{str(r.roleid)}</option>
@@ -630,14 +642,14 @@ function AclAddModal({ onClose }: { onClose: () => void }) {
         </select>
       </FormField>
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        <FormField label="Member type">
+        <FormField label={t('datacenter.memberType')}>
           <select className="input" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            <option value="user">User</option>
-            <option value="group">Group</option>
-            <option value="token">Token</option>
+            <option value="user">{t('datacenter.optUser')}</option>
+            <option value="group">{t('datacenter.optGroup')}</option>
+            <option value="token">{t('datacenter.optToken')}</option>
           </select>
         </FormField>
-        <FormField label={kind === 'group' ? 'Group ID' : kind === 'token' ? 'Token ID' : 'User ID'} required>
+        <FormField label={kind === 'group' ? t('datacenter.groupId') : kind === 'token' ? t('datacenter.tokenIdLabel') : t('datacenter.userIdLabel')} required>
           <input
             className="input"
             value={ugid}
@@ -646,7 +658,7 @@ function AclAddModal({ onClose }: { onClose: () => void }) {
           />
         </FormField>
       </div>
-      <Toggle label="Propagate to sub-paths" checked={propagate} onChange={setPropagate} />
+      <Toggle label={t('datacenter.propagateToSubpaths')} checked={propagate} onChange={setPropagate} />
     </Modal>
   );
 }
@@ -654,6 +666,7 @@ function AclAddModal({ onClose }: { onClose: () => void }) {
 /* ---------- API Tokens ---------- */
 
 function TokensSection() {
+  const { t } = useT();
   const qc = useQueryClient();
   const usersQ = useQuery({ queryKey: ['dc', 'users'], queryFn: () => pve.get<PveRow[]>('/pve/access/users') });
   const [userid, setUserid] = useState('');
@@ -678,28 +691,28 @@ function TokensSection() {
   const columns: Column<PveRow>[] = [
     {
       key: 'tokenid',
-      header: 'Token',
-      render: (t) => (
+      header: t('datacenter.token'),
+      render: (tk) => (
         <span className="flex items-center gap-2 font-mono text-xs text-zinc-100">
           <KeyRound className="h-3.5 w-3.5 text-zinc-500" aria-hidden />
-          {str(t.tokenid)}
+          {str(tk.tokenid)}
         </span>
       ),
     },
-    { key: 'comment', header: 'Comment', render: (t) => <span className="text-xs text-zinc-400">{str(t.comment) || '—'}</span> },
-    { key: 'privsep', header: 'Priv. separation', render: (t) => (bool01(t.privsep) ? 'yes' : 'no') },
+    { key: 'comment', header: t('datacenter.comment'), render: (tk) => <span className="text-xs text-zinc-400">{str(tk.comment) || '—'}</span> },
+    { key: 'privsep', header: t('datacenter.privSep'), render: (tk) => (bool01(tk.privsep) ? t('common.yes') : t('common.no')) },
     {
       key: 'expire',
-      header: 'Expires',
-      render: (t) => <span className="text-xs text-zinc-400">{num(t.expire) ? unixToDate(num(t.expire)) : 'never'}</span>,
+      header: t('datacenter.expires'),
+      render: (tk) => <span className="text-xs text-zinc-400">{num(tk.expire) ? unixToDate(num(tk.expire)) : t('datacenter.never')}</span>,
     },
     {
       key: 'actions',
       header: '',
       align: 'right',
-      render: (t) => (
+      render: (tk) => (
         <div className="flex justify-end">
-          <IconBtn title="Delete" icon={Trash2} danger onClick={() => setToDelete(t)} />
+          <IconBtn title={t('common.delete')} icon={Trash2} danger onClick={() => setToDelete(tk)} />
         </div>
       ),
     },
@@ -709,7 +722,7 @@ function TokensSection() {
     <div>
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div className="sm:w-72">
-          <label className="label">User</label>
+          <label className="label">{t('datacenter.user')}</label>
           <select className="input" value={effectiveUser} onChange={(e) => setUserid(e.target.value)}>
             {(usersQ.data ?? []).map((u) => (
               <option key={str(u.userid)} value={str(u.userid)}>{str(u.userid)}</option>
@@ -717,7 +730,7 @@ function TokensSection() {
           </select>
         </div>
         <button className="btn-primary" disabled={!effectiveUser} onClick={() => setCreating(true)}>
-          <Plus className="h-4 w-4" aria-hidden /> New token
+          <Plus className="h-4 w-4" aria-hidden /> {t('datacenter.newToken')}
         </button>
       </div>
 
@@ -727,8 +740,8 @@ function TokensSection() {
         <DataTable
           columns={columns}
           rows={tokensQ.data ?? []}
-          rowKey={(t) => str(t.tokenid)}
-          emptyMessage={tokensQ.isPending ? 'Loading…' : 'No tokens for this user.'}
+          rowKey={(tk) => str(tk.tokenid)}
+          emptyMessage={tokensQ.isPending ? t('common.loading') : t('datacenter.noTokens')}
         />
       )}
 
@@ -743,21 +756,21 @@ function TokensSection() {
       <Modal
         open={!!secret}
         onClose={() => setSecret(null)}
-        title="API token created"
-        footer={<button className="btn-secondary" onClick={() => setSecret(null)}>Done</button>}
+        title={t('datacenter.apiTokenCreated')}
+        footer={<button className="btn-secondary" onClick={() => setSecret(null)}>{t('datacenter.done')}</button>}
       >
-        <Banner tone="success">Copy this secret now — it is shown only once and cannot be retrieved later.</Banner>
-        <p className="label">Token ID</p>
+        <Banner tone="success">{t('datacenter.copySecretWarning')}</Banner>
+        <p className="label">{t('datacenter.tokenId')}</p>
         <p className="mb-3 font-mono text-xs text-zinc-300">{secret?.id}</p>
-        <p className="label">Secret</p>
+        <p className="label">{t('datacenter.secret')}</p>
         <CopyField value={secret?.value ?? ''} />
       </Modal>
 
       <ConfirmDialog
         open={!!toDelete}
-        title="Delete token"
-        message={<>Delete token <strong>{str(toDelete?.tokenid)}</strong> for {effectiveUser}?</>}
-        confirmLabel="Delete"
+        title={t('datacenter.deleteTokenTitle')}
+        message={<>{t('datacenter.deleteTokenMsgPre')}<strong>{str(toDelete?.tokenid)}</strong>{t('datacenter.deleteTokenMsgPost', { user: effectiveUser })}</>}
+        confirmLabel={t('common.delete')}
         busy={delMut.isPending}
         onCancel={() => setToDelete(null)}
         onConfirm={async () => { if (!toDelete) return; await delMut.mutateAsync(str(toDelete.tokenid)); setToDelete(null); }}
@@ -775,6 +788,7 @@ function TokenCreateModal({
   onClose: () => void;
   onCreated: (id: string, value: string) => void;
 }) {
+  const { t } = useT();
   const [tokenid, setTokenid] = useState('');
   const [comment, setComment] = useState('');
   const [privsep, setPrivsep] = useState(true);
@@ -795,12 +809,12 @@ function TokenCreateModal({
       const id = str(res?.['full-tokenid']) || `${userid}!${tokenid.trim()}`;
       onCreated(id, str(res?.value));
     },
-    onError: (e) => setError(errMsg(e, 'Failed to create token')),
+    onError: (e) => setError(errMsg(e, t('datacenter.failedCreateToken'))),
   });
 
   const onSubmit = () => {
     setError(null);
-    if (!tokenid.trim()) return setError('A token ID is required.');
+    if (!tokenid.trim()) return setError(t('datacenter.tokenIdRequired'));
     mut.mutate();
   };
 
@@ -808,28 +822,28 @@ function TokenCreateModal({
     <Modal
       open
       onClose={onClose}
-      title={`New token · ${userid}`}
+      title={t('datacenter.newTokenTitle', { user: userid })}
       footer={
         <>
-          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>{t('common.cancel')}</button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Creating…' : 'Create token'}
+            {mut.isPending ? t('datacenter.creating') : t('datacenter.createToken')}
           </button>
         </>
       }
     >
       {error && <Banner tone="error">{error}</Banner>}
-      <FormField label="Token ID" required>
+      <FormField label={t('datacenter.tokenId')} required>
         <input className="input" value={tokenid} onChange={(e) => setTokenid(e.target.value)} placeholder="automation" />
       </FormField>
-      <FormField label="Comment">
+      <FormField label={t('datacenter.comment')}>
         <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
       </FormField>
-      <FormField label="Expires" hint="Blank = never.">
+      <FormField label={t('datacenter.expires')} hint={t('datacenter.blankNever')}>
         <input className="input" type="date" value={expire} onChange={(e) => setExpire(e.target.value)} />
       </FormField>
       <Toggle
-        label="Privilege separation (token limited to its own ACLs)"
+        label={t('datacenter.privSepToggle')}
         checked={privsep}
         onChange={setPrivsep}
       />
@@ -840,12 +854,13 @@ function TokenCreateModal({
 /* ---------- Realms ---------- */
 
 function RealmsSection() {
+  const { t } = useT();
   const q = useQuery({ queryKey: ['dc', 'domains'], queryFn: () => pve.get<PveRow[]>('/pve/access/domains') });
 
   const columns: Column<PveRow>[] = [
     {
       key: 'realm',
-      header: 'Realm',
+      header: t('datacenter.realm'),
       render: (d) => (
         <span className="flex items-center gap-2 font-medium text-zinc-100">
           <Server className="h-4 w-4 text-zinc-500" aria-hidden />
@@ -853,17 +868,17 @@ function RealmsSection() {
         </span>
       ),
     },
-    { key: 'type', header: 'Type', render: (d) => <Badge tone="info">{str(d.type)}</Badge> },
-    { key: 'comment', header: 'Comment', render: (d) => <span className="text-xs text-zinc-400">{str(d.comment) || '—'}</span> },
+    { key: 'type', header: t('datacenter.type'), render: (d) => <Badge tone="info">{str(d.type)}</Badge> },
+    { key: 'comment', header: t('datacenter.comment'), render: (d) => <span className="text-xs text-zinc-400">{str(d.comment) || '—'}</span> },
   ];
 
   return (
     <div>
-      <SectionToolbar title="Authentication realms" />
+      <SectionToolbar title={t('datacenter.realmsTitle')} />
       {q.isError ? (
         <Banner tone="error">{errMsg(q.error)}</Banner>
       ) : (
-        <DataTable columns={columns} rows={q.data ?? []} rowKey={(d) => str(d.realm)} emptyMessage={q.isPending ? 'Loading…' : 'No realms.'} />
+        <DataTable columns={columns} rows={q.data ?? []} rowKey={(d) => str(d.realm)} emptyMessage={q.isPending ? t('common.loading') : t('datacenter.noRealms')} />
       )}
     </div>
   );

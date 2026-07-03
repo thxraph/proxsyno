@@ -13,9 +13,11 @@ import { pve } from '../../api/client';
 import { Badge } from '../../components/Badge';
 import { ProgressBar } from '../../components/ProgressBar';
 import { formatBytes } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 import { QueryGate, bool01, num, str, type PveRow } from './util';
 
 export function SummaryTab() {
+  const { t } = useT();
   const statusQ = useQuery({
     queryKey: ['dc', 'cluster', 'status'],
     queryFn: () => pve.get<PveRow[]>('/pve/cluster/status'),
@@ -27,11 +29,11 @@ export function SummaryTab() {
 
   return (
     <div className="space-y-6">
-      <QueryGate query={resourcesQ} loading="Loading cluster resources…">
+      <QueryGate query={resourcesQ} loading={t('datacenter.loadingResources')}>
         {(rows) => <ResourceSummary rows={rows} />}
       </QueryGate>
 
-      <QueryGate query={statusQ} loading="Loading cluster status…">
+      <QueryGate query={statusQ} loading={t('datacenter.loadingStatus')}>
         {(rows) => <NodeStatus rows={rows} />}
       </QueryGate>
     </div>
@@ -39,6 +41,7 @@ export function SummaryTab() {
 }
 
 function ResourceSummary({ rows }: { rows: PveRow[] }) {
+  const { t } = useT();
   const vms = rows.filter((r) => str(r.type) === 'qemu');
   const cts = rows.filter((r) => str(r.type) === 'lxc');
   const storages = rows.filter((r) => str(r.type) === 'storage');
@@ -64,26 +67,26 @@ function ResourceSummary({ rows }: { rows: PveRow[] }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-zinc-950 sm:grid-cols-4">
-        <StatCard icon={Server} label="Nodes" value={nodes.length} />
+        <StatCard icon={Server} label={t('datacenter.statNodes')} value={nodes.length} />
         <StatCard
           icon={MonitorPlay}
-          label="Virtual machines"
+          label={t('datacenter.statVms')}
           value={vms.length}
-          sub={`${runningVms} running`}
+          sub={t('datacenter.running', { count: runningVms })}
         />
         <StatCard
           icon={Container}
-          label="Containers"
+          label={t('datacenter.statContainers')}
           value={cts.length}
-          sub={`${runningCts} running`}
+          sub={t('datacenter.running', { count: runningCts })}
         />
-        <StatCard icon={Database} label="Storages" value={storages.length} />
+        <StatCard icon={Database} label={t('datacenter.statStorages')} value={storages.length} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <UsageCard label="CPU" value={cpuPct} sub={`${maxcpu} cores total`} />
+        <UsageCard label="CPU" value={cpuPct} sub={t('datacenter.coresTotal', { count: maxcpu })} />
         <UsageCard
-          label="Memory"
+          label={t('datacenter.usageMemory')}
           value={memPct}
           sub={`${formatBytes(mem)} / ${formatBytes(maxmem)}`}
         />
@@ -130,6 +133,7 @@ function UsageCard({ label, value, sub }: { label: string; value: number; sub: s
 }
 
 function NodeStatus({ rows }: { rows: PveRow[] }) {
+  const { t } = useT();
   const cluster = rows.find((r) => str(r.type) === 'cluster');
   const nodes = rows.filter((r) => str(r.type) === 'node');
 
@@ -137,18 +141,18 @@ function NodeStatus({ rows }: { rows: PveRow[] }) {
     <div>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
-          <Boxes className="h-4 w-4 text-accent-500" aria-hidden /> Cluster &amp; nodes
+          <Boxes className="h-4 w-4 text-accent-500" aria-hidden /> {t('datacenter.clusterNodes')}
         </h2>
         {cluster && (
           <Badge tone={bool01(cluster.quorate) ? 'success' : 'danger'}>
-            {bool01(cluster.quorate) ? 'Quorate' : 'No quorum'}
+            {bool01(cluster.quorate) ? t('datacenter.quorate') : t('datacenter.noQuorum')}
           </Badge>
         )}
       </div>
 
       <div className="card divide-y divide-zinc-800">
         {nodes.length === 0 && (
-          <p className="px-4 py-6 text-center text-sm text-zinc-500">No nodes reported.</p>
+          <p className="px-4 py-6 text-center text-sm text-zinc-500">{t('datacenter.noNodes')}</p>
         )}
         {nodes.map((n) => {
           const online = bool01(n.online);
@@ -163,10 +167,10 @@ function NodeStatus({ rows }: { rows: PveRow[] }) {
               {str(n.ip) && <span className="font-mono text-xs text-zinc-500">{str(n.ip)}</span>}
               <span className="ml-auto">
                 <Badge tone={online ? 'success' : 'danger'}>
-                  {online ? 'online' : 'offline'}
+                  {online ? t('datacenter.online') : t('datacenter.offline')}
                 </Badge>
               </span>
-              {bool01(n.local) && <Badge tone="accent">local</Badge>}
+              {bool01(n.local) && <Badge tone="accent">{t('datacenter.localBadge')}</Badge>}
             </div>
           );
         })}

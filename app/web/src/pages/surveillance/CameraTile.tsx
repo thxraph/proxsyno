@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CameraOff, Video } from 'lucide-react';
 import { cx } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 
 /**
  * One live camera. Frigate's /latest.jpg is a still snapshot, so we poll it by
@@ -9,6 +10,7 @@ import { cx } from '../../lib/format';
  * authenticated proxy is reached without any extra wiring.
  */
 export function CameraTile({ name, tick }: { name: string; tick: number }) {
+  const { t } = useT();
   const [errored, setErrored] = useState(false);
   // h=360 asks the proxy/Frigate for a tile-sized snapshot instead of full-res.
   const src = `/api/surveillance/camera/${encodeURIComponent(name)}/latest.jpg?h=360&t=${tick}`;
@@ -20,7 +22,7 @@ export function CameraTile({ name, tick }: { name: string; tick: number }) {
             snapshot and onLoad can clear the error; the placeholder overlays it. */}
         <img
           src={src}
-          alt={`${name} live snapshot`}
+          alt={t('media.cameraSnapshotAlt', { name })}
           className={cx('h-full w-full object-contain', errored && 'invisible')}
           onError={() => setErrored(true)}
           onLoad={() => errored && setErrored(false)}
@@ -28,7 +30,7 @@ export function CameraTile({ name, tick }: { name: string; tick: number }) {
         {errored && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-zinc-600">
             <CameraOff className="h-6 w-6" aria-hidden />
-            <span className="text-xs">No image</span>
+            <span className="text-xs">{t('media.noImage')}</span>
           </div>
         )}
       </div>

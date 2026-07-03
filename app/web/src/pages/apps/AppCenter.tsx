@@ -20,10 +20,12 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FormField } from '../../components/FormField';
 import { SubmitError } from '../../components/SubmitError';
 import { EmptyState, ErrorState, LoadingState } from '../../components/states';
+import { useT } from '../../lib/i18n';
 import type { ComposeProject, ComposeUpdateResult, DockerStatus } from '../docker/types';
 import type { CatalogAppMeta, InstallResult } from './types';
 
 export function AppCenter() {
+  const { t } = useT();
   const guestsQ = useQuery({
     queryKey: ['proxmox', 'guests'],
     queryFn: () => api.get<Guest[]>('/proxmox/guests'),
@@ -45,8 +47,8 @@ export function AppCenter() {
   return (
     <div>
       <PageHeader
-        title="Package Center"
-        description="Install curated apps as Docker compose stacks inside a guest"
+        title={t('apps.packageCenter')}
+        description={t('apps.packageCenterDescription')}
         actions={
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-slate-400" aria-hidden />
@@ -54,9 +56,9 @@ export function AppCenter() {
               className="input w-56"
               value={selectedKey}
               onChange={(e) => setSelectedKey(e.target.value)}
-              aria-label="Select guest"
+              aria-label={t('apps.selectGuest')}
             >
-              {guests.length === 0 && <option value="">No guests</option>}
+              {guests.length === 0 && <option value="">{t('apps.noGuests')}</option>}
               {guests.map((g) => (
                 <option key={`${g.type}-${g.vmid}`} value={`${g.type}-${g.vmid}`}>
                   {(g.name || `guest-${g.vmid}`)} · {g.type === 'qemu' ? 'VM' : 'LXC'} {g.vmid} ({g.status})
@@ -68,11 +70,11 @@ export function AppCenter() {
       />
 
       {guestsQ.isLoading ? (
-        <LoadingState label="Loading guests…" />
+        <LoadingState label={t('apps.loadingGuests')} />
       ) : guestsQ.isError ? (
         <ErrorState error={guestsQ.error} onRetry={() => guestsQ.refetch()} />
       ) : !selected ? (
-        <EmptyState icon={Boxes} title="No guests" message="No VMs or containers were found on this host." />
+        <EmptyState icon={Boxes} title={t('apps.noGuests')} message={t('apps.noGuestsMessage')} />
       ) : (
         <GuestAppCenter key={selectedKey} guest={selected} />
       )}
@@ -81,6 +83,7 @@ export function AppCenter() {
 }
 
 function GuestAppCenter({ guest }: { guest: Guest }) {
+  const { t } = useT();
   const statusQ = useQuery({
     queryKey: ['docker', 'status', guest.type, guest.vmid],
     queryFn: () => api.get<DockerStatus>(`/docker/${guest.type}/${guest.vmid}/status`),
@@ -102,7 +105,7 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
   });
   const installedCount = installedQ.data?.length ?? 0;
 
-  if (statusQ.isLoading) return <LoadingState label="Probing Docker…" />;
+  if (statusQ.isLoading) return <LoadingState label={t('apps.probingDocker')} />;
   if (statusQ.isError) return <ErrorState error={statusQ.error} onRetry={() => statusQ.refetch()} />;
 
   if (!reachable) {
@@ -110,13 +113,13 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
     return (
       <EmptyState
         icon={Boxes}
-        title={status?.dockerInstalled ? 'Docker not reachable' : 'Docker not available'}
+        title={status?.dockerInstalled ? t('apps.dockerNotReachable') : t('apps.dockerNotAvailable')}
         message={
           <span>
-            {status?.reason ?? 'Docker is not available in this guest.'}
+            {status?.reason ?? t('apps.dockerNotAvailableReason')}
             <span className="mt-2 block text-xs">
-              Package Center deploys apps with <code className="font-mono">docker compose</code> inside the
-              selected guest, so it needs a reachable Docker daemon there.
+              {t('apps.pkgNeedsDockerPre')} <code className="font-mono">docker compose</code>{' '}
+              {t('apps.pkgNeedsDockerPost')}
             </span>
           </span>
         }
@@ -132,8 +135,12 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
   }
 
   const TABS: { id: 'installed' | 'available'; label: string; icon: typeof Layers }[] = [
-    { id: 'installed', label: `Installed${installedCount ? ` (${installedCount})` : ''}`, icon: Layers },
-    { id: 'available', label: 'Available apps', icon: Package },
+    {
+      id: 'installed',
+      label: `${t('apps.tabInstalled')}${installedCount ? ` (${installedCount})` : ''}`,
+      icon: Layers,
+    },
+    { id: 'available', label: t('apps.tabAvailable'), icon: Package },
   ];
 
   return (
@@ -163,7 +170,7 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
       {tab === 'installed' ? (
         <InstalledSection guest={guest} onBrowse={() => setTab('available')} />
       ) : catalogQ.isLoading ? (
-        <LoadingState label="Loading catalog…" />
+        <LoadingState label={t('apps.loadingCatalog')} />
       ) : catalogQ.isError ? (
         <ErrorState error={catalogQ.error} onRetry={() => catalogQ.refetch()} />
       ) : (
@@ -186,7 +193,7 @@ function GuestAppCenter({ guest }: { guest: Guest }) {
                       className="btn-primary w-full"
                       onClick={() => setInstalling(app)}
                     >
-                      <PackagePlus className="h-4 w-4" aria-hidden /> Install
+                      <PackagePlus className="h-4 w-4" aria-hidden /> {t('apps.install')}
                     </button>
                   </div>
                 ))}
@@ -212,6 +219,7 @@ function InstallModal({
   app: CatalogAppMeta;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const [port, setPort] = useState(String(app.defaultPort));
   const [dataPath, setDataPath] = useState(app.defaultDataPath);
@@ -230,7 +238,7 @@ function InstallModal({
       qc.invalidateQueries({ queryKey: ['docker', 'containers', guest.type, guest.vmid] });
       setResult(data);
     },
-    onError: (e) => setError(errMsg(e, `Failed to install ${app.name}`)),
+    onError: (e) => setError(errMsg(e, t('apps.failedInstall', { name: app.name }))),
   });
 
   const secrets = result ? Object.entries(result.secrets) : [];
@@ -242,18 +250,18 @@ function InstallModal({
       busy={mut.isPending}
       title={
         <span className="flex items-center gap-2">
-          <PackagePlus className="h-4 w-4" aria-hidden /> Install {app.name}
+          <PackagePlus className="h-4 w-4" aria-hidden /> {t('apps.installTitle', { name: app.name })}
         </span>
       }
       footer={
         result ? (
           <button type="button" className="btn-primary" onClick={onClose}>
-            Done
+            {t('apps.done')}
           </button>
         ) : (
           <>
             <button type="button" className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -265,7 +273,7 @@ function InstallModal({
               }}
             >
               <PackagePlus className="h-4 w-4" aria-hidden />
-              {mut.isPending ? 'Installing…' : 'Install'}
+              {mut.isPending ? t('apps.installing') : t('apps.install')}
             </button>
           </>
         )
@@ -276,17 +284,17 @@ function InstallModal({
       {result ? (
         <div className="space-y-3">
           <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-            <Package className="h-4 w-4" aria-hidden /> {app.name} deployed as compose project{' '}
+            <Package className="h-4 w-4" aria-hidden /> {t('apps.deployedAsPre', { name: app.name })}{' '}
             <span className="font-mono">{result.project}</span>.
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Reachable on the guest at port <span className="font-mono">{port}</span>. The first start can
-            take a minute while images pull.
+            {t('apps.reachablePre')} <span className="font-mono">{port}</span>
+            {t('apps.reachablePost')}
           </p>
           {secrets.length > 0 && (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-amber-500">
-                Save these credentials — shown only once
+                {t('apps.saveCredentials')}
               </div>
               <div className="space-y-1">
                 {secrets.map(([label, value]) => (
@@ -298,7 +306,7 @@ function InstallModal({
                         type="button"
                         className="text-slate-400 hover:text-accent-500"
                         onClick={() => navigator.clipboard?.writeText(value)}
-                        aria-label={`Copy ${label}`}
+                        aria-label={t('apps.copyLabel', { label })}
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
@@ -313,7 +321,7 @@ function InstallModal({
         <div className="space-y-3">
           <p className="text-xs text-slate-500 dark:text-slate-400">{app.description}</p>
           {app.notes && <p className="text-xs text-amber-500">{app.notes}</p>}
-          <FormField label="Host port">
+          <FormField label={t('apps.fieldHostPort')}>
             <input
               className="input"
               inputMode="numeric"
@@ -322,7 +330,7 @@ function InstallModal({
               placeholder={String(app.defaultPort)}
             />
           </FormField>
-          <FormField label="Data path (inside the guest)">
+          <FormField label={t('apps.fieldDataPath')}>
             <input
               className="input font-mono"
               value={dataPath}
@@ -331,8 +339,9 @@ function InstallModal({
             />
           </FormField>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Deploys with <span className="font-mono">docker compose</span> as project{' '}
-            <span className="font-mono">{app.slug}</span>; upgrade and remove it from the Installed list.
+            {t('apps.deploysWithPre')} <span className="font-mono">docker compose</span>{' '}
+            {t('apps.deploysWithMid')} <span className="font-mono">{app.slug}</span>
+            {t('apps.deploysWithPost')}
           </p>
         </div>
       )}
@@ -348,6 +357,7 @@ function composeTone(status: string): Parameters<typeof Badge>[0]['tone'] {
 }
 
 function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => void }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const projectsQ = useQuery({
     queryKey: ['docker', 'compose', guest.type, guest.vmid],
@@ -367,22 +377,27 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
     mutationFn: (project: string) =>
       api.post<ComposeUpdateResult>(`/docker/${guest.type}/${guest.vmid}/compose/${project}/update`, undefined),
     onSuccess: (_d, project) => {
-      setResult({ ok: true, msg: `${project} pulled and recreated.` });
+      setResult({ ok: true, msg: t('apps.pulledRecreated', { project }) });
       invalidate();
     },
-    onError: (e, project) => setResult({ ok: false, msg: errMsg(e, `Failed to update ${project}`) }),
+    onError: (e, project) => setResult({ ok: false, msg: errMsg(e, t('apps.failedUpdate', { project })) }),
   });
 
   const removeMut = useMutation({
     mutationFn: (vars: { project: string; removeData: boolean }) =>
       api.post(`/apps/${guest.type}/${guest.vmid}/remove`, vars),
     onSuccess: (_d, vars) => {
-      setResult({ ok: true, msg: `${vars.project} removed${vars.removeData ? ' (data deleted)' : ''}.` });
+      setResult({
+        ok: true,
+        msg: vars.removeData
+          ? t('apps.removedWithDataMsg', { project: vars.project })
+          : t('apps.removedMsg', { project: vars.project }),
+      });
       invalidate();
       setRemoving(null);
     },
     onError: (e, vars) => {
-      setResult({ ok: false, msg: errMsg(e, `Failed to remove ${vars.project}`) });
+      setResult({ ok: false, msg: errMsg(e, t('apps.failedRemove', { project: vars.project })) });
       setRemoving(null);
     },
   });
@@ -404,14 +419,14 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
       )}
 
       {projectsQ.isLoading ? (
-        <LoadingState label="Loading installed apps…" />
+        <LoadingState label={t('apps.loadingInstalledApps')} />
       ) : projectsQ.isError ? (
         <ErrorState error={projectsQ.error} onRetry={() => projectsQ.refetch()} />
       ) : projects.length === 0 ? (
         <div className="card flex flex-col items-start gap-3 p-5 text-sm text-slate-500 dark:text-slate-400">
-          Nothing installed yet.
+          {t('apps.nothingInstalled')}
           <button type="button" className="btn-primary" onClick={onBrowse}>
-            <Package className="h-4 w-4" aria-hidden /> Browse available apps
+            <Package className="h-4 w-4" aria-hidden /> {t('apps.browseAvailable')}
           </button>
         </div>
       ) : (
@@ -428,7 +443,9 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
                   <span className="mt-0.5 flex items-center gap-2">
                     <Badge tone={composeTone(p.status)}>{p.status || '—'}</Badge>
                     {p.services != null && (
-                      <span className="text-xs text-slate-400">{p.services} services</span>
+                      <span className="text-xs text-slate-400">
+                        {t('apps.servicesCount', { count: p.services })}
+                      </span>
                     )}
                   </span>
                 </div>
@@ -441,7 +458,7 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
                     title="docker compose pull && up -d"
                   >
                     <ArrowUpCircle className={`h-4 w-4 ${busy ? 'animate-pulse' : ''}`} />
-                    {busy ? 'Upgrading…' : 'Upgrade'}
+                    {busy ? t('apps.upgrading') : t('apps.upgrade')}
                   </button>
                   <button
                     type="button"
@@ -452,7 +469,7 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
                       setRemoving(p);
                     }}
                   >
-                    <Trash2 className="h-4 w-4" /> Remove
+                    <Trash2 className="h-4 w-4" /> {t('common.remove')}
                   </button>
                 </div>
               </div>
@@ -463,15 +480,15 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
 
       <ConfirmDialog
         open={!!removing}
-        title="Remove app"
+        title={t('apps.removeApp')}
         destructive
         busy={removeMut.isPending}
-        confirmLabel="Remove"
+        confirmLabel={t('common.remove')}
         message={
           removing ? (
             <div className="space-y-3">
               <p>
-                Remove <strong>{removing.project}</strong> (<code className="font-mono">docker compose down</code>)?
+                {t('apps.removeAppPre')} <strong>{removing.project}</strong> (<code className="font-mono">docker compose down</code>)?
               </p>
               <label className="flex items-center gap-2 text-sm">
                 <input
@@ -479,7 +496,7 @@ function InstalledSection({ guest, onBrowse }: { guest: Guest; onBrowse: () => v
                   checked={removeData}
                   onChange={(e) => setRemoveData(e.target.checked)}
                 />
-                Also delete its data volumes and managed files (irreversible)
+                {t('apps.alsoDeleteData')}
               </label>
             </div>
           ) : (

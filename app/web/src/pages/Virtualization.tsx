@@ -32,7 +32,7 @@ import type {
   ScriptMeta,
   VmCreateInput,
 } from '../lib/types';
-import { capitalize, cx, formatBytes, formatUnix, formatUptime } from '../lib/format';
+import { cx, formatBytes, formatUnix, formatUptime } from '../lib/format';
 import { PageHeader } from '../components/PageHeader';
 import { IconBtn } from '../components/IconBtn';
 import { SubmitError } from '../components/SubmitError';
@@ -49,6 +49,31 @@ const Terminal = lazy(() =>
 );
 import { GuestDetail, type TabId } from './guest/GuestDetail';
 import { Toggle } from './Shares';
+import { useT } from '../lib/i18n';
+
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+
+const ACTION_KEYS: Record<string, string> = {
+  start: 'actionStart',
+  stop: 'actionStop',
+  reboot: 'actionReboot',
+  shutdown: 'actionShutdown',
+};
+
+function actionVerb(t: TFn, a: GuestAction): string {
+  return t(`guest.${ACTION_KEYS[a] ?? 'actionStart'}`);
+}
+
+const STATUS_KEYS: Record<string, string> = {
+  running: 'statusRunning',
+  stopped: 'statusStopped',
+  paused: 'statusPaused',
+  unknown: 'statusUnknown',
+};
+
+function statusLabel(t: TFn, status: string): string {
+  return STATUS_KEYS[status] ? t(`guest.${STATUS_KEYS[status]}`) : status;
+}
 
 const GUESTS_REFETCH_MS = 5000;
 
@@ -56,6 +81,7 @@ const GUESTS_REFETCH_MS = 5000;
 const CONFIRM_ACTIONS: GuestAction[] = ['stop', 'reboot', 'shutdown'];
 
 export function Virtualization() {
+  const { t } = useT();
   const availQ = useQuery({
     queryKey: ['proxmox', 'available'],
     queryFn: () => api.get<ProxmoxAvailable>('/proxmox/available'),
@@ -67,8 +93,8 @@ export function Virtualization() {
   if (availQ.isLoading) {
     return (
       <div>
-        <PageHeader title="Virtualization" description="VMs, containers and community scripts" />
-        <LoadingState label="Checking for Proxmox…" />
+        <PageHeader title={t('guest.title')} description={t('guest.description')} />
+        <LoadingState label={t('guest.checkingProxmox')} />
       </div>
     );
   }
@@ -76,7 +102,7 @@ export function Virtualization() {
   if (availQ.isError) {
     return (
       <div>
-        <PageHeader title="Virtualization" description="VMs, containers and community scripts" />
+        <PageHeader title={t('guest.title')} description={t('guest.description')} />
         <ErrorState error={availQ.error} onRetry={() => availQ.refetch()} />
       </div>
     );
@@ -85,11 +111,11 @@ export function Virtualization() {
   if (!availQ.data?.isProxmox) {
     return (
       <div>
-        <PageHeader title="Virtualization" description="VMs, containers and community scripts" />
+        <PageHeader title={t('guest.title')} description={t('guest.description')} />
         <EmptyState
           icon={Server}
-          title="Proxmox not detected"
-          message="This host is not running Proxmox VE (qm / pct were not found), so virtualization management is unavailable."
+          title={t('guest.notDetectedTitle')}
+          message={t('guest.notDetectedMessage')}
         />
       </div>
     );
@@ -100,15 +126,15 @@ export function Virtualization() {
     return (
       <div>
         <PageHeader
-          title="Virtualization"
-          description="Running community script"
+          title={t('guest.title')}
+          description={t('guest.runningScript')}
           actions={
             <button className="btn-secondary" onClick={() => setActiveScript(null)}>
-              Back to guests
+              {t('guest.backToGuests')}
             </button>
           }
         />
-        <Suspense fallback={<div className="p-4 text-sm text-zinc-400">Loading terminal…</div>}>
+        <Suspense fallback={<div className="p-4 text-sm text-zinc-400">{t('guest.loadingTerminal')}</div>}>
           <Terminal
             slug={activeScript.slug}
             name={activeScript.name}
@@ -137,6 +163,7 @@ function GuestsView({
   pveVersion?: string;
   onLaunchScript: (s: ScriptMeta) => void;
 }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const guestsQ = useQuery({
     queryKey: ['proxmox', 'guests'],
@@ -181,10 +208,14 @@ function GuestsView({
       <div>
         <PageHeader
           title={selected.name || `guest-${selected.vmid}`}
-          description={`${selected.type === 'qemu' ? 'VM' : 'LXC'} ${selected.vmid} · node ${selected.node}`}
+          description={t('guest.guestSubtitle', {
+            kind: selected.type === 'qemu' ? 'VM' : 'LXC',
+            vmid: selected.vmid,
+            node: selected.node,
+          })}
           actions={
             <button className="btn-secondary" onClick={() => setSelected(null)}>
-              <ChevronLeft className="h-4 w-4" /> Back to guests
+              <ChevronLeft className="h-4 w-4" /> {t('guest.backToGuests')}
             </button>
           }
         />
@@ -196,7 +227,7 @@ function GuestsView({
   const columns: Column<Guest>[] = [
     {
       key: 'name',
-      header: 'Name',
+      header: t('guest.colName'),
       render: (g) => (
         <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
           {g.type === 'qemu' ? (
@@ -205,13 +236,13 @@ function GuestsView({
             <Container className="h-4 w-4 text-slate-400" />
           )}
           {g.name || `guest-${g.vmid}`}
-          {g.template && <Badge tone="neutral">template</Badge>}
+          {g.template && <Badge tone="neutral">{t('guest.templateBadge')}</Badge>}
         </span>
       ),
     },
     {
       key: 'type',
-      header: 'Type',
+      header: t('guest.colType'),
       render: (g) => (
         <Badge tone={g.type === 'qemu' ? 'accent' : 'info'}>
           {g.type === 'qemu' ? 'VM' : 'LXC'}
@@ -226,7 +257,7 @@ function GuestsView({
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('guest.colStatus'),
       render: (g) => <StatusBadge status={g.status} />,
     },
     {
@@ -240,7 +271,7 @@ function GuestsView({
     },
     {
       key: 'mem',
-      header: 'Memory',
+      header: t('guest.colMemory'),
       render: (g) => (
         <div className="w-40">
           <ProgressBar value={g.maxmem ? (g.mem / g.maxmem) * 100 : 0} showLabel autoTone />
@@ -252,7 +283,7 @@ function GuestsView({
     },
     {
       key: 'uptime',
-      header: 'Uptime',
+      header: t('guest.colUptime'),
       render: (g) =>
         g.status === 'running' ? (
           <span className="tabular-nums text-xs">{formatUptime(g.uptimeSec)}</span>
@@ -267,12 +298,12 @@ function GuestsView({
       render: (g) => (
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <IconBtn
-            title="Manage"
+            title={t('guest.manage')}
             onClick={() => openGuest(g)}
             icon={Settings2}
           />
           <IconBtn
-            title="Console"
+            title={t('guest.tabConsole')}
             onClick={() => openGuest(g, 'console')}
             icon={TerminalIcon}
           />
@@ -285,25 +316,25 @@ function GuestsView({
   return (
     <div>
       <PageHeader
-        title="Virtualization"
-        description={`Node ${node}${pveVersion ? ` · PVE ${pveVersion}` : ''}`}
+        title={t('guest.title')}
+        description={`${t('guest.nodeDescription', { node })}${pveVersion ? ` · PVE ${pveVersion}` : ''}`}
         actions={
           <>
             <button className="btn-secondary" onClick={() => guestsQ.refetch()}>
-              <RefreshCw className="h-4 w-4" /> Refresh
+              <RefreshCw className="h-4 w-4" /> {t('common.refresh')}
             </button>
             <button className="btn-secondary" onClick={() => setRestoring(true)}>
-              <ArchiveRestore className="h-4 w-4" /> Restore
+              <ArchiveRestore className="h-4 w-4" /> {t('guest.restore')}
             </button>
             <button className="btn-primary" onClick={() => setCreating(true)}>
-              <Plus className="h-4 w-4" /> Create
+              <Plus className="h-4 w-4" /> {t('common.create')}
             </button>
           </>
         }
       />
 
       {guestsQ.isLoading ? (
-        <LoadingState label="Loading guests…" />
+        <LoadingState label={t('guest.loadingGuests')} />
       ) : guestsQ.isError ? (
         <ErrorState error={guestsQ.error} onRetry={() => guestsQ.refetch()} />
       ) : (
@@ -312,7 +343,7 @@ function GuestsView({
           rows={guestsQ.data ?? []}
           rowKey={(g) => `${g.type}-${g.vmid}`}
           onRowClick={(g) => openGuest(g)}
-          emptyMessage="No VMs or containers yet. Create one to get started."
+          emptyMessage={t('guest.noGuests')}
         />
       )}
 
@@ -338,18 +369,18 @@ function GuestsView({
 
       <ConfirmDialog
         open={!!pendingAction}
-        title={pendingAction ? `${capitalize(pendingAction.action)} guest` : ''}
+        title={pendingAction ? t('guest.actionGuestTitle', { action: actionVerb(t, pendingAction.action) }) : ''}
         message={
           pendingAction ? (
             <>
-              {capitalize(pendingAction.action)} <strong>{pendingAction.guest.name}</strong> (
+              {actionVerb(t, pendingAction.action)} <strong>{pendingAction.guest.name}</strong> (
               {pendingAction.guest.type === 'qemu' ? 'VM' : 'LXC'} {pendingAction.guest.vmid})?
             </>
           ) : (
             ''
           )
         }
-        confirmLabel={pendingAction ? capitalize(pendingAction.action) : 'Confirm'}
+        confirmLabel={pendingAction ? actionVerb(t, pendingAction.action) : t('common.confirm')}
         busy={actionMut.isPending}
         onCancel={() => setPendingAction(null)}
         onConfirm={async () => {
@@ -363,9 +394,10 @@ function GuestsView({
 }
 
 function StatusBadge({ status }: { status: Guest['status'] }) {
+  const { t } = useT();
   const tone =
     status === 'running' ? 'success' : status === 'paused' ? 'warning' : status === 'stopped' ? 'neutral' : 'danger';
-  return <Badge tone={tone}>{status}</Badge>;
+  return <Badge tone={tone}>{statusLabel(t, status)}</Badge>;
 }
 
 function GuestActions({
@@ -377,25 +409,26 @@ function GuestActions({
   onAction: (g: Guest, a: GuestAction) => void;
   busy: boolean;
 }) {
+  const { t } = useT();
   const running = guest.status === 'running';
   return (
     <div className="flex justify-end gap-1">
       {running ? (
         <>
           <IconBtn
-            title="Reboot"
+            title={t('guest.actionReboot')}
             disabled={busy}
             onClick={() => onAction(guest, 'reboot')}
             icon={RotateCcw}
           />
           <IconBtn
-            title="Shutdown"
+            title={t('guest.actionShutdown')}
             disabled={busy}
             onClick={() => onAction(guest, 'shutdown')}
             icon={Power}
           />
           <IconBtn
-            title="Stop"
+            title={t('guest.actionStop')}
             disabled={busy}
             danger
             onClick={() => onAction(guest, 'stop')}
@@ -404,7 +437,7 @@ function GuestActions({
         </>
       ) : (
         <IconBtn
-          title="Start"
+          title={t('guest.actionStart')}
           disabled={busy}
           onClick={() => onAction(guest, 'start')}
           icon={Play}
@@ -425,6 +458,7 @@ function CreateWizard({
   onClose: () => void;
   onLaunchScript: (s: ScriptMeta) => void;
 }) {
+  const { t } = useT();
   const [tab, setTab] = useState<WizardTab>('vm');
 
   const optionsQ = useQuery({
@@ -435,17 +469,17 @@ function CreateWizard({
   });
 
   return (
-    <Modal open onClose={onClose} size="lg" title="Create guest">
+    <Modal open onClose={onClose} size="lg" title={t('guest.createGuestTitle')}>
       <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-        <WizardTabButton active={tab === 'vm'} onClick={() => setTab('vm')} icon={MonitorPlay} label="Virtual Machine" />
-        <WizardTabButton active={tab === 'lxc'} onClick={() => setTab('lxc')} icon={Boxes} label="LXC Container" />
-        <WizardTabButton active={tab === 'script'} onClick={() => setTab('script')} icon={TerminalIcon} label="Community Script" />
+        <WizardTabButton active={tab === 'vm'} onClick={() => setTab('vm')} icon={MonitorPlay} label={t('guest.tabVm')} />
+        <WizardTabButton active={tab === 'lxc'} onClick={() => setTab('lxc')} icon={Boxes} label={t('guest.tabLxc')} />
+        <WizardTabButton active={tab === 'script'} onClick={() => setTab('script')} icon={TerminalIcon} label={t('guest.tabScript')} />
       </div>
 
       {tab === 'script' ? (
         <ScriptTab onLaunch={onLaunchScript} />
       ) : optionsQ.isLoading ? (
-        <LoadingState label="Loading Proxmox options…" />
+        <LoadingState label={t('guest.loadingOptions')} />
       ) : optionsQ.isError ? (
         <ErrorState error={optionsQ.error} onRetry={() => optionsQ.refetch()} />
       ) : optionsQ.data ? (
@@ -508,15 +542,16 @@ function ResourceFields({
   setDiskGB: (v: string) => void;
   errors: Record<string, string>;
 }) {
+  const { t } = useT();
   return (
     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
-      <FormField label="Cores" required error={errors.cores}>
+      <FormField label={t('guest.cores')} required error={errors.cores}>
         <input className="input" type="number" min={1} value={cores} onChange={(e) => setCores(e.target.value)} />
       </FormField>
-      <FormField label="RAM (MB)" required error={errors.memoryMB}>
+      <FormField label={t('guest.ramMb')} required error={errors.memoryMB}>
         <input className="input" type="number" min={16} step={16} value={memoryMB} onChange={(e) => setMemoryMB(e.target.value)} />
       </FormField>
-      <FormField label="Disk (GB)" required error={errors.diskGB}>
+      <FormField label={t('guest.diskGb')} required error={errors.diskGB}>
         <input className="input" type="number" min={1} value={diskGB} onChange={(e) => setDiskGB(e.target.value)} />
       </FormField>
     </div>
@@ -529,6 +564,7 @@ function useGuestCreate(
   onClose: () => void,
   onError: (msg: string) => void,
 ) {
+  const { t } = useT();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: VmCreateInput | LxcCreateInput) =>
@@ -538,7 +574,7 @@ function useGuestCreate(
       onClose();
     },
     onError: (e) =>
-      onError(errMsg(e, kind === 'vm' ? 'Failed to create VM' : 'Failed to create container')),
+      onError(errMsg(e, kind === 'vm' ? t('guest.createVmError') : t('guest.createLxcError'))),
   });
 }
 
@@ -553,6 +589,7 @@ function GuestForm({
   options: ProxmoxOptions;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const isVm = kind === 'vm';
   const storages = useMemo(
     () => storagesFor(options, isVm ? 'images' : 'rootdir'),
@@ -587,18 +624,18 @@ function GuestForm({
   // Storage/bridge selects are shared markup; only the storage source list and hint differ by kind.
   const storageField = (
     <FormField
-      label="Storage"
+      label={t('guest.storage')}
       required
       error={errors.storage}
-      hint={isVm ? 'Where the VM disk is created.' : undefined}
+      hint={isVm ? t('guest.storageHint') : undefined}
     >
       <select className="input" value={storage} onChange={(e) => setStorage(e.target.value)}>
         {storages.length === 0 && (
-          <option value="">{isVm ? 'No image-capable storage' : 'No rootdir-capable storage'}</option>
+          <option value="">{isVm ? t('guest.noImageStorage') : t('guest.noRootdirStorage')}</option>
         )}
         {storages.map((s) => (
           <option key={s.name} value={s.name}>
-            {s.name} ({formatBytes(s.availBytes)} free)
+            {s.name} ({t('guest.freeAmount', { size: formatBytes(s.availBytes) })})
           </option>
         ))}
       </select>
@@ -606,9 +643,9 @@ function GuestForm({
   );
 
   const bridgeField = (
-    <FormField label="Network bridge" required error={errors.bridge}>
+    <FormField label={t('guest.networkBridge')} required error={errors.bridge}>
       <select className="input" value={bridge} onChange={(e) => setBridge(e.target.value)}>
-        {options.bridges.length === 0 && <option value="">No bridges</option>}
+        {options.bridges.length === 0 && <option value="">{t('guest.noBridges')}</option>}
         {options.bridges.map((b) => (
           <option key={b.name} value={b.name}>
             {b.name}
@@ -621,17 +658,17 @@ function GuestForm({
   const validate = (): boolean => {
     const next: Record<string, string> = {};
     if (isVm) {
-      if (!name.trim()) next.name = 'A name is required.';
+      if (!name.trim()) next.name = t('guest.nameRequired');
     } else {
-      if (!HOSTNAME_RE.test(hostname)) next.hostname = 'Letters, digits and dashes; 1–63 chars.';
-      if (!templateVolid) next.templateVolid = 'Select a template.';
+      if (!HOSTNAME_RE.test(hostname)) next.hostname = t('guest.hostnameInvalid');
+      if (!templateVolid) next.templateVolid = t('guest.selectTemplate');
     }
-    if (!(Number(cores) >= 1)) next.cores = 'At least 1 core.';
-    if (!(Number(memoryMB) >= 16)) next.memoryMB = 'At least 16 MB.';
-    if (!(Number(diskGB) >= 1)) next.diskGB = 'At least 1 GB.';
-    if (!storage) next.storage = 'Select a storage.';
-    if (!bridge) next.bridge = 'Select a bridge.';
-    if (!isVm && password.length < 5) next.password = 'At least 5 characters.';
+    if (!(Number(cores) >= 1)) next.cores = t('guest.minCores');
+    if (!(Number(memoryMB) >= 16)) next.memoryMB = t('guest.minRam');
+    if (!(Number(diskGB) >= 1)) next.diskGB = t('guest.minDisk');
+    if (!storage) next.storage = t('guest.selectStorage');
+    if (!bridge) next.bridge = t('guest.selectBridge');
+    if (!isVm && password.length < 5) next.password = t('guest.minPassword');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -675,18 +712,18 @@ function GuestForm({
       {submitError && <SubmitError message={submitError} />}
 
       {isVm ? (
-        <FormField label="Name" required error={errors.name}>
+        <FormField label={t('guest.name')} required error={errors.name}>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-vm" />
         </FormField>
       ) : (
         <>
-          <FormField label="Hostname" required error={errors.hostname}>
+          <FormField label={t('guest.hostname')} required error={errors.hostname}>
             <input className="input" value={hostname} onChange={(e) => setHostname(e.target.value)} placeholder="my-container" />
           </FormField>
 
-          <FormField label="Template" required error={errors.templateVolid} hint="OS template (downloaded via pveam).">
+          <FormField label={t('guest.template')} required error={errors.templateVolid} hint={t('guest.templateHint')}>
             <select className="input" value={templateVolid} onChange={(e) => setTemplateVolid(e.target.value)}>
-              {options.templates.length === 0 && <option value="">No templates available</option>}
+              {options.templates.length === 0 && <option value="">{t('guest.noTemplates')}</option>}
               {options.templates.map((t) => (
                 <option key={t.volid} value={t.volid}>
                   {t.name}
@@ -711,9 +748,9 @@ function GuestForm({
         <>
           {storageField}
 
-          <FormField label="Installation ISO" hint="Optional — mounted as a CD-ROM for install.">
+          <FormField label={t('guest.installIso')} hint={t('guest.isoHint')}>
             <select className="input" value={isoVolid} onChange={(e) => setIsoVolid(e.target.value)}>
-              <option value="">No ISO</option>
+              <option value="">{t('guest.noIso')}</option>
               {options.isos.map((iso) => (
                 <option key={iso.volid} value={iso.volid}>
                   {iso.volid} ({formatBytes(iso.sizeBytes)})
@@ -724,9 +761,9 @@ function GuestForm({
 
           <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
             {bridgeField}
-            <FormField label="OS type" hint="Optional.">
+            <FormField label={t('guest.osType')} hint={t('guest.hintOptional')}>
               <select className="input" value={ostype} onChange={(e) => setOstype(e.target.value)}>
-                <option value="">Default</option>
+                <option value="">{t('guest.defaultOption')}</option>
                 {options.osTypes.map((o) => (
                   <option key={o} value={o}>
                     {o}
@@ -744,20 +781,20 @@ function GuestForm({
             >
               <ChevronDown className={cx('h-4 w-4 transition-transform', ciOpen ? '' : '-rotate-90')} />
               Cloud-Init
-              <span className="text-xs font-normal text-slate-400">optional</span>
+              <span className="text-xs font-normal text-slate-400">{t('guest.optionalTag')}</span>
             </button>
 
             {ciOpen && (
               <div className="mt-3">
                 <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                  <FormField label="User" hint="Cloud-init default user (ciuser).">
+                  <FormField label={t('guest.user')} hint={t('guest.ciUserHint')}>
                     <input className="input" value={ciuser} onChange={(e) => setCiuser(e.target.value)} placeholder="ubuntu" />
                   </FormField>
-                  <FormField label="IP config" hint="ipconfig0 — e.g. ip=192.168.1.50/24,gw=192.168.1.1">
+                  <FormField label={t('guest.ipConfig')} hint={t('guest.ipConfigHint')}>
                     <input className="input" value={ipconfig0} onChange={(e) => setIpconfig0(e.target.value)} placeholder="ip=dhcp" />
                   </FormField>
                 </div>
-                <FormField label="SSH public key" hint="One or more authorized keys, one per line (sshkeys).">
+                <FormField label={t('guest.sshKey')} hint={t('guest.sshKeyHint')}>
                   <textarea
                     className="input"
                     rows={3}
@@ -777,7 +814,7 @@ function GuestForm({
             {bridgeField}
           </div>
 
-          <FormField label="Root password" required error={errors.password} hint="Used for the container root account.">
+          <FormField label={t('guest.rootPassword')} required error={errors.password} hint={t('guest.rootPasswordHint')}>
             <input
               className="input"
               type="password"
@@ -789,20 +826,20 @@ function GuestForm({
           </FormField>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
-            <Toggle label="Unprivileged container" checked={unprivileged} onChange={setUnprivileged} />
-            <Toggle label="Start after create" checked={startOnCreate} onChange={setStartOnCreate} />
+            <Toggle label={t('guest.unprivileged')} checked={unprivileged} onChange={setUnprivileged} />
+            <Toggle label={t('guest.startAfterCreate')} checked={startOnCreate} onChange={setStartOnCreate} />
           </div>
         </>
       )}
 
       <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
-        <p className="text-xs text-slate-400">Next VMID: {options.nextId}</p>
+        <p className="text-xs text-slate-400">{t('guest.nextVmid', { id: options.nextId })}</p>
         <div className="flex gap-2">
           <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button className="btn-primary" onClick={onSubmit} disabled={mut.isPending}>
-            {mut.isPending ? 'Creating…' : isVm ? 'Create VM' : 'Create container'}
+            {mut.isPending ? t('guest.creating') : isVm ? t('guest.createVm') : t('guest.createLxc')}
           </button>
         </div>
       </div>
@@ -824,6 +861,7 @@ function RestoreWizard({
   onClose: () => void;
   onRestored: () => void;
 }) {
+  const { t } = useT();
   const optionsQ = useQuery({
     queryKey: ['proxmox', 'options'],
     queryFn: () => api.get<ProxmoxOptions>('/proxmox/options'),
@@ -837,12 +875,12 @@ function RestoreWizard({
       size="lg"
       title={
         <span className="flex items-center gap-2">
-          <ArchiveRestore className="h-4 w-4 text-accent-500" aria-hidden /> Restore backup
+          <ArchiveRestore className="h-4 w-4 text-accent-500" aria-hidden /> {t('guest.restoreBackupTitle')}
         </span>
       }
     >
       {optionsQ.isLoading ? (
-        <LoadingState label="Loading Proxmox options…" />
+        <LoadingState label={t('guest.loadingOptions')} />
       ) : optionsQ.isError ? (
         <ErrorState error={optionsQ.error} onRetry={() => optionsQ.refetch()} />
       ) : optionsQ.data ? (
@@ -861,6 +899,7 @@ function RestoreForm({
   onClose: () => void;
   onRestored: () => void;
 }) {
+  const { t } = useT();
   const backupStorages = useMemo(() => storagesFor(options, 'backup'), [options]);
 
   const [sourceStorage, setSourceStorage] = useState(backupStorages[0]?.name ?? '');
@@ -901,7 +940,7 @@ function RestoreForm({
   const mut = useMutation({
     mutationFn: (payload: RestoreInput) => api.post<{ vmid: number }>('/proxmox/restore', payload),
     onSuccess: onRestored,
-    onError: (e) => setSubmitError(errMsg(e, 'Restore failed')),
+    onError: (e) => setSubmitError(errMsg(e, t('guest.restoreError'))),
   });
 
   const vmidNum = Number(vmid);
@@ -929,7 +968,7 @@ function RestoreForm({
     <div>
       {submitError && <SubmitError message={submitError} />}
 
-      <FormField label="Source storage" hint="Backup-capable Proxmox storage to restore from.">
+      <FormField label={t('guest.sourceStorage')} hint={t('guest.sourceStorageHint')}>
         <select
           className="input"
           value={sourceStorage}
@@ -938,7 +977,7 @@ function RestoreForm({
             setVolid('');
           }}
         >
-          {backupStorages.length === 0 && <option value="">No backup-capable storage</option>}
+          {backupStorages.length === 0 && <option value="">{t('guest.noBackupStorage')}</option>}
           {backupStorages.map((s) => (
             <option key={s.name} value={s.name}>
               {s.name}
@@ -947,12 +986,12 @@ function RestoreForm({
         </select>
       </FormField>
 
-      <FormField label="Backup archive" required>
+      <FormField label={t('guest.backupArchive')} required>
         {backupsQ.isLoading ? (
-          <p className="py-2 text-xs text-slate-400">Loading archives…</p>
+          <p className="py-2 text-xs text-slate-400">{t('guest.loadingArchives')}</p>
         ) : (
           <select className="input" value={volid} onChange={(e) => onSelectArchive(e.target.value)}>
-            <option value="">Select an archive…</option>
+            <option value="">{t('guest.selectArchive')}</option>
             {archives.map((a) => (
               <option key={a.volid} value={a.volid}>
                 {a.volid} · {formatBytes(a.sizeBytes)} · {formatUnix(a.ctime)}
@@ -961,24 +1000,24 @@ function RestoreForm({
           </select>
         )}
         {!backupsQ.isLoading && archives.length === 0 && (
-          <p className="mt-1 text-xs text-slate-400">No backups found on this storage.</p>
+          <p className="mt-1 text-xs text-slate-400">{t('guest.noBackupsOnStorage')}</p>
         )}
       </FormField>
 
       {selected && (
         <>
           <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-            <FormField label="Guest type" hint="Detected from the archive; override if needed.">
+            <FormField label={t('guest.guestType')} hint={t('guest.guestTypeHint')}>
               <select
                 className="input"
                 value={type}
                 onChange={(e) => setType(e.target.value as GuestType)}
               >
-                <option value="qemu">Virtual Machine (QEMU)</option>
-                <option value="lxc">LXC Container</option>
+                <option value="qemu">{t('guest.guestTypeQemu')}</option>
+                <option value="lxc">{t('guest.tabLxc')}</option>
               </select>
             </FormField>
-            <FormField label="Target VMID" required hint="The id the restored guest will get.">
+            <FormField label={t('guest.targetVmid')} required hint={t('guest.targetVmidHint')}>
               <input
                 className="input"
                 type="number"
@@ -989,16 +1028,16 @@ function RestoreForm({
             </FormField>
           </div>
 
-          <FormField label="Target storage" required hint="Where the restored disk(s) are created.">
+          <FormField label={t('guest.targetStorage')} required hint={t('guest.targetStorageHintRestore')}>
             <select
               className="input"
               value={effectiveTargetStorage}
               onChange={(e) => setTargetStorage(e.target.value)}
             >
-              {targetStorages.length === 0 && <option value="">No compatible storage</option>}
+              {targetStorages.length === 0 && <option value="">{t('guest.noCompatibleStorage')}</option>}
               {targetStorages.map((s) => (
                 <option key={s.name} value={s.name}>
-                  {s.name} ({formatBytes(s.availBytes)} free)
+                  {s.name} ({t('guest.freeAmount', { size: formatBytes(s.availBytes) })})
                 </option>
               ))}
             </select>
@@ -1006,7 +1045,7 @@ function RestoreForm({
 
           <div className="mt-1 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
             <Toggle
-              label="Overwrite an existing guest with this VMID (force)"
+              label={t('guest.forceToggle')}
               checked={force}
               onChange={(v) => {
                 setForce(v);
@@ -1018,15 +1057,16 @@ function RestoreForm({
                 <div className="mt-2 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                   <span>
-                    A force restore <strong>destroys</strong> guest {vmid} and replaces it with the
-                    archive. Type <span className="font-mono font-semibold">{vmid}</span> to confirm.
+                    {t('guest.forceWarnA')} <strong>{t('guest.forceWarnDestroys')}</strong>{' '}
+                    {t('guest.forceWarnB', { vmid })}{' '}
+                    <span className="font-mono font-semibold">{vmid}</span> {t('guest.forceWarnConfirm')}
                   </span>
                 </div>
                 <input
                   className="input mt-2"
                   value={confirmText}
                   onChange={(e) => setConfirmText(e.target.value)}
-                  placeholder={`Type ${vmid} to confirm`}
+                  placeholder={t('guest.typeToConfirm', { vmid })}
                 />
               </>
             )}
@@ -1036,7 +1076,7 @@ function RestoreForm({
 
       <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
         <button className="btn-secondary" onClick={onClose} disabled={mut.isPending}>
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           className={force ? 'btn-danger' : 'btn-primary'}
@@ -1044,7 +1084,7 @@ function RestoreForm({
           disabled={!canSubmit}
         >
           <ArchiveRestore className="h-4 w-4" />
-          {mut.isPending ? 'Restoring…' : 'Restore'}
+          {mut.isPending ? t('guest.restoring') : t('guest.restore')}
         </button>
       </div>
     </div>
@@ -1054,6 +1094,7 @@ function RestoreForm({
 /* ------------------------------- script tab ------------------------------- */
 
 function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
+  const { t } = useT();
   const scriptsQ = useQuery({
     queryKey: ['proxmox', 'scripts'],
     queryFn: () => api.get<ScriptMeta[]>('/proxmox/scripts'),
@@ -1091,11 +1132,10 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
               <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                ⚠ This runs as root on the host
+                {t('guest.scriptWarnTitle')}
               </p>
               <p className="mt-1 text-sm text-amber-700 dark:text-amber-300/90">
-                The selected community script is fetched and executed with full root privileges on
-                this Proxmox host. Only proceed if you trust the source.
+                {t('guest.scriptWarnBody')}
               </p>
             </div>
           </div>
@@ -1103,17 +1143,17 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
 
         <div className="mb-4 space-y-2">
           <div>
-            <p className="text-xs uppercase tracking-wide text-slate-400">Script</p>
+            <p className="text-xs uppercase tracking-wide text-slate-400">{t('guest.scriptLabel')}</p>
             <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{selected.name}</p>
           </div>
           {selected.description && (
             <div>
-              <p className="text-xs uppercase tracking-wide text-slate-400">Description</p>
+              <p className="text-xs uppercase tracking-wide text-slate-400">{t('guest.descriptionLabel')}</p>
               <p className="text-sm text-slate-600 dark:text-slate-300">{selected.description}</p>
             </div>
           )}
           <div>
-            <p className="text-xs uppercase tracking-wide text-slate-400">Source URL</p>
+            <p className="text-xs uppercase tracking-wide text-slate-400">{t('guest.sourceUrl')}</p>
             <a
               href={selected.url}
               target="_blank"
@@ -1127,10 +1167,10 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
 
         <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
           <button className="btn-secondary" onClick={() => setSelected(null)}>
-            Back
+            {t('common.back')}
           </button>
           <button className="btn-primary" onClick={() => onLaunch(selected)}>
-            <TerminalIcon className="h-4 w-4" /> Run in terminal
+            <TerminalIcon className="h-4 w-4" /> {t('guest.runInTerminal')}
           </button>
         </div>
       </div>
@@ -1146,7 +1186,7 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
             className="input pl-9"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search scripts…"
+            placeholder={t('guest.searchScripts')}
           />
         </div>
         {categories.length > 0 && (
@@ -1155,7 +1195,7 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
             value={category}
             onChange={(e) => setCategory(e.target.value)}
           >
-            <option value="">All categories</option>
+            <option value="">{t('guest.allCategories')}</option>
             {categories.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -1166,11 +1206,11 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
       </div>
 
       {scriptsQ.isLoading ? (
-        <LoadingState label="Loading script catalog…" />
+        <LoadingState label={t('guest.loadingScripts')} />
       ) : scriptsQ.isError ? (
         <ErrorState error={scriptsQ.error} onRetry={() => scriptsQ.refetch()} />
       ) : filtered.length === 0 ? (
-        <EmptyState title="No scripts found" message="Try a different search term." />
+        <EmptyState title={t('guest.noScriptsTitle')} message={t('guest.noScriptsMessage')} />
       ) : (
         <ul className="max-h-80 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-1.5 dark:border-slate-800">
           {filtered.map((s) => (
