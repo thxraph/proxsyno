@@ -29,6 +29,11 @@ export default defineConfig({
         // code can change without busting them. xterm/@novnc are left alone — they
         // ride along with the already-lazy Terminal chunk.
         manualChunks(id) {
+          // Group each locale's message catalog into a single chunk so a language
+          // switch pulls one file, not 17 per-domain requests. English rides its
+          // own eagerly-loaded chunk; de/fr/es become on-demand async chunks.
+          const locale = id.match(/\/lib\/i18n\/messages\/([a-z]{2})\//)?.[1];
+          if (locale) return `i18n-${locale}`;
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('@tanstack')) return 'react-query';
           if (id.includes('lucide-react')) return 'lucide-react';

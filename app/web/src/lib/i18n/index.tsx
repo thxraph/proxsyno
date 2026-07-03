@@ -6,6 +6,11 @@ import { api } from '../../api/client';
 // per-locale map keyed by `domain.key`. Adding a domain file needs NO change
 // here — so translation work parallelises without touching shared files.
 //
+// English is bundled eagerly (it's the fallback, needed synchronously); de/fr/es
+// load on demand — Vite groups each locale into one async chunk (see vite.config
+// manualChunks), so they stay out of the initial bundle and a language switch
+// pulls a single file. Until a locale's chunk lands, lookups fall back to English.
+//
 // Conventions for catalog authors:
 //  - Keys are camelCase leaves under a domain filename, referenced as
 //    `t('domain.key')` (e.g. messages/en/login.ts → `t('login.title')`).
@@ -28,17 +33,43 @@ export const LOCALE_NAMES: Record<Locale, string> = {
 type Catalog = Record<string, string>;
 type Vars = Record<string, string | number>;
 
-// Eagerly bundle every message module and flatten to { 'domain.key': 'text' }.
-const modules = import.meta.glob<{ default: Catalog }>('./messages/*/*.ts', { eager: true });
 const catalogs: Record<string, Catalog> = { en: {}, de: {}, fr: {}, es: {} };
-for (const [path, mod] of Object.entries(modules)) {
-  const m = /\.\/messages\/([a-z]{2})\/([a-zA-Z0-9]+)\.ts$/.exec(path);
-  if (!m) continue;
-  const [, locale, domain] = m;
-  if (!(locale in catalogs)) continue;
+
+function mergeModule(locale: string, path: string, mod: { default?: Catalog }): void {
+  const domain = /\/messages\/[a-z]{2}\/([a-zA-Z0-9]+)\.ts$/.exec(path)?.[1];
+  if (!domain) return;
   for (const [key, value] of Object.entries(mod.default ?? {})) {
     catalogs[locale][`${domain}.${key}`] = value;
   }
+}
+
+// English: bundled eagerly — it's the fallback and must resolve synchronously.
+const enModules = import.meta.glob<{ default: Catalog }>('./messages/en/*.ts', { eager: true });
+for (const [path, mod] of Object.entries(enModules)) mergeModule('en', path, mod);
+
+// de/fr/es: registered as dynamic imports, loaded on first use of the locale.
+const lazyModules = import.meta.glob<{ default: Catalog }>([
+  './messages/*/*.ts',
+  '!./messages/en/*.ts',
+]);
+const loaded = new Set<Locale>(['en']);
+const loading = new Map<Locale, Promise<void>>();
+
+function loadLocale(locale: Locale): Promise<void> {
+  if (loaded.has(locale)) return Promise.resolve();
+  const inflight = loading.get(locale);
+  if (inflight) return inflight;
+  const prefix = `./messages/${locale}/`;
+  const p = Promise.all(
+    Object.entries(lazyModules)
+      .filter(([path]) => path.startsWith(prefix))
+      .map(async ([path, load]) => mergeModule(locale, path, await load())),
+  ).then(() => {
+    loaded.add(locale);
+    loading.delete(locale);
+  });
+  loading.set(locale, p);
+  return p;
 }
 
 function interpolate(msg: string, vars?: Vars): string {
@@ -91,9 +122,20 @@ const I18nContext = createContext<I18nValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(detectLocale);
+  // Bumped when a lazy catalog finishes loading, so strings that fell back to
+  // English while the chunk was in flight re-resolve to the real locale.
+  const [, forceUpdate] = useState(0);
 
   useEffect(() => {
     document.documentElement.lang = locale;
+    if (loaded.has(locale)) return;
+    let cancelled = false;
+    void loadLocale(locale).then(() => {
+      if (!cancelled) forceUpdate((n) => n + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [locale]);
 
   // Apply locally (localStorage + state) without touching the server. Used both
