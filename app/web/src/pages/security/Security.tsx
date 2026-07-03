@@ -30,6 +30,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { DataTable, type Column } from '../../components/DataTable';
 import { Badge, type BadgeTone } from '../../components/Badge';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ProgressBar } from '../../components/ProgressBar';
 import { FormField } from '../../components/FormField';
 import { SubmitError } from '../../components/SubmitError';
 import { ErrorState, LoadingState } from '../../components/states';
@@ -586,7 +587,7 @@ function BackupTab() {
   );
 }
 
-type UpdatePhase = 'idle' | 'updating' | 'restarting';
+type UpdatePhase = 'idle' | 'updating' | 'restarting' | 'done';
 
 function UpdateTab() {
   const { t } = useT();
@@ -603,6 +604,10 @@ function UpdateTab() {
   const [log, setLog] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The update has no true percentage, so we creep the bar forward while building
+  // (capped), jump on restart, and finish at 100% when the server answers again.
+  const [progress, setProgress] = useState(0);
+  const [reloadOpen, setReloadOpen] = useState(false);
   const logRef = useRef<HTMLPreElement>(null);
 
   // Resume the view if an update is already running (e.g. tab reopened).
@@ -612,6 +617,7 @@ function UpdateTab() {
       .then((s) => {
         if (s.running) {
           setLog(s.log);
+          setProgress(40); // unknown how far along a resumed run is
           setPhase('updating');
         }
       })
@@ -636,26 +642,38 @@ function UpdateTab() {
         if (!s.running) {
           // Ended without a restart → it failed or was a no-op. Stop and show log.
           setPhase('idle');
+          setProgress(0);
           setNotice(t('security.updateFinished'));
           return;
         }
+        // Creep the bar forward (no real %), capped so it never claims to finish.
+        setProgress((p) => Math.min(85, p + 7));
         timer = window.setTimeout(pollUpdating, 1500);
       } catch {
-        if (!cancelled) setPhase('restarting');
+        if (!cancelled) {
+          setProgress(92);
+          setPhase('restarting');
+        }
       }
     };
 
     const pollRestart = async () => {
       try {
         await api.get<HealthResponse>('/health', { noAuthRedirect: true });
-        if (!cancelled) window.location.reload();
+        if (!cancelled) {
+          // The rebuilt server is up. Don't silently reload — finish the bar and
+          // prompt the user to reload into the freshly built frontend.
+          setProgress(100);
+          setPhase('done');
+          setReloadOpen(true);
+        }
       } catch {
         if (!cancelled) timer = window.setTimeout(pollRestart, 1500);
       }
     };
 
     if (phase === 'updating') void pollUpdating();
-    else void pollRestart();
+    else if (phase === 'restarting') void pollRestart();
 
     return () => {
       cancelled = true;
@@ -674,6 +692,7 @@ function UpdateTab() {
     setError(null);
     setNotice(null);
     setLog('');
+    setProgress(8);
     try {
       await api.post('/system/self-update');
       setPhase('updating');
@@ -771,11 +790,22 @@ function UpdateTab() {
 
         {(phase !== 'idle' || log) && (
           <div className="mt-4">
-            {phase === 'restarting' && (
-              <p className="mb-2 flex items-center gap-2 text-sm text-orange-400">
-                <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />{' '}
-                {t('security.restartingReconnecting')}
-              </p>
+            {phase !== 'idle' && (
+              <div className="mb-3">
+                <div className="mb-1.5 flex items-center gap-2 text-sm text-zinc-300">
+                  {phase !== 'done' && (
+                    <RefreshCw className="h-4 w-4 animate-spin text-orange-400" aria-hidden />
+                  )}
+                  <span>
+                    {phase === 'updating'
+                      ? t('security.updating')
+                      : phase === 'restarting'
+                        ? t('security.restartingReconnecting')
+                        : t('security.updateComplete')}
+                  </span>
+                </div>
+                <ProgressBar value={progress} tone="accent" showLabel />
+              </div>
             )}
             <pre
               ref={logRef}
@@ -786,6 +816,17 @@ function UpdateTab() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={reloadOpen}
+        destructive={false}
+        title={t('security.updateComplete')}
+        message={t('security.reloadPrompt')}
+        confirmLabel={t('security.reloadNow')}
+        cancelLabel={t('security.later')}
+        onCancel={() => setReloadOpen(false)}
+        onConfirm={() => window.location.reload()}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

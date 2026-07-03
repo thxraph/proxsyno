@@ -97,6 +97,10 @@ export default {
   restarting: 'Reiniciando…',
   updateProxsyno: 'Actualizar proxsyno',
   restartingReconnecting: 'Reiniciando proxsyno — reconectando…',
+  updateComplete: 'Actualización completada',
+  reloadPrompt: 'proxsyno se ha actualizado y reiniciado. Recargue la página para cargar la nueva versión.',
+  reloadNow: 'Recargar ahora',
+  later: 'Más tarde',
   waitingOutput: 'Esperando salida…',
   updateConfirmMsg:
     '¿Obtener el código más reciente, reconstruir y reiniciar el servicio ahora? proxsyno no estará disponible brevemente mientras se reinicia.',

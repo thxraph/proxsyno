@@ -98,6 +98,10 @@ export default {
   restarting: 'Wird neu gestartet…',
   updateProxsyno: 'proxsyno aktualisieren',
   restartingReconnecting: 'proxsyno wird neu gestartet — Verbindung wird wiederhergestellt…',
+  updateComplete: 'Aktualisierung abgeschlossen',
+  reloadPrompt: 'proxsyno wurde aktualisiert und neu gestartet. Laden Sie die Seite neu, um die neue Version zu laden.',
+  reloadNow: 'Jetzt neu laden',
+  later: 'Später',
   waitingOutput: 'Warten auf Ausgabe…',
   updateConfirmMsg:
     'Jetzt den neuesten Code abrufen, neu erstellen und den Dienst neu starten? proxsyno wird während des Neustarts kurz nicht verfügbar sein.',
