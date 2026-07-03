@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { HardDrive, Loader2, Lock, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { ApiError, errMsg } from '../api/client';
 import { useLogin, useMe, useVerifyTotp } from '../hooks/useAuth';
+import { useT } from '../lib/i18n';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 
 function nextTarget(): string {
   const params = new URLSearchParams(window.location.search);
@@ -13,6 +15,7 @@ function nextTarget(): string {
 }
 
 export function Login() {
+  const { t } = useT();
   const navigate = useNavigate();
   const login = useLogin();
   const verifyTotp = useVerifyTotp();
@@ -42,11 +45,9 @@ export function Login() {
       }
       navigate(nextTarget(), { replace: true });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403)
-        setError('This account is not permitted to sign in.');
-      else if (err instanceof ApiError && err.status === 401)
-        setError('Incorrect username or password.');
-      else setError(errMsg(err, 'Unable to sign in. Please try again.'));
+      if (err instanceof ApiError && err.status === 403) setError(t('login.errNotPermitted'));
+      else if (err instanceof ApiError && err.status === 401) setError(t('login.errBadCreds'));
+      else setError(errMsg(err, t('login.errGeneric')));
     }
   };
 
@@ -58,9 +59,8 @@ export function Login() {
       await verifyTotp.mutateAsync({ pendingToken, code: code.trim() });
       navigate(nextTarget(), { replace: true });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401)
-        setError('Incorrect code. Try again, or use a recovery code.');
-      else setError(errMsg(err, 'Unable to verify. Please sign in again.'));
+      if (err instanceof ApiError && err.status === 401) setError(t('login.errBadCode'));
+      else setError(errMsg(err, t('login.errVerify')));
     }
   };
 
@@ -73,6 +73,9 @@ export function Login() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-zinc-950 px-4">
+      <div className="absolute right-4 top-4">
+        <LanguageSwitcher />
+      </div>
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent-600 text-white shadow-lg">
@@ -82,9 +85,7 @@ export function Login() {
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
               proxsyno
             </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Sign in to manage your NAS
-            </p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{t('login.tagline')}</p>
           </div>
         </div>
 
@@ -93,16 +94,16 @@ export function Login() {
             <div className="flex flex-col items-center gap-1 text-center">
               <ShieldCheck className="h-6 w-6 text-accent-500" aria-hidden />
               <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                Two-factor authentication
+                {t('login.twoFactor')}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Enter the 6-digit code from your authenticator app, or a recovery code.
+                {t('login.twoFactorHint')}
               </p>
             </div>
 
             <div>
               <label htmlFor="code" className="label">
-                Code
+                {t('login.code')}
               </label>
               <input
                 id="code"
@@ -130,21 +131,21 @@ export function Login() {
               disabled={verifyTotp.isPending || !code}
             >
               {verifyTotp.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              {verifyTotp.isPending ? 'Verifying…' : 'Verify'}
+              {verifyTotp.isPending ? t('login.verifying') : t('login.verify')}
             </button>
             <button
               type="button"
               onClick={backToPassword}
               className="w-full text-center text-xs text-slate-400 hover:text-slate-200"
             >
-              Back to sign in
+              {t('login.backToSignIn')}
             </button>
           </form>
         ) : (
         <form onSubmit={onSubmit} className="card space-y-4 p-6">
           <div>
             <label htmlFor="username" className="label">
-              Username
+              {t('login.username')}
             </label>
             <div className="relative">
               <UserIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -164,7 +165,7 @@ export function Login() {
 
           <div>
             <label htmlFor="password" className="label">
-              Password
+              {t('login.password')}
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -194,14 +195,12 @@ export function Login() {
             disabled={login.isPending || !username || !password}
           >
             {login.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            {login.isPending ? 'Signing in…' : 'Sign in'}
+            {login.isPending ? t('login.signingIn') : t('login.signIn')}
           </button>
         </form>
         )}
 
-        <p className="mt-4 text-center text-xs text-slate-400">
-          Authenticates against the host via PAM. Only administrators may sign in.
-        </p>
+        <p className="mt-4 text-center text-xs text-slate-400">{t('login.pamNote')}</p>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   Gauge,
   HardDrive,
   KeyRound,
+  Languages,
   Monitor,
   Package,
   ScrollText,
@@ -60,6 +61,7 @@ const SECTIONS: Section[] = [
       { label: 'Storage', desc: 'RAID, disks & SMART', icon: HardDrive, app: 'storage' },
       { label: 'Host', desc: 'Services, updates & disks', icon: Server, app: 'node' },
       { label: 'Power & UPS', desc: 'UPS status & host power', icon: BatteryCharging, app: 'ups' },
+      { label: 'Language', desc: 'Interface display language', icon: Languages, app: 'language' },
     ],
   },
   {

@@ -12,6 +12,7 @@ import {
   Cloud,
   HardDrive,
   Image as ImageIcon,
+  Languages,
   LayoutDashboard,
   Network,
   Package,
@@ -74,6 +75,9 @@ const UpsSettings = lazy(() =>
 );
 const WebdavSettings = lazy(() =>
   import('../../pages/controlpanel/WebdavSettings').then((m) => ({ default: m.WebdavSettings })),
+);
+const LanguageSettings = lazy(() =>
+  import('../../pages/controlpanel/LanguageSettings').then((m) => ({ default: m.LanguageSettings })),
 );
 
 export interface AppDef {
@@ -151,6 +155,14 @@ export const APPS: AppDef[] = [
     icon: Cloud,
     component: WebdavSettings,
     defaultSize: { w: 760, h: 620 },
+    hidden: true,
+  },
+  {
+    key: 'language',
+    title: 'Language',
+    icon: Languages,
+    component: LanguageSettings,
+    defaultSize: { w: 620, h: 480 },
     hidden: true,
   },
   {
