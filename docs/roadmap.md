@@ -8,9 +8,10 @@ left as a `TODO`.
 
 ## Out of scope for MVP
 
-- [ ] **HTTPS / TLS** — the MVP serves plain HTTP on `:8800`. Terminate TLS with a
-      reverse proxy (Caddy, nginx, or Traefik) in front of it. A documented
-      reverse-proxy recipe is a good first contribution; native TLS may come later.
+- [x] **HTTPS / TLS** — DONE. Built-in TLS is **on by default**: `install-app.sh`
+      generates a self-signed cert and listens HTTPS on `:8800` (`--no-tls` opts
+      out for a reverse-proxy setup). Let's Encrypt (HTTP-01) is the remaining
+      follow-up.
 - [ ] **Two-factor auth (2FA)** — login is PAM + a session JWT cookie only. TOTP /
       WebAuthn enrollment is future work.
 - [ ] **Quotas** — per-user / per-share disk quotas (XFS/ext4 project quotas or ZFS

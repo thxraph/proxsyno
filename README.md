@@ -117,21 +117,22 @@ sudo adduser nasadmin && sudo usermod -aG sudo nasadmin   # then set its passwor
 
 Useful flags: `--files-root <path>` (file-browser jail, default `/mnt`),
 `--port <n>` (default `8800`), `--admin-group <grp>` (default `sudo`),
-`--tls` (serve HTTPS with a generated self-signed cert), `--yes`.
+`--no-tls` (serve plain HTTP instead of the default self-signed HTTPS), `--yes`.
 
 Manage it like any service: `systemctl status proxsyno`, `journalctl -u proxsyno -f`.
 
-> **Enable TLS before exposing it beyond your LAN.** The simplest path is
-> `install-app.sh --tls`: it generates a self-signed cert
-> (`/etc/proxsyno/tls/{cert,key}.pem`, sticky across re-installs), sets
-> `TLS_ENABLED=true`, and the app then listens **HTTPS on `:8800`** directly —
+> **HTTPS is on by default.** `install-app.sh` (no flag needed) generates a
+> self-signed cert (`/etc/proxsyno/tls/{cert,key}.pem`, sticky across re-installs),
+> sets `TLS_ENABLED=true`, and the app listens **HTTPS on `:8800`** directly —
 > `COOKIE_SECURE` and the host-pinned `__Host-` cookie prefix auto-enable.
-> Browsers warn once on the self-signed cert (expected). Alternatively, terminate
-> TLS at a **reverse proxy** and set `COOKIE_SECURE=true` in
-> `/etc/proxsyno/proxsyno.env` (ready-to-use Caddy and nginx configs live in
-> [`deploy/reverse-proxy/`](deploy/reverse-proxy/)). Without either, it serves
-> plain HTTP with `COOKIE_SECURE` **off** — a `Secure` cookie is dropped over
-> `http://` and login silently fails, so leave it off until TLS is in place.
+> Browsers warn once on the self-signed cert (expected). Existing plain-HTTP
+> installs are migrated to HTTPS once on their next self-update. To terminate TLS
+> at a **reverse proxy** instead, install with `--no-tls` and set
+> `COOKIE_SECURE=true` in `/etc/proxsyno/proxsyno.env` (ready-to-use Caddy and
+> nginx configs live in [`deploy/reverse-proxy/`](deploy/reverse-proxy/)) — the
+> app then speaks plain HTTP behind the proxy. With `--no-tls` and no proxy it
+> serves plain HTTP with `COOKIE_SECURE` **off**; a `Secure` cookie is dropped
+> over `http://` and login silently fails, so leave it off until TLS is in place.
 
 #### Login troubleshooting
 

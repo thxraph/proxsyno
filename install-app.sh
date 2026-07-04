@@ -14,15 +14,18 @@
 # It does NOT touch your disks, RAID, filesystems, or running VMs/LXCs.
 #
 # Usage:
-#   sudo ./install-app.sh [--files-root <path>] [--port <n>] [--admin-group <grp>] [--tls] [--yes]
+#   sudo ./install-app.sh [--files-root <path>] [--port <n>] [--admin-group <grp>] [--no-tls] [--yes]
 #
 # Flags:
 #   --files-root <path>   Jail root for the file browser (default: /mnt).
 #   --port <n>            Port the app listens on (default: 8800).
 #   --admin-group <grp>   Unix group allowed to log in (default: sudo).
-#   --tls                 Serve HTTPS with a self-signed cert (generated once);
-#                         auto-enables the Secure session cookie. Sticky across
-#                         re-installs. The app then listens on https://host:port.
+#   --tls                 Serve HTTPS with a self-signed cert (this is now the
+#                         DEFAULT; the flag is kept for compatibility). Generated
+#                         once, sticky across re-installs, Secure cookie auto-on.
+#   --no-tls              Serve plain HTTP instead — only when a TLS reverse proxy
+#                         terminates HTTPS upstream. Login fails over plain HTTP
+#                         if the Secure cookie is forced on, so this stays HTTP.
 #   --yes, -y             Non-interactive; assume "yes" to prompts.
 #
 # Re-running is safe (idempotent). An existing JWT secret is preserved.
@@ -46,7 +49,8 @@ FILES_ROOT="/mnt"
 PORT="8800"
 ADMIN_GROUP="sudo"
 ASSUME_YES=0
-ENABLE_TLS=0
+# TLS is on by default; --no-tls opts out (e.g. behind a TLS-terminating proxy).
+WANT_TLS=1
 
 # ----------------------------------------------------------------------------
 # helpers (style matches install.sh)
@@ -57,7 +61,7 @@ ok()   { printf '%s  ✓%s %s\n' "$c_grn"  "$c_rst" "$*"; }
 warn() { printf '%s  !%s %s\n' "$c_yel"  "$c_rst" "$*" >&2; }
 die()  { printf '%s  ✗%s %s\n' "$c_red"  "$c_rst" "$*" >&2; exit 1; }
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 # ----------------------------------------------------------------------------
 # arg parsing
@@ -67,7 +71,8 @@ while [[ $# -gt 0 ]]; do
     --files-root)  FILES_ROOT="${2:-}"; [[ -n "$FILES_ROOT" ]] || die "--files-root needs a path"; shift 2 ;;
     --port)        PORT="${2:-}"; [[ "$PORT" =~ ^[0-9]+$ ]] || die "--port needs a number"; shift 2 ;;
     --admin-group) ADMIN_GROUP="${2:-}"; [[ -n "$ADMIN_GROUP" ]] || die "--admin-group needs a group"; shift 2 ;;
-    --tls)         ENABLE_TLS=1; shift ;;
+    --tls)         WANT_TLS=1; shift ;;
+    --no-tls)      WANT_TLS=0; shift ;;
     --yes|-y)      ASSUME_YES=1; shift ;;
     -h|--help)     usage 0 ;;
     *)             die "unknown argument: $1 (try --help)" ;;
@@ -102,6 +107,11 @@ if [[ $ASSUME_YES -ne 1 ]]; then
   echo "    • install Node.js ${NODE_MAJOR} + build deps (build-essential, libpam0g-dev, python3, git)"
   echo "    • copy this checkout to ${DEST} and build the app"
   echo "    • write ${ENV_FILE} (PORT=${PORT}, ADMIN_GROUP=${ADMIN_GROUP}, FILES_ROOT=${FILES_ROOT})"
+  if [[ $WANT_TLS -eq 1 ]]; then
+    echo "    • serve HTTPS with a self-signed cert (pass --no-tls for plain HTTP)"
+  else
+    echo "    • serve plain HTTP (--no-tls) — put a TLS reverse proxy in front"
+  fi
   echo "    • install + enable the systemd service 'proxsyno' (runs as root)"
   echo
   read -r -p "  Continue? [y/N] " reply
@@ -216,14 +226,12 @@ else
   ok "Preserving existing PROXSYNO_JWT_SECRET."
 fi
 
-# TLS: on if requested now (--tls) or already enabled on a previous install.
+# TLS: on by default (self-signed cert, generated once). --no-tls opts out.
 TLS_DIR="${ENV_DIR}/tls"
 TLS_CERT="${TLS_DIR}/cert.pem"
 TLS_KEY="${TLS_DIR}/key.pem"
-EXISTING_TLS=""
-[[ -f "$ENV_FILE" ]] && EXISTING_TLS="$(sed -n 's/^TLS_ENABLED=//p' "$ENV_FILE" | head -1)"
 TLS_VALUE="false"
-if [[ $ENABLE_TLS -eq 1 || "$EXISTING_TLS" == "true" ]]; then
+if [[ $WANT_TLS -eq 1 ]]; then
   TLS_VALUE="true"
   mkdir -p "$TLS_DIR"; chmod 700 "$TLS_DIR"
   if [[ -f "$TLS_CERT" && -f "$TLS_KEY" ]]; then
@@ -259,6 +267,11 @@ TLS_ENABLED=${TLS_VALUE}
 EOF
 chmod 600 "$ENV_FILE"
 ok "Environment file written (mode 0600)."
+
+# Record that TLS state was set deliberately here, so the upgrade-time migration
+# (deploy/ensure-tls.sh) never second-guesses an explicit choice — including a
+# deliberate --no-tls. See deploy/ensure-tls.sh.
+touch "${ENV_DIR}/.tls-migrated"
 
 # ----------------------------------------------------------------------------
 # 5b. PAM profile (local-only auth; avoids winbind noise on Samba hosts)

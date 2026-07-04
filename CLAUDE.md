@@ -96,14 +96,18 @@ PAM login (service `/etc/pam.d/proxsyno`, local `pam_unix` only — no winbind) 
 JWT in an httpOnly/SameSite=Strict cookie. `root` (uid 0) and members of
 `ADMIN_GROUP` (default `sudo`) may log in.
 
-**Transport & cookie:** the app has built-in TLS. `install-app.sh --tls` generates
-a self-signed cert (`/etc/proxsyno/tls/{cert,key}.pem`) and sets `TLS_ENABLED=true`,
-so the server listens **HTTPS on `:8800`** directly. `COOKIE_SECURE` auto-follows
-`TLS_ENABLED` (`config.ts`); when secure it also switches the cookie to the
-`__Host-` prefix. Without `--tls` it stays plain HTTP with `COOKIE_SECURE` off (a
-Secure cookie is dropped over http and login silently fails). Set `COOKIE_SECURE=true`
-by hand only when TLS is terminated upstream by a reverse proxy (this process then
-still speaks HTTP). Local checks over TLS need `curl -k https://localhost:8800/...`.
+**Transport & cookie:** the app has built-in TLS, **on by default**. `install-app.sh`
+(no flag needed) generates a self-signed cert (`/etc/proxsyno/tls/{cert,key}.pem`)
+and sets `TLS_ENABLED=true`, so the server listens **HTTPS on `:8800`** directly.
+`COOKIE_SECURE` auto-follows `TLS_ENABLED` (`config.ts`); when secure it also
+switches the cookie to the `__Host-` prefix. Pass `--no-tls` to stay plain HTTP
+(then `COOKIE_SECURE` is off — a Secure cookie is dropped over http and login
+silently fails). Existing plain-HTTP installs are migrated to HTTPS **once** on
+their next self-update by `deploy/ensure-tls.sh` (marker-guarded at
+`/etc/proxsyno/.tls-migrated`; skipped when `COOKIE_SECURE=true` signals an
+upstream reverse proxy). Set `COOKIE_SECURE=true` by hand only when TLS is
+terminated upstream by a reverse proxy (this process then still speaks HTTP).
+Local checks over TLS need `curl -k https://localhost:8800/...`.
 
 ## UI conventions
 The frontend follows [`docs/ui-conventions.md`](docs/ui-conventions.md): dark

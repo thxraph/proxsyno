@@ -101,8 +101,9 @@ keeps the hardening that *is* compatible (`ProtectKernelTunables`,
 
 **Trade-off:** like the Cockpit path, the NAS layer shares the host's fate and
 security boundary. For a home / homelab box that's the right call. Reducing the
-service's privileges is a tracked roadmap item. Until then, the service is plain
-HTTP — put it behind a TLS reverse proxy before exposing it.
+service's privileges is a tracked roadmap item. Transport is TLS by default
+(`install-app.sh` generates a self-signed cert; `--no-tls` for a reverse-proxy
+setup) — see the auth-model note in `CLAUDE.md`.
 
 ## Port map
 

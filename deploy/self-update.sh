@@ -41,6 +41,12 @@ make -C "$REPO" install || fail "dependency install failed"
 step "make build"
 make -C "$REPO" build || fail "build failed"
 
+# One-time migration: existing plain-HTTP installs gain built-in HTTPS here, so
+# the restarted service comes back on https://. Best-effort — never fails the
+# update (see deploy/ensure-tls.sh).
+step "ensure TLS (one-time HTTPS migration)"
+bash "$REPO/deploy/ensure-tls.sh" || true
+
 step "systemctl restart $SERVICE"
 echo "=== restarting service — the UI will reconnect once it is back ==="
 # This restarts (and kills) the old proxsyno process. Because we run in a
