@@ -7,9 +7,15 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { migrateTlsIfNeeded } from "./services/tlsmigrate.js";
 
 // Directory of THIS module at runtime (dist/ in prod, src/ under tsx in dev).
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+
+// One-time HTTPS migration for existing plain-HTTP installs. Must run before the
+// TLS settings below are read so an upgraded box comes up HTTPS on this very
+// boot (it may set process.env.TLS_ENABLED). No-op in dev/tests and once done.
+migrateTlsIfNeeded();
 
 function envStr(key: string, fallback?: string): string {
   const v = process.env[key];

@@ -102,8 +102,9 @@ and sets `TLS_ENABLED=true`, so the server listens **HTTPS on `:8800`** directly
 `COOKIE_SECURE` auto-follows `TLS_ENABLED` (`config.ts`); when secure it also
 switches the cookie to the `__Host-` prefix. Pass `--no-tls` to stay plain HTTP
 (then `COOKIE_SECURE` is off — a Secure cookie is dropped over http and login
-silently fails). Existing plain-HTTP installs are migrated to HTTPS **once** on
-their next self-update by `deploy/ensure-tls.sh` (marker-guarded at
+silently fails). Existing plain-HTTP installs are migrated to HTTPS **once** at
+server boot (`services/tlsmigrate.ts`, called from `config.ts` before TLS is
+read — so an upgrade comes up HTTPS on its first restart; marker-guarded at
 `/etc/proxsyno/.tls-migrated`; skipped when `COOKIE_SECURE=true` signals an
 upstream reverse proxy). Set `COOKIE_SECURE=true` by hand only when TLS is
 terminated upstream by a reverse proxy (this process then still speaks HTTP).
