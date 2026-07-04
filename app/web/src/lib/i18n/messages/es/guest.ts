@@ -132,6 +132,7 @@ export default {
   runInTerminal: 'Ejecutar en el terminal',
   searchScripts: 'Buscar scripts…',
   allCategories: 'Todas las categorías',
+  otherCategory: 'Otros',
   loadingScripts: 'Cargando catálogo de scripts…',
   noScriptsTitle: 'No se encontraron scripts',
   noScriptsMessage: 'Prueba con otro término de búsqueda.',

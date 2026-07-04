@@ -1124,6 +1124,25 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
     });
   }, [scriptsQ.data, query, category]);
 
+  // Group the (filtered) scripts by category for section headers, mirroring the
+  // community-scripts site. Uncategorised scripts (new upstream additions not in
+  // the metadata snapshot) collect in a trailing "Other" bucket.
+  const OTHER = '__other__';
+  const groups = useMemo(() => {
+    const map = new Map<string, ScriptMeta[]>();
+    for (const s of filtered) {
+      const key = s.category ?? OTHER;
+      const bucket = map.get(key);
+      if (bucket) bucket.push(s);
+      else map.set(key, [s]);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => {
+      if (a === OTHER) return 1; // uncategorised always last
+      if (b === OTHER) return -1;
+      return a.localeCompare(b);
+    });
+  }, [filtered]);
+
   if (selected) {
     return (
       <div>
@@ -1212,29 +1231,38 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
       ) : filtered.length === 0 ? (
         <EmptyState title={t('guest.noScriptsTitle')} message={t('guest.noScriptsMessage')} />
       ) : (
-        <ul className="max-h-80 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-1.5 dark:border-slate-800">
-          {filtered.map((s) => (
-            <li key={s.slug}>
-              <button
-                type="button"
-                onClick={() => setSelected(s)}
-                className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <span className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                    {s.name}
-                  </span>
-                  {s.category && <Badge tone="neutral">{s.category}</Badge>}
-                </span>
-                {s.description && (
-                  <span className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
-                    {s.description}
-                  </span>
-                )}
-              </button>
-            </li>
+        <div className="max-h-96 space-y-3 overflow-y-auto rounded-lg border border-slate-200 p-1.5 dark:border-slate-800">
+          {groups.map(([cat, items]) => (
+            <section key={cat}>
+              <div className="sticky top-0 z-10 -mx-1.5 flex items-center gap-2 border-b border-slate-100 bg-white/95 px-3 py-1.5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {cat === OTHER ? t('guest.otherCategory') : cat}
+                </h4>
+                <Badge tone="neutral">{items.length}</Badge>
+              </div>
+              <ul className="mt-1 space-y-1">
+                {items.map((s) => (
+                  <li key={s.slug}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(s)}
+                      className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                        {s.name}
+                      </span>
+                      {s.description && (
+                        <span className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+                          {s.description}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );

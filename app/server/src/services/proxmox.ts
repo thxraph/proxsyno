@@ -16,6 +16,9 @@ import { createRequire } from "node:module";
 import { run, CommandNotFoundError } from "../util/exec.js";
 import { pveRequest } from "./pve.js";
 import { ApiError } from "../util/errors.js";
+// Committed metadata snapshot (name/description/category per slug) used to
+// enrich the live catalog. Regenerate with scripts/gen-community-scripts.mjs.
+import { communityScriptMeta } from "../data/communityScripts.js";
 
 // ---------------------------------------------------------------------------
 // Types (mirror SPEC addendum)
@@ -731,7 +734,6 @@ const GH_BRANCH = "main";
 
 const RAW_BASE = `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/${GH_BRANCH}`;
 const TREES_URL = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/git/trees/${GH_BRANCH}?recursive=1`;
-const METADATA_URL = `${RAW_BASE}/frontend/public/json/metadata.json`;
 
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000; // ~6h
 
@@ -771,57 +773,21 @@ async function fetchJson(url: string): Promise<unknown> {
   }
 }
 
-interface MetadataEntry {
-  slug?: string;
-  name?: string;
-  desc?: string;
-  description?: string;
-  category?: string;
-  categories?: unknown;
-}
-
-/** Primary discovery: the repo's aggregate JSON metadata, if present. */
-async function discoverFromMetadata(): Promise<ScriptMeta[]> {
-  const json = await fetchJson(METADATA_URL);
-  const list: MetadataEntry[] = Array.isArray(json)
-    ? (json as MetadataEntry[])
-    : Array.isArray((json as { scripts?: unknown }).scripts)
-      ? ((json as { scripts: MetadataEntry[] }).scripts)
-      : [];
-  if (list.length === 0) throw new Error("metadata.json had no usable entries");
-
-  const out: ScriptMeta[] = [];
-  for (const e of list) {
-    const slug = typeof e.slug === "string" ? e.slug : "";
-    if (!SCRIPT_SLUG_REGEX.test(slug)) continue;
-    const category =
-      typeof e.category === "string"
-        ? e.category
-        : Array.isArray(e.categories) && typeof e.categories[0] === "string"
-          ? (e.categories[0] as string)
-          : undefined;
-    const meta: ScriptMeta = {
-      slug,
-      name: typeof e.name === "string" && e.name ? e.name : humanize(slug),
-      source: `ct/${slug}.sh`,
-      url: buildCommunityScriptUrl(slug),
-    };
-    const description = e.description ?? e.desc;
-    if (typeof description === "string" && description) meta.description = description;
-    if (category) meta.category = category;
-    out.push(meta);
-  }
-  if (out.length === 0) throw new Error("metadata.json yielded no valid slugs");
-  return dedupeBySlug(out);
-}
-
 interface TreeEntry {
   path?: string;
   type?: string;
 }
 
-/** Fallback discovery: derive scripts from ct/*.sh via the GitHub trees API. */
-async function discoverFromTrees(): Promise<ScriptMeta[]> {
+/**
+ * Discover the catalog from the LIVE repo tree (every ct/*.sh, always current),
+ * enriching each slug with the committed metadata snapshot (real display name,
+ * description, category — see data/communityScripts.ts). Upstream removed the
+ * aggregate metadata.json proxsyno used to fetch and offers no current combined
+ * API, so the snapshot is the only source of curated categories; slugs missing
+ * from it (added upstream since the snapshot) fall back to a humanized name and
+ * no category (the UI groups those under "Other").
+ */
+async function discover(): Promise<ScriptMeta[]> {
   const json = (await fetchJson(TREES_URL)) as { tree?: TreeEntry[] };
   const tree = Array.isArray(json.tree) ? json.tree : [];
   const out: ScriptMeta[] = [];
@@ -830,12 +796,23 @@ async function discoverFromTrees(): Promise<ScriptMeta[]> {
     const m = node.path.match(/^ct\/([a-z0-9][a-z0-9-]{0,63})\.sh$/);
     if (!m) continue;
     const slug = m[1]!;
-    out.push({
+    const info = communityScriptMeta[slug];
+    const meta: ScriptMeta = {
       slug,
-      name: humanize(slug),
+      name: info?.name ?? humanize(slug),
       source: `ct/${slug}.sh`,
       url: buildCommunityScriptUrl(slug),
-    });
+    };
+    if (info?.description) meta.description = info.description;
+    let category = info?.category;
+    if (!category) {
+      // Variant slugs (e.g. "alpine-adguard") inherit their base app's category
+      // so they land under the right header instead of "Other".
+      const base = slug.replace(/^alpine-/, "");
+      if (base !== slug) category = communityScriptMeta[base]?.category;
+    }
+    if (category) meta.category = category;
+    out.push(meta);
   }
   if (out.length === 0) throw new Error("no ct/*.sh scripts found in repo tree");
   return dedupeBySlug(out);
@@ -845,14 +822,6 @@ function dedupeBySlug(scripts: ScriptMeta[]): ScriptMeta[] {
   const seen = new Map<string, ScriptMeta>();
   for (const s of scripts) if (!seen.has(s.slug)) seen.set(s.slug, s);
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-async function discover(): Promise<ScriptMeta[]> {
-  try {
-    return await discoverFromMetadata();
-  } catch {
-    return await discoverFromTrees();
-  }
 }
 
 /**
