@@ -288,7 +288,7 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
 
 ### Types
 - Guest: `{ vmid:number, type:"qemu"|"lxc", name:string, status:"running"|"stopped"|"paused"|"unknown", node:string, cpu:number /*0..1*/, maxcpu:number, mem:number, maxmem:number, disk:number, maxdisk:number, uptimeSec:number, template:boolean }`
-- ScriptMeta: `{ slug:string, name:string, description?:string, category?:string, source:string /* "ct/<slug>.sh" */, url:string }`
+- ScriptMeta: `{ slug:string, kind:"lxc"|"vm", name:string, description?:string, category?:string, source:string /* "ct/<slug>.sh" (lxc) or "vm/<slug>.sh" (vm) */, url:string }`
 - BackupArchive: `{ volid:string, format:string, sizeBytes:number, ctime:number /* epoch s */, vmid?:number }`
 - RestoreInput: `{ volid:string, storage:string, vmid:number, type:"qemu"|"lxc", force?:boolean }`
 
@@ -307,11 +307,13 @@ New `services/proxmox.ts` (wraps `pvesh`/`qm`/`pct`/`pvesm`/`pveam`) and
   (NOTE the password is on argv — visible only to root via /proc; acceptable for MVP, leave a `// TODO(security)` to switch to a no-leak method.)
 - `GET  /backups?storage=<storage>` → `BackupArchive[]` — restorable vzdump archives on a storage (from `pvesm list <storage> --content backup --output-format json`, newest-first by ctime). `storage` charset-validated.
 - `POST /restore` body `{ volid, storage, vmid, type, force? }` → `202 {vmid}`. QEMU → `qmrestore <volid> <vmid> --storage <storage> [--force]`; LXC → `pct restore <vmid> <volid> --storage <storage> [--force]` (note the differing binary + arg order). `vmid` a positive int; `volid`/`storage` anchored charset (no leading dash — option-injection safe). Refuses with `409` if the target `vmid` already exists unless `force` (which maps to `--force`, overwriting the guest). Long timeout (a restore can run for hours). Args arrays only — no shell.
-- `GET  /scripts` → `ScriptMeta[]` — catalog of community scripts. Build from the
-  official repo metadata; **cache** in memory (TTL ~6h). Robust source discovery:
-  try the repo's JSON metadata; fall back to deriving slug+name from the `ct/*.sh`
-  filenames listed via the GitHub trees API. Pin owner/repo/branch to constants
-  (`community-scripts/ProxmoxVE`, `main`). NEVER accept a user-supplied URL.
+- `GET  /scripts` → `ScriptMeta[]` — catalog of community scripts. **Cache** in
+  memory (TTL ~6h). Discover the live list from the GitHub trees API: `ct/*.sh`
+  (`kind:"lxc"`) and `vm/*.sh` (`kind:"vm"`); enrich each slug's name/description/
+  category from a committed metadata snapshot (upstream removed its aggregate
+  JSON). Pin owner/repo/branch to constants (`community-scripts/ProxmoxVE`,
+  `main`). NEVER accept a user-supplied URL. The console WS derives the ct/ vs vm/
+  script URL from the matched catalog entry's `kind`, not from client input.
 
 ### Console WebSocket — `/ws/proxmox/console?script=<slug>`
 - Authenticate the session cookie during the HTTP `upgrade` (same pattern as `/ws/system`); reject `401` otherwise.

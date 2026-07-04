@@ -45,7 +45,7 @@ import { shutdownHost } from "./services/hostpower.js";
 import { consoleRouter } from "./routes/console.js";
 import { SystemSampler } from "./services/system.js";
 import {
-  isScriptInCatalog,
+  findCatalogScript,
   spawnConsolePty,
   spawnHostShell,
   SCRIPT_SLUG_REGEX,
@@ -360,8 +360,11 @@ consoleWss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     const url = new URL(req.url ?? "", "http://localhost");
     const slug = url.searchParams.get("script") ?? "";
 
-    // Validate against the strict slug regex AND the cached catalog.
-    if (!SCRIPT_SLUG_REGEX.test(slug) || !(await isScriptInCatalog(slug))) {
+    // Validate against the strict slug regex AND the cached catalog. The matched
+    // entry carries the kind (lxc/vm) that selects the ct/ vs vm/ script URL —
+    // derived server-side here, never from a client-supplied value.
+    const script = SCRIPT_SLUG_REGEX.test(slug) ? await findCatalogScript(slug) : undefined;
+    if (!script) {
       sendJson(ws, { type: "error", message: "Unknown or invalid script" });
       ws.close();
       return;
@@ -370,7 +373,7 @@ consoleWss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 
     let pty: ConsolePty;
     try {
-      pty = spawnConsolePty(slug, 80, 24);
+      pty = spawnConsolePty(script.slug, script.kind, 80, 24);
     } catch (err) {
       sendJson(ws, {
         type: "error",

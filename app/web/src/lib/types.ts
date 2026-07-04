@@ -560,10 +560,11 @@ export interface ProxmoxOptions {
 
 export interface ScriptMeta {
   slug: string;
+  kind: 'lxc' | 'vm';
   name: string;
   description?: string;
   category?: string;
-  source: string; // "ct/<slug>.sh"
+  source: string; // "ct/<slug>.sh" (lxc) or "vm/<slug>.sh" (vm)
   url: string;
 }
 

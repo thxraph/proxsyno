@@ -1163,7 +1163,12 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
         <div className="mb-4 space-y-2">
           <div>
             <p className="text-xs uppercase tracking-wide text-slate-400">{t('guest.scriptLabel')}</p>
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{selected.name}</p>
+            <p className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-100">
+              {selected.name}
+              <Badge tone={selected.kind === 'vm' ? 'info' : 'neutral'}>
+                {selected.kind === 'vm' ? 'VM' : 'LXC'}
+              </Badge>
+            </p>
           </div>
           {selected.description && (
             <div>
@@ -1248,8 +1253,13 @@ function ScriptTab({ onLaunch }: { onLaunch: (s: ScriptMeta) => void }) {
                       onClick={() => setSelected(s)}
                       className="flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                        {s.name}
+                      <span className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                          {s.name}
+                        </span>
+                        <Badge tone={s.kind === 'vm' ? 'info' : 'neutral'}>
+                          {s.kind === 'vm' ? 'VM' : 'LXC'}
+                        </Badge>
                       </span>
                       {s.description && (
                         <span className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">

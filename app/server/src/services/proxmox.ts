@@ -6,7 +6,7 @@
  * no shell strings are ever built from user input. The ONE place a shell runs is
  * the community-script PTY command spawned by the console WebSocket, and its only
  * variable is a slug that has been validated against both a strict regex and the
- * cached catalog (see SCRIPT_SLUG_REGEX / isScriptInCatalog / spawnConsolePty).
+ * cached catalog (see SCRIPT_SLUG_REGEX / findCatalogScript / spawnConsolePty).
  *
  * Each helper degrades gracefully: when a Proxmox binary is missing (non-PVE
  * host) we report `isProxmox:false` / return empty rather than 500-ing.
@@ -78,12 +78,16 @@ export interface ProxmoxOptions {
   osTypes: string[];
 }
 
+/** LXC helper scripts live in ct/, full-VM scripts in vm/. */
+export type ScriptKind = "lxc" | "vm";
+
 export interface ScriptMeta {
   slug: string;
+  kind: ScriptKind;
   name: string;
   description?: string;
   category?: string;
-  source: string; // "ct/<slug>.sh"
+  source: string; // "ct/<slug>.sh" (lxc) or "vm/<slug>.sh" (vm)
   url: string;
 }
 
@@ -735,6 +739,10 @@ const GH_BRANCH = "main";
 const RAW_BASE = `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/${GH_BRANCH}`;
 const TREES_URL = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/git/trees/${GH_BRANCH}?recursive=1`;
 
+// Repo sub-directory per kind. Fixed constants — the only way a slug maps to a
+// directory, so a caller can never point the raw URL anywhere but ct/ or vm/.
+const KIND_DIR: Record<ScriptKind, string> = { lxc: "ct", vm: "vm" };
+
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000; // ~6h
 
 /** Slug charset shared with the console WS validator. */
@@ -742,9 +750,9 @@ export const SCRIPT_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 let catalogCache: { at: number; scripts: ScriptMeta[] } | null = null;
 
-/** Build the pinned raw URL for a script. Slug is validated by the caller. */
-export function buildCommunityScriptUrl(slug: string): string {
-  return `${RAW_BASE}/ct/${slug}.sh`;
+/** Build the pinned raw URL for a script. Slug + kind are validated by the caller. */
+export function buildCommunityScriptUrl(slug: string, kind: ScriptKind): string {
+  return `${RAW_BASE}/${KIND_DIR[kind]}/${slug}.sh`;
 }
 
 function humanize(slug: string): string {
@@ -793,15 +801,19 @@ async function discover(): Promise<ScriptMeta[]> {
   const out: ScriptMeta[] = [];
   for (const node of tree) {
     if (node.type !== "blob" || typeof node.path !== "string") continue;
-    const m = node.path.match(/^ct\/([a-z0-9][a-z0-9-]{0,63})\.sh$/);
+    // ct/ = LXC helper scripts, vm/ = full-VM scripts.
+    const m = node.path.match(/^(ct|vm)\/([a-z0-9][a-z0-9-]{0,63})\.sh$/);
     if (!m) continue;
-    const slug = m[1]!;
+    const dir = m[1]!;
+    const slug = m[2]!;
+    const kind: ScriptKind = dir === "vm" ? "vm" : "lxc";
     const info = communityScriptMeta[slug];
     const meta: ScriptMeta = {
       slug,
+      kind,
       name: info?.name ?? humanize(slug),
-      source: `ct/${slug}.sh`,
-      url: buildCommunityScriptUrl(slug),
+      source: `${dir}/${slug}.sh`,
+      url: buildCommunityScriptUrl(slug, kind),
     };
     if (info?.description) meta.description = info.description;
     let category = info?.category;
@@ -814,13 +826,17 @@ async function discover(): Promise<ScriptMeta[]> {
     if (category) meta.category = category;
     out.push(meta);
   }
-  if (out.length === 0) throw new Error("no ct/*.sh scripts found in repo tree");
-  return dedupeBySlug(out);
+  if (out.length === 0) throw new Error("no ct/*.sh or vm/*.sh scripts found in repo tree");
+  return dedupe(out);
 }
 
-function dedupeBySlug(scripts: ScriptMeta[]): ScriptMeta[] {
+function dedupe(scripts: ScriptMeta[]): ScriptMeta[] {
+  // Key by kind+slug so an (unlikely) same-slug ct/ and vm/ pair both survive.
   const seen = new Map<string, ScriptMeta>();
-  for (const s of scripts) if (!seen.has(s.slug)) seen.set(s.slug, s);
+  for (const s of scripts) {
+    const key = `${s.kind}:${s.slug}`;
+    if (!seen.has(key)) seen.set(key, s);
+  }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -847,14 +863,18 @@ export async function getScripts(): Promise<ScriptMeta[]> {
   }
 }
 
-/** True if `slug` exists in the (best-effort) cached catalog. Never throws. */
-export async function isScriptInCatalog(slug: string): Promise<boolean> {
-  if (!SCRIPT_SLUG_REGEX.test(slug)) return false;
+/**
+ * The catalog entry for `slug`, or undefined. Never throws. The console WS uses
+ * this so the script's `kind` (and thus the ct/ vs vm/ URL) is derived from the
+ * server-side catalog, not from any client-supplied value.
+ */
+export async function findCatalogScript(slug: string): Promise<ScriptMeta | undefined> {
+  if (!SCRIPT_SLUG_REGEX.test(slug)) return undefined;
   try {
     const scripts = await getScripts();
-    return scripts.some((s) => s.slug === slug);
+    return scripts.find((s) => s.slug === slug);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -895,12 +915,13 @@ function getPtySpawn(): PtySpawn {
 
 /**
  * Spawn the community-script in an interactive PTY. This is the ONLY place a
- * shell command string is constructed, and its only variable is `slug`, which
- * the caller has validated against SCRIPT_SLUG_REGEX *and* the cached catalog.
- * The URL is built solely from pinned constants + that slug.
+ * shell command string is constructed, and its only variables are `slug` and
+ * `kind`, both taken from a catalog entry the caller looked up (so they are
+ * validated against SCRIPT_SLUG_REGEX *and* cached-catalog membership). The URL
+ * is built solely from pinned constants + that slug/kind.
  */
-export function spawnConsolePty(slug: string, cols: number, rows: number): ConsolePty {
-  const url = buildCommunityScriptUrl(slug);
+export function spawnConsolePty(slug: string, kind: ScriptKind, cols: number, rows: number): ConsolePty {
+  const url = buildCommunityScriptUrl(slug, kind);
   const spawn = getPtySpawn();
   return spawn("bash", ["-lc", `$(curl -fsSL ${url})`], {
     name: "xterm-color",
