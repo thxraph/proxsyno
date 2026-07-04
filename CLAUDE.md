@@ -134,3 +134,9 @@ journalctl -u proxsyno -f        # logs
 Build artifacts (`node_modules/`, `dist/`) are git-ignored; `package-lock.json` is
 committed. After any deploy, **restart the service** (the installer does this; a bare
 `enable --now` would not reload new code).
+
+## Git workflow
+Solo project: commit and **push directly to `main` — this is pre-authorized, so
+push without asking and don't open PRs or feature branches** (unless explicitly
+requested for a specific change). Still commit/push only once the work is done and
+verified.
