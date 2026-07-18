@@ -98,6 +98,7 @@ export interface SystemMem {
 
 export interface System {
   hostname: string;
+  ip: string;
   os: string;
   kernel: string;
   uptimeSec: number;

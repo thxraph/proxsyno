@@ -8,6 +8,8 @@ import { run, CommandNotFoundError } from "../util/exec.js";
 
 export interface SystemInfo {
   hostname: string;
+  /** Primary non-internal IPv4 address, or "" if none. */
+  ip: string;
   os: string;
   kernel: string;
   uptimeSec: number;
@@ -153,6 +155,16 @@ async function readCpuTempC(): Promise<number | undefined> {
   }
 }
 
+/** First non-internal IPv4 across the host's interfaces (no exec), or "". */
+function primaryIpv4(): string {
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      if (a.family === "IPv4" && !a.internal) return a.address;
+    }
+  }
+  return "";
+}
+
 /** Detect Proxmox VE and its version via `pveversion`. Best-effort. */
 async function detectProxmox(): Promise<{ isProxmox: boolean; pveVersion?: string }> {
   try {
@@ -175,6 +187,7 @@ export async function getSystemInfo(): Promise<SystemInfo> {
 
   return {
     hostname: os.hostname(),
+    ip: primaryIpv4(),
     os: osName,
     kernel: os.release(),
     uptimeSec: Math.round(os.uptime()),

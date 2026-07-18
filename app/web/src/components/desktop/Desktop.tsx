@@ -66,6 +66,11 @@ export function Desktop() {
 function DesktopShell({ me }: { me: User }) {
   const apps = useLauncherApps();
   const { windows } = useWindows();
+  const { data: sys } = useQuery({
+    queryKey: ['system'],
+    queryFn: () => api.get<System>('/system'),
+    staleTime: 5 * 60 * 1000,
+  });
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-zinc-950">
@@ -78,6 +83,19 @@ function DesktopShell({ me }: { me: User }) {
         }}
         aria-hidden
       />
+
+      {/* Host identity watermarked into the wallpaper's bottom-right corner. */}
+      {sys && (
+        <div
+          className="pointer-events-none absolute bottom-16 right-8 select-none text-right leading-none"
+          aria-hidden
+        >
+          <div className="text-7xl font-bold tracking-tight text-zinc-100/[0.07]">{sys.hostname}</div>
+          {sys.ip && (
+            <div className="mt-3 text-5xl font-semibold tabular-nums text-zinc-100/[0.06]">{sys.ip}</div>
+          )}
+        </div>
+      )}
 
       {/* Window layer (sits above icons, below the taskbar). */}
       <div className="absolute inset-x-0 bottom-12 top-0">
