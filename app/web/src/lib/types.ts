@@ -164,8 +164,16 @@ export interface UpsPolicy {
   minBatteryPct: number;
 }
 
-// apcupsd's own shutdown thresholds, read/written in /etc/apcupsd/apcupsd.conf.
+// apcupsd's own connection + shutdown config, read/written in /etc/apcupsd/apcupsd.conf.
+export type ApcupsdConnectionType = 'usb' | 'net' | 'snmp';
 export interface ApcupsdConfig {
+  upsName: string;
+  connectionType: ApcupsdConnectionType;
+  cable: string;
+  device: string;
+  netServer: boolean;
+  nisIp: string;
+  nisPort: number;
   timeoutSeconds: number;
   batteryLevelPct: number;
   minutes: number;

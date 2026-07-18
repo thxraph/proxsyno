@@ -6,7 +6,7 @@ import {
   editApcupsdConf,
   evaluateUpsShutdown,
 } from "../services/ups.js";
-import type { UpsPolicy, UpsStatus } from "../services/ups.js";
+import type { ApcupsdConfig, UpsPolicy, UpsStatus } from "../services/ups.js";
 
 // Captured `upsc ups` output for an APC Back-UPS on mains, battery charging.
 const ONLINE = `battery.charge: 100
@@ -126,33 +126,72 @@ describe("parseApcaccess", () => {
 const APCUPSD_CONF = `## apcupsd.conf v1.1 ##
 UPSCABLE usb
 UPSTYPE usb
+DEVICE
+#UPSNAME
+NETSERVER on
+NISIP 127.0.0.1
+NISPORT 3551
 #TIMEOUT 60
 BATTERYLEVEL 15
 MINUTES 5
 `;
 
+// Full config factory so each test only states what it varies.
+const cfg = (over: Partial<ApcupsdConfig> = {}): ApcupsdConfig => ({
+  upsName: "",
+  connectionType: "usb",
+  cable: "usb",
+  device: "",
+  netServer: true,
+  nisIp: "0.0.0.0",
+  nisPort: 3551,
+  timeoutSeconds: 0,
+  batteryLevelPct: 5,
+  minutes: 3,
+  ...over,
+});
+
 describe("parseApcupsdConf", () => {
-  it("reads uncommented directives and ignores commented ones", () => {
+  it("reads connection, server, and threshold directives; ignores commented ones", () => {
     const c = parseApcupsdConf(APCUPSD_CONF);
+    expect(c.connectionType).toBe("usb");
+    expect(c.cable).toBe("usb");
+    expect(c.device).toBe(""); // bare DEVICE line → empty
+    expect(c.upsName).toBe(""); // UPSNAME commented → empty
+    expect(c.netServer).toBe(true);
+    expect(c.nisIp).toBe("127.0.0.1");
+    expect(c.nisPort).toBe(3551);
     expect(c.batteryLevelPct).toBe(15);
     expect(c.minutes).toBe(5);
     expect(c.timeoutSeconds).toBe(0); // TIMEOUT is commented → default 0
   });
 
   it("uses compiled-in defaults when directives are absent", () => {
-    const c = parseApcupsdConf("UPSCABLE usb\n");
-    expect(c).toEqual({ timeoutSeconds: 0, batteryLevelPct: 5, minutes: 3 });
+    expect(parseApcupsdConf("UPSCABLE usb\n")).toEqual(cfg());
+  });
+
+  it("recognizes net/snmp UPSTYPE and its device address", () => {
+    const net = parseApcupsdConf("UPSTYPE net\nDEVICE 10.0.0.5:3551\n");
+    expect(net.connectionType).toBe("net");
+    expect(net.device).toBe("10.0.0.5:3551");
+    const snmp = parseApcupsdConf("UPSTYPE snmp\nDEVICE 10.0.0.5:161:APC:private\n");
+    expect(snmp.connectionType).toBe("snmp");
+    expect(snmp.device).toBe("10.0.0.5:161:APC:private");
+  });
+
+  it("falls back to usb for an unknown UPSTYPE", () => {
+    expect(parseApcupsdConf("UPSTYPE dumb\n").connectionType).toBe("usb");
+  });
+
+  it("reads NETSERVER off", () => {
+    expect(parseApcupsdConf("NETSERVER off\n").netServer).toBe(false);
   });
 });
 
 describe("editApcupsdConf", () => {
   it("rewrites existing directives in place and round-trips through the parser", () => {
-    const next = editApcupsdConf(APCUPSD_CONF, {
-      timeoutSeconds: 90,
-      batteryLevelPct: 20,
-      minutes: 8,
-    });
-    expect(parseApcupsdConf(next)).toEqual({ timeoutSeconds: 90, batteryLevelPct: 20, minutes: 8 });
+    const next = editApcupsdConf(APCUPSD_CONF, cfg({ timeoutSeconds: 90, batteryLevelPct: 20, minutes: 8 }));
+    expect(parseApcupsdConf(next)).toEqual(cfg({ timeoutSeconds: 90, batteryLevelPct: 20, minutes: 8 }));
     // Existing BATTERYLEVEL line was edited, not duplicated.
     expect(next.match(/^BATTERYLEVEL /gm)?.length).toBe(1);
     // Commented "#TIMEOUT 60" is left intact; a real TIMEOUT is appended.
@@ -160,10 +199,40 @@ describe("editApcupsdConf", () => {
     expect(next.match(/^TIMEOUT 90$/m)).toBeTruthy();
   });
 
+  it("switches to a network connection and round-trips", () => {
+    const next = editApcupsdConf(APCUPSD_CONF, cfg({
+      connectionType: "net",
+      cable: "ether",
+      device: "10.0.0.5:3551",
+      upsName: "nasups",
+    }));
+    const parsed = parseApcupsdConf(next);
+    expect(parsed.connectionType).toBe("net");
+    expect(parsed.cable).toBe("ether");
+    expect(parsed.device).toBe("10.0.0.5:3551");
+    expect(parsed.upsName).toBe("nasups");
+    // UPSTYPE/UPSCABLE/DEVICE rewritten in place, not duplicated.
+    expect(next.match(/^UPSTYPE /gm)?.length).toBe(1);
+    expect(next.match(/^DEVICE /gm)?.length).toBe(1);
+    // UPSNAME was commented; a real one is appended.
+    expect(next.match(/^UPSNAME nasups$/m)).toBeTruthy();
+  });
+
+  it("writes a bare DEVICE line for USB and toggles NETSERVER", () => {
+    const next = editApcupsdConf(APCUPSD_CONF, cfg({ device: "", netServer: false }));
+    expect(next.match(/^DEVICE$/m)).toBeTruthy();
+    expect(next.match(/^NETSERVER off$/m)).toBeTruthy();
+  });
+
+  it("removes an active UPSNAME when cleared to empty", () => {
+    const withName = "UPSNAME oldname\nUPSCABLE usb\n";
+    const next = editApcupsdConf(withName, cfg({ upsName: "" }));
+    expect(next).not.toMatch(/^UPSNAME/m);
+  });
+
   it("does not touch unrelated lines", () => {
-    const next = editApcupsdConf(APCUPSD_CONF, { timeoutSeconds: 0, batteryLevelPct: 15, minutes: 5 });
-    expect(next).toContain("UPSCABLE usb");
-    expect(next).toContain("UPSTYPE usb");
+    const next = editApcupsdConf(APCUPSD_CONF, cfg({ batteryLevelPct: 15, minutes: 5 }));
+    expect(next).toContain("## apcupsd.conf v1.1 ##");
   });
 });
 

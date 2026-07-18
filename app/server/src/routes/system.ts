@@ -194,9 +194,18 @@ systemRouter.get(
   }),
 );
 
-// PUT /api/system/ups/apcupsd { timeoutSeconds, batteryLevelPct, minutes }
-// Rewrites apcupsd.conf and restarts apcupsd so the thresholds take effect.
+// PUT /api/system/ups/apcupsd — full connection + shutdown config.
+// Rewrites apcupsd.conf and restarts apcupsd so the changes take effect. Every
+// string field is charset-restricted because it is written verbatim into the
+// config file the daemon parses (no newlines/spaces → no directive injection).
 export const apcupsdConfigSchema = z.object({
+  upsName: z.string().regex(/^[A-Za-z0-9_.-]{0,32}$/),
+  connectionType: z.enum(["usb", "net", "snmp"]),
+  cable: z.string().regex(/^[A-Za-z0-9-]{1,32}$/),
+  device: z.string().regex(/^[A-Za-z0-9_.:/-]{0,128}$/),
+  netServer: z.boolean(),
+  nisIp: z.string().regex(/^[A-Za-z0-9.-]{1,64}$/),
+  nisPort: z.number().int().min(1).max(65535),
   timeoutSeconds: z.number().int().min(0).max(86400),
   batteryLevelPct: z.number().int().min(0).max(100),
   minutes: z.number().int().min(0).max(1440),
@@ -205,6 +214,10 @@ systemRouter.put(
   "/ups/apcupsd",
   asyncHandler(async (req, res) => {
     const body: ApcupsdConfig = apcupsdConfigSchema.parse(req.body);
+    // Network/SNMP need a target address; USB leaves DEVICE empty.
+    if ((body.connectionType === "net" || body.connectionType === "snmp") && !body.device) {
+      throw ApiError.badRequest("A device address is required for network/SNMP connections");
+    }
     res.json(await saveApcupsdConfig(body));
   }),
 );

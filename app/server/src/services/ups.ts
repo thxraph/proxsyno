@@ -203,7 +203,24 @@ async function getApcupsdStatus(): Promise<UpsStatus> {
   }
 }
 
+/** How apcupsd talks to the UPS — maps to the UPSTYPE directive. */
+export type ApcupsdConnectionType = "usb" | "net" | "snmp";
+
 export interface ApcupsdConfig {
+  /** UPSNAME: the UPS's name (empty = apcupsd's own default). */
+  upsName: string;
+  /** UPSTYPE: how apcupsd reaches the UPS. */
+  connectionType: ApcupsdConnectionType;
+  /** UPSCABLE: cable type (usb / ether / a cable model number). */
+  cable: string;
+  /** DEVICE: empty for USB, `host:port` for net, `host:port:vendor:community` for SNMP. */
+  device: string;
+  /** NETSERVER: run the NIS network server so clients/`apcaccess` can query. */
+  netServer: boolean;
+  /** NISIP: address the NIS server binds to (0.0.0.0 = all). */
+  nisIp: string;
+  /** NISPORT: TCP port for the NIS server (default 3551). */
+  nisPort: number;
   /** TIMEOUT: shut down this many seconds after going on battery (0 = disabled). */
   timeoutSeconds: number;
   /** BATTERYLEVEL: shut down when battery charge drops below this percent. */
@@ -213,10 +230,21 @@ export interface ApcupsdConfig {
 }
 
 // apcupsd's compiled-in defaults, used when a directive is absent/commented.
-const APCUPSD_DEFAULTS: ApcupsdConfig = { timeoutSeconds: 0, batteryLevelPct: 5, minutes: 3 };
+const APCUPSD_DEFAULTS: ApcupsdConfig = {
+  upsName: "",
+  connectionType: "usb",
+  cable: "usb",
+  device: "",
+  netServer: true,
+  nisIp: "0.0.0.0",
+  nisPort: 3551,
+  timeoutSeconds: 0,
+  batteryLevelPct: 5,
+  minutes: 3,
+};
 
 /** Read a single uncommented `KEYWORD <int>` directive (last one wins). */
-function readDirective(text: string, kw: string, dflt: number): number {
+function readIntDirective(text: string, kw: string, dflt: number): number {
   let val = dflt;
   const re = new RegExp(`^\\s*${kw}\\s+(\\d+)\\s*$`);
   for (const line of text.split("\n")) {
@@ -226,27 +254,68 @@ function readDirective(text: string, kw: string, dflt: number): number {
   return val;
 }
 
-/** Parse apcupsd.conf into the three shutdown thresholds. Pure, for testing. */
+/** Read a single uncommented `KEYWORD <value>` directive (last wins); default when absent/blank. */
+function readStrDirective(text: string, kw: string, dflt: string): string {
+  let val = dflt;
+  const re = new RegExp(`^\\s*${kw}\\s+(.+?)\\s*$`);
+  for (const line of text.split("\n")) {
+    const m = line.match(re);
+    if (m) val = m[1];
+  }
+  return val;
+}
+
+/** Read an on/off directive as a boolean. */
+function readBoolDirective(text: string, kw: string, dflt: boolean): boolean {
+  return readStrDirective(text, kw, dflt ? "on" : "off").toLowerCase() === "on";
+}
+
+/** Parse apcupsd.conf into the fields we expose. Pure, for testing. */
 export function parseApcupsdConf(text: string): ApcupsdConfig {
+  const rawType = readStrDirective(text, "UPSTYPE", APCUPSD_DEFAULTS.connectionType);
+  const connectionType: ApcupsdConnectionType =
+    rawType === "net" || rawType === "snmp" ? rawType : "usb";
   return {
-    timeoutSeconds: readDirective(text, "TIMEOUT", APCUPSD_DEFAULTS.timeoutSeconds),
-    batteryLevelPct: readDirective(text, "BATTERYLEVEL", APCUPSD_DEFAULTS.batteryLevelPct),
-    minutes: readDirective(text, "MINUTES", APCUPSD_DEFAULTS.minutes),
+    upsName: readStrDirective(text, "UPSNAME", APCUPSD_DEFAULTS.upsName),
+    connectionType,
+    cable: readStrDirective(text, "UPSCABLE", APCUPSD_DEFAULTS.cable),
+    device: readStrDirective(text, "DEVICE", APCUPSD_DEFAULTS.device),
+    netServer: readBoolDirective(text, "NETSERVER", APCUPSD_DEFAULTS.netServer),
+    nisIp: readStrDirective(text, "NISIP", APCUPSD_DEFAULTS.nisIp),
+    nisPort: readIntDirective(text, "NISPORT", APCUPSD_DEFAULTS.nisPort),
+    timeoutSeconds: readIntDirective(text, "TIMEOUT", APCUPSD_DEFAULTS.timeoutSeconds),
+    batteryLevelPct: readIntDirective(text, "BATTERYLEVEL", APCUPSD_DEFAULTS.batteryLevelPct),
+    minutes: readIntDirective(text, "MINUTES", APCUPSD_DEFAULTS.minutes),
   };
 }
 
-/** Rewrite the three directives in-place (or append if absent). Pure, for testing. */
+/** Rewrite each directive in-place (or append if absent). Pure, for testing. */
 export function editApcupsdConf(text: string, cfg: ApcupsdConfig): string {
-  const set = (body: string, kw: string, value: number): string => {
-    const re = new RegExp(`^\\s*${kw}\\s+\\d+\\s*$`, "m");
-    if (re.test(body)) return body.replace(re, `${kw} ${value}`);
+  // Replace an existing active `KEYWORD ...` line, or append one. `line` may be
+  // the keyword alone (e.g. a blank USB `DEVICE`). Commented lines (starting `#`)
+  // never match, so they are preserved.
+  const set = (body: string, kw: string, value: string): string => {
+    const line = value === "" ? kw : `${kw} ${value}`;
+    const re = new RegExp(`^\\s*${kw}(\\s+.*)?$`, "m");
+    if (re.test(body)) return body.replace(re, line);
     const nl = body.length === 0 || body.endsWith("\n") ? "" : "\n";
-    return `${body}${nl}${kw} ${value}\n`;
+    return `${body}${nl}${line}\n`;
   };
+  // Drop an active directive entirely (used to clear an optional value like UPSNAME).
+  const remove = (body: string, kw: string): string =>
+    body.replace(new RegExp(`^\\s*${kw}(\\s+.*)?$\\n?`, "m"), "");
+
   let out = editableText(text);
-  out = set(out, "TIMEOUT", cfg.timeoutSeconds);
-  out = set(out, "BATTERYLEVEL", cfg.batteryLevelPct);
-  out = set(out, "MINUTES", cfg.minutes);
+  out = cfg.upsName === "" ? remove(out, "UPSNAME") : set(out, "UPSNAME", cfg.upsName);
+  out = set(out, "UPSCABLE", cfg.cable);
+  out = set(out, "UPSTYPE", cfg.connectionType);
+  out = set(out, "DEVICE", cfg.device);
+  out = set(out, "NETSERVER", cfg.netServer ? "on" : "off");
+  out = set(out, "NISIP", cfg.nisIp);
+  out = set(out, "NISPORT", String(cfg.nisPort));
+  out = set(out, "TIMEOUT", String(cfg.timeoutSeconds));
+  out = set(out, "BATTERYLEVEL", String(cfg.batteryLevelPct));
+  out = set(out, "MINUTES", String(cfg.minutes));
   return out;
 }
 
