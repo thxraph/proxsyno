@@ -92,6 +92,8 @@ export default {
   labelNetServer: 'Activar servidor de red (NETSERVER)',
   labelNisIp: 'Dirección de escucha (NISIP)',
   labelNisPort: 'Puerto (NISPORT)',
+  nisIpHint:
+    'Usa 0.0.0.0 para permitir que otros equipos de la red se conecten. 127.0.0.1 restringe el acceso solo a este host.',
 
   // WebDAV settings
   webdavDescription: 'Monta tus archivos compartidos como una unidad de red por HTTP(S)',

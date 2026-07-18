@@ -92,6 +92,8 @@ export default {
   labelNetServer: 'Netzwerkserver aktivieren (NETSERVER)',
   labelNisIp: 'Bindeadresse (NISIP)',
   labelNisPort: 'Port (NISPORT)',
+  nisIpHint:
+    'Verwenden Sie 0.0.0.0, damit andere Computer im Netzwerk verbinden können. 127.0.0.1 beschränkt den Zugriff auf diesen Host.',
 
   // WebDAV settings
   webdavDescription: 'Binden Sie Ihre freigegebenen Dateien als Netzlaufwerk über HTTP(S) ein',

@@ -418,6 +418,7 @@ function ApcupsdConfigCard() {
               }}
             />
           </FormField>
+          <p className="col-span-2 -mt-1 text-xs text-zinc-500">{t('controlpanel.nisIpHint')}</p>
         </div>
       )}
 

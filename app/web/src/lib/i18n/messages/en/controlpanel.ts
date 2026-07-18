@@ -92,6 +92,8 @@ export default {
   labelNetServer: 'Enable network server (NETSERVER)',
   labelNisIp: 'Bind address (NISIP)',
   labelNisPort: 'Port (NISPORT)',
+  nisIpHint:
+    'Use 0.0.0.0 to let other computers on the network connect. 127.0.0.1 restricts access to this host only.',
 
   // WebDAV settings
   webdavDescription: 'Mount your shared files as a network drive over HTTP(S)',
