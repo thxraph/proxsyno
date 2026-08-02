@@ -124,6 +124,11 @@ export default {
     'Aucun capteur de température trouvé. Installez lm-sensors et lancez sensors-detect sur l’hôte pour charger le pilote de la puce Super-I/O, puis redémarrez proxsyno.',
   coolingCrit: 'crit. {temp}°C',
   coolingSensorUnreliable: 'pas une vraie température',
+  coolingDetect: 'Détecter le contrôleur de ventilation',
+  coolingDetecting: 'Détection…',
+  coolingDetectFound: '{module} chargé — {chip} détecté. Rechargé au démarrage.',
+  coolingDetectNone: 'Aucun contrôleur de ventilation pris en charge sur cette carte.',
+  coolingDetectNotPersisted: 'Écriture dans /etc/modules-load.d impossible, ne survivra pas au redémarrage.',
   coolingFans: 'Ventilateurs',
   coolingNoFans:
     'Aucun connecteur de ventilateur contrôlable trouvé. Seules les cartes dont la puce Super-I/O dispose d’un pilote hwmon (par ex. nct6775) exposent le contrôle PWM.',

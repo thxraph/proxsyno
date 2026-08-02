@@ -208,6 +208,14 @@ export interface CoolingStatus {
   chips: CoolingChip[];
 }
 
+export interface FanControllerDetection {
+  status: 'already' | 'detected' | 'none';
+  module: string | null;
+  chip: string | null;
+  persisted: boolean;
+  tried: string[];
+}
+
 export type FanMode = 'auto' | 'manual' | 'curve';
 
 export interface CurvePoint {

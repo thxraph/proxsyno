@@ -29,6 +29,7 @@ import {
   applyCooling,
   type CoolingConfig,
 } from "../services/cooling.js";
+import { detectFanController } from "../services/hwmondetect.js";
 import { rebootHost, shutdownHost } from "../services/hostpower.js";
 import {
   streamConfigExport,
@@ -235,6 +236,15 @@ systemRouter.get(
   "/cooling",
   asyncHandler(async (_req, res) => {
     res.json(await readCooling());
+  }),
+);
+
+// POST /api/system/cooling/detect → find + load the board's fan-control driver.
+// No body: the candidate modules are a fixed list in the service.
+systemRouter.post(
+  "/cooling/detect",
+  asyncHandler(async (_req, res) => {
+    res.json(await detectFanController());
   }),
 );
 

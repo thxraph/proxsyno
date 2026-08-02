@@ -1,8 +1,12 @@
 /**
  * Cooling: host temperatures, fan speeds, and PWM fan control via hwmon sysfs.
  *
- * Everything is read straight from /sys/class/hwmon (no lm-sensors dependency,
- * no exec). Each chip gets a stable id derived from its `name` file (duplicates
+ * Everything is read straight from /sys/class/hwmon (no lm-sensors dependency);
+ * the one exception is NVIDIA's proprietary driver, which publishes no hwmon
+ * node, so cards on it are read through `nvidia-smi` (see nvidia.ts) and joined
+ * in as a synthetic `nvidia` chip that contributes temperatures only.
+ *
+ * Each chip gets a stable id derived from its `name` file (duplicates
  * are suffixed `-2`, `-3`, …), so a sensor/channel is addressed as
  * `<chip>/temp<n>` or `<chip>/pwm<n>` and survives hwmon renumbering across
  * reboots. Ids from the API are always resolved through a fresh scan — a client
@@ -20,6 +24,7 @@ import { promises as fs, writeFileSync } from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
 import { withLock } from "../util/asyncLock.js";
+import { readNvidiaGpus } from "./nvidia.js";
 
 const HWMON = "/sys/class/hwmon";
 
@@ -329,6 +334,18 @@ async function scan(): Promise<Scan> {
     if (temps.length || fans.length || pwms.length) {
       chips.push({ id: chip.id, name: chip.name, temps, fans, pwms });
     }
+  }
+
+  // GPUs on NVIDIA's proprietary driver have no hwmon node — nvidia-smi is the
+  // only way to see them. Read-only: they contribute curve sources, not fans.
+  const gpus = await readNvidiaGpus();
+  if (gpus.length > 0) {
+    const temps = gpus.map((gpu) => {
+      const id = `nvidia/temp${gpu.index + 1}`;
+      tempC.set(id, gpu.tempC);
+      return { id, label: gpu.name, tempC: gpu.tempC, reliable: true, curveSource: true };
+    });
+    chips.push({ id: "nvidia", name: "nvidia", temps, fans: [], pwms: [] });
   }
 
   return { status: { available: chips.length > 0, chips }, tempC, critC, pwm };

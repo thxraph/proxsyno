@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fan, Plus, Save, Thermometer, Trash2 } from 'lucide-react';
+import { Fan, Plus, Save, Search, Thermometer, Trash2 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import type {
   CoolingConfig,
   CoolingStatus,
   CurvePoint,
   FanControl,
+  FanControllerDetection,
   FanMode,
   PwmChannel,
   TempSensor,
@@ -115,6 +116,16 @@ export function CoolingSettings() {
     onError: (e) => setError(errMsg(e)),
   });
 
+  // Loading a driver changes what the host exposes, so a hit re-reads the scan.
+  const detect = useMutation({
+    mutationFn: () => api.post<FanControllerDetection>('/system/cooling/detect', {}),
+    onSuccess: (r) => {
+      if (r.status !== 'none') qc.invalidateQueries({ queryKey: ['system', 'cooling'] });
+      setError(null);
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+
   // Absence from the file means "firmware in charge", so `auto` channels are not
   // persisted — a channel dropped from the list is released on the next apply.
   // That also makes a pristine page (every channel defaulted to auto) compare
@@ -208,7 +219,40 @@ export function CoolingSettings() {
         </h3>
 
         {channels.length === 0 ? (
-          <p className="text-sm text-zinc-400">{t('controlpanel.coolingNoFans')}</p>
+          <div className="space-y-3">
+            <p className="text-sm text-zinc-400">{t('controlpanel.coolingNoFans')}</p>
+            {/* Most boards hide their fan chip behind a driver the kernel does
+                not autoload, so "no fans" is usually one modprobe away. */}
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={detect.isPending}
+              onClick={() => detect.mutate()}
+            >
+              <Search className="h-4 w-4" aria-hidden />
+              {detect.isPending
+                ? t('controlpanel.coolingDetecting')
+                : t('controlpanel.coolingDetect')}
+            </button>
+            {detect.data && (
+              <p
+                className={cx(
+                  'text-sm',
+                  detect.data.status === 'none' ? 'text-amber-400' : 'text-emerald-400',
+                )}
+              >
+                {detect.data.status === 'none'
+                  ? t('controlpanel.coolingDetectNone')
+                  : t('controlpanel.coolingDetectFound', {
+                      module: detect.data.module ?? '',
+                      chip: detect.data.chip ?? '',
+                    })}
+                {detect.data.status === 'detected' && !detect.data.persisted
+                  ? ` ${t('controlpanel.coolingDetectNotPersisted')}`
+                  : ''}
+              </p>
+            )}
+          </div>
         ) : (
           <div className="space-y-px overflow-hidden rounded-lg bg-zinc-800">
             {channels.map((ch) => (

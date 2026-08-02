@@ -139,6 +139,25 @@ registry.registerPath({
   responses: { 200: jsonRes(coolingStatus) },
 });
 registry.registerPath({
+  method: "post",
+  path: "/system/cooling/detect",
+  tags: ["system"],
+  summary: "Probe for the board's fan-control driver, load it, persist it",
+  security: secured,
+  responses: {
+    200: jsonRes(
+      z.object({
+        status: z.enum(["already", "detected", "none"]),
+        module: z.string().nullable(),
+        chip: z.string().nullable(),
+        persisted: z.boolean(),
+        tried: z.array(z.string()),
+      }),
+    ),
+    403: { description: "Read-only (viewer)" },
+  },
+});
+registry.registerPath({
   method: "get",
   path: "/system/cooling/config",
   tags: ["system"],

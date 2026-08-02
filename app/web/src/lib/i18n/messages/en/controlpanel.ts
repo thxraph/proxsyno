@@ -124,6 +124,11 @@ export default {
     'No temperature sensors found. Install lm-sensors and run sensors-detect on the host so the Super-I/O chip driver is loaded, then restart proxsyno.',
   coolingCrit: 'crit {temp}°C',
   coolingSensorUnreliable: 'not a real temperature',
+  coolingDetect: 'Detect fan controller',
+  coolingDetecting: 'Detecting…',
+  coolingDetectFound: 'Loaded {module} — found {chip}. It will load again at boot.',
+  coolingDetectNone: 'No supported fan controller found on this board.',
+  coolingDetectNotPersisted: 'Could not write /etc/modules-load.d, so it will not survive a reboot.',
   coolingFans: 'Fans',
   coolingNoFans:
     'No controllable fan headers found. Only boards whose Super-I/O chip has an hwmon driver (e.g. nct6775) expose PWM control.',
