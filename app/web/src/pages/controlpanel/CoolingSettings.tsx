@@ -244,12 +244,14 @@ function FanRow({
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-medium text-zinc-100">
             {channel.label}
-            <Badge tone={channel.mode === 'manual' ? 'accent' : 'neutral'}>
-              {channel.mode === 'manual'
+            <Badge tone={channel.controlled ? 'accent' : 'neutral'}>
+              {channel.controlled
                 ? t('controlpanel.coolingDriverProxsyno')
-                : channel.mode === 'full'
-                  ? t('controlpanel.coolingDriverFull')
-                  : t('controlpanel.coolingDriverFirmware')}
+                : channel.mode === 'manual'
+                  ? t('controlpanel.coolingDriverManual')
+                  : channel.mode === 'full'
+                    ? t('controlpanel.coolingDriverFull')
+                    : t('controlpanel.coolingDriverFirmware')}
             </Badge>
           </p>
           <p className="text-[11px] text-zinc-500">

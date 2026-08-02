@@ -57,6 +57,12 @@ export interface PwmChannel {
   /** Current duty cycle, 0-100. */
   percent: number;
   mode: PwmMode;
+  /**
+   * Whether *this* process is driving the channel. `mode: "manual"` only says
+   * the channel isn't on firmware control — the BIOS or another tool can have
+   * left it that way, so the two must not be conflated in the UI.
+   */
+  controlled: boolean;
   /** RPM of the same-index fan header, when the chip reports one. */
   rpm?: number;
 }
@@ -268,6 +274,7 @@ async function scan(): Promise<Scan> {
           label: `pwm${n}`,
           percent: dutyPercent(raw, scale),
           mode,
+          controlled: takenOver.has(id),
         };
         // Boards wire pwm<n> to fan<n>; surface the RPM next to its control.
         const rpm = rpmByIndex.get(n);

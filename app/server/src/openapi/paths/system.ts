@@ -59,6 +59,7 @@ const coolingStatus = z
             label: z.string(),
             percent: z.number(),
             mode: z.enum(["manual", "firmware", "full"]),
+            controlled: z.boolean(),
             rpm: z.number().optional(),
           }),
         ),

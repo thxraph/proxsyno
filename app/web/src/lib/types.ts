@@ -186,6 +186,8 @@ export interface PwmChannel {
   label: string;
   percent: number;
   mode: PwmMode;
+  /** True only when proxsyno itself is driving the channel (see SPEC). */
+  controlled: boolean;
   rpm?: number;
 }
 

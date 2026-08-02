@@ -132,6 +132,7 @@ export default {
   coolingModeManual: 'Manuell',
   coolingModeCurve: 'Kurve',
   coolingDriverProxsyno: 'Softwaregesteuert',
+  coolingDriverManual: 'Manuell (extern)',
   coolingDriverFirmware: 'Firmwaregesteuert',
   coolingDriverFull: 'Volle Drehzahl',
   coolingDuty: 'Leistung {percent}%',
