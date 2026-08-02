@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { curvePercent, targetPercent } from "../services/cooling.js";
+import { curvePercent, dutyPercent, dutyRaw, targetPercent } from "../services/cooling.js";
 import type { FanControl } from "../services/cooling.js";
 
 const RAMP = [
@@ -55,6 +55,27 @@ describe("curvePercent", () => {
       { tempC: 60, percent: 100 },
     ];
     expect(curvePercent(points, 50)).toBe(90);
+  });
+});
+
+describe("duty scale", () => {
+  it("converts against hwmon's usual 0-255 scale", () => {
+    expect(dutyPercent(255, 255)).toBe(100);
+    expect(dutyPercent(128, 255)).toBe(50);
+    expect(dutyRaw(100, 255)).toBe(255);
+    expect(dutyRaw(50, 255)).toBe(128);
+  });
+
+  it("converts against a 0-100 scale (nouveau) without overshooting it", () => {
+    expect(dutyPercent(100, 100)).toBe(100);
+    expect(dutyPercent(30, 100)).toBe(30);
+    expect(dutyRaw(100, 100)).toBe(100);
+    expect(dutyRaw(30, 100)).toBe(30);
+  });
+
+  it("never writes past the chip's full scale", () => {
+    expect(dutyRaw(140, 100)).toBe(100);
+    expect(dutyRaw(-20, 255)).toBe(0);
   });
 });
 

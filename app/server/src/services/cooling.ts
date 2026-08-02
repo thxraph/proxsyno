@@ -28,7 +28,7 @@ const HWMON = "/sys/class/hwmon";
 const TEMP_MIN_C = 0;
 const TEMP_MAX_C = 150;
 
-/** Raw-PWM deadband: don't rewrite the duty for a sub-1% change (avoids churn). */
+/** Raw-PWM deadband: don't rewrite the duty for a few raw steps (avoids churn). */
 const PWM_DEADBAND = 3;
 
 export interface TempSensor {
@@ -164,14 +164,32 @@ interface Scan {
   tempC: Map<string, number>;
   /** temp sensor id → critical °C (only when the chip reports a plausible one) */
   critC: Map<string, number>;
-  /** pwm id → { duty file, enable file (absent on chips without one), raw duty } */
-  pwm: Map<string, { file: string; enableFile?: string; raw: number; mode: PwmMode }>;
+  /** pwm id → { duty file, enable file (absent on chips without one), raw duty, full-scale } */
+  pwm: Map<string, { file: string; enableFile?: string; raw: number; mode: PwmMode; scale: number }>;
 }
 
 function pwmMode(enable: number | undefined): PwmMode {
   if (enable === 1) return "manual";
   if (enable === 0) return "full";
   return "firmware"; // 2..5 (thermal cruise / smart fan), or no enable file
+}
+
+/**
+ * Full-scale duty for a channel. hwmon's convention is 0-255, but drivers that
+ * expose a `pwm<n>_max` mean it: nouveau, for one, runs a 0-100 scale and
+ * rejects anything above it with EINVAL. Reading the cap off the chip covers
+ * both without a per-driver table.
+ */
+function pwmScale(max: number | undefined): number {
+  return max !== undefined && max > 0 && max <= 255 ? max : 255;
+}
+
+export function dutyPercent(raw: number, scale: number): number {
+  return clampPct((raw / scale) * 100);
+}
+
+export function dutyRaw(percent: number, scale: number): number {
+  return Math.round((clampPct(percent) / 100) * scale);
 }
 
 async function scan(): Promise<Scan> {
@@ -238,18 +256,24 @@ async function scan(): Promise<Scan> {
         const n = duty[1]!;
         const id = `${chip.id}/pwm${n}`;
         const enableFile = files.includes(`pwm${n}_enable`) ? `${chip.dir}/pwm${n}_enable` : undefined;
-        const mode = pwmMode(enableFile ? await readNum(enableFile) : undefined);
+        const enable = enableFile ? await readNum(enableFile) : undefined;
+        // A negative mode is a driver saying it has no fan control for this
+        // channel (nouveau reports -1 on cards it can't drive); every write then
+        // fails, so don't offer it as something the user can take over.
+        if (enable !== undefined && enable < 0) continue;
+        const scale = pwmScale(await readNum(`${chip.dir}/pwm${n}_max`));
+        const mode = pwmMode(enable);
         const channel: PwmChannel = {
           id,
           label: `pwm${n}`,
-          percent: Math.round((raw / 255) * 100),
+          percent: dutyPercent(raw, scale),
           mode,
         };
         // Boards wire pwm<n> to fan<n>; surface the RPM next to its control.
         const rpm = rpmByIndex.get(n);
         if (rpm !== undefined) channel.rpm = rpm;
         pwms.push(channel);
-        pwm.set(id, { file: `${chip.dir}/${file}`, ...(enableFile ? { enableFile } : {}), raw, mode });
+        pwm.set(id, { file: `${chip.dir}/${file}`, ...(enableFile ? { enableFile } : {}), raw, mode, scale });
       }
     }
 
@@ -421,7 +445,7 @@ export async function applyCooling(): Promise<void> {
     const target = targetPercent(control, s.tempC.get(control.sensorId), s.critC.get(control.sensorId));
     if (target === null) continue; // auto / sensor gone → released below
     active.add(control.pwmId);
-    const raw = Math.round((target / 100) * 255);
+    const raw = dutyRaw(target, entry.scale);
     // A board that refuses software fan control on one channel must not take the
     // whole pass — or the save that triggered it — down with it.
     try {
@@ -431,7 +455,7 @@ export async function applyCooling(): Promise<void> {
       }
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.error(`[proxsyno] cooling: ${control.pwmId} rejected ${raw}/255:`, err);
+      console.error(`[proxsyno] cooling: ${control.pwmId} rejected ${raw}/${entry.scale}:`, err);
     }
   }
 
