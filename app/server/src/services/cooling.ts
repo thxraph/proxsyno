@@ -277,6 +277,9 @@ export async function listCoolingIds(): Promise<{ pwmIds: string[]; sensorIds: s
 // ---------------------------------------------------------------------------
 
 function clampPct(n: number): number {
+  // A non-finite duty would reach sysfs as "NaN" and be rejected (EINVAL); a
+  // curve we can't evaluate means "we don't know" → full speed, as elsewhere.
+  if (!Number.isFinite(n)) return 100;
   return Math.max(0, Math.min(100, Math.round(n)));
 }
 
@@ -370,6 +373,23 @@ async function takeOver(id: string, entry: { enableFile?: string; mode: PwmMode 
   await fs.writeFile(entry.enableFile, "1");
 }
 
+/**
+ * Write a duty to a channel. A channel the board firmware still owns rejects the
+ * write (drivers answer EINVAL or EBUSY), which is what happens whenever our
+ * idea of its mode is stale — the firmware can take a channel back on its own,
+ * and the scan behind this pass is already a few milliseconds old. Re-assert
+ * manual once and retry before giving up on the channel.
+ */
+async function writeDuty(file: string, raw: number, enableFile?: string): Promise<void> {
+  try {
+    await fs.writeFile(file, String(raw));
+  } catch (err) {
+    if (!enableFile) throw err;
+    await fs.writeFile(enableFile, "1");
+    await fs.writeFile(file, String(raw));
+  }
+}
+
 /** Hand a channel back to the board firmware. Synchronous so it can run at exit. */
 function release(id: string): void {
   const saved = takenOver.get(id);
@@ -401,10 +421,17 @@ export async function applyCooling(): Promise<void> {
     const target = targetPercent(control, s.tempC.get(control.sensorId), s.critC.get(control.sensorId));
     if (target === null) continue; // auto / sensor gone → released below
     active.add(control.pwmId);
-    await takeOver(control.pwmId, entry);
     const raw = Math.round((target / 100) * 255);
-    if (Math.abs(raw - entry.raw) >= PWM_DEADBAND || entry.mode !== "manual") {
-      await fs.writeFile(entry.file, String(raw));
+    // A board that refuses software fan control on one channel must not take the
+    // whole pass — or the save that triggered it — down with it.
+    try {
+      await takeOver(control.pwmId, entry);
+      if (Math.abs(raw - entry.raw) >= PWM_DEADBAND || entry.mode !== "manual") {
+        await writeDuty(entry.file, raw, entry.enableFile);
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[proxsyno] cooling: ${control.pwmId} rejected ${raw}/255:`, err);
     }
   }
 
