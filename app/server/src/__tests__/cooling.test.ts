@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { curvePercent, dutyPercent, dutyRaw, targetPercent } from "../services/cooling.js";
+import {
+  curvePercent,
+  dutyPercent,
+  dutyRaw,
+  isReliableTemp,
+  reportsTemperature,
+  targetPercent,
+} from "../services/cooling.js";
 import type { FanControl } from "../services/cooling.js";
 
 const RAMP = [
@@ -55,6 +62,31 @@ describe("curvePercent", () => {
       { tempC: 60, percent: 100 },
     ];
     expect(curvePercent(points, 50)).toBe(90);
+  });
+});
+
+describe("isReliableTemp", () => {
+  it("trusts an ordinary board sensor", () => {
+    expect(isReliableTemp("nct6776", true, 45)).toBe(true);
+    expect(isReliableTemp("it8772", false, 38)).toBe(true);
+  });
+
+  it("rejects pre-Zen k10temp, which reports Tctl and not a temperature", () => {
+    expect(isReliableTemp("k10temp", false, 45)).toBe(false);
+    expect(reportsTemperature("k10temp", false)).toBe(false);
+  });
+
+  it("trusts a labelled k10temp sensor (Zen reports Tdie/Tccd)", () => {
+    expect(isReliableTemp("k10temp", true, 45)).toBe(true);
+    expect(reportsTemperature("k10temp", true)).toBe(true);
+  });
+
+  it("rejects a reading colder than anything powered can be", () => {
+    expect(isReliableTemp("radeon", false, 9)).toBe(false);
+    // ...but a cold reading never blocks it as a curve source (it would flap).
+    expect(reportsTemperature("radeon", false)).toBe(true);
+    expect(isReliableTemp("nct6776", true, 14.9)).toBe(false);
+    expect(isReliableTemp("nct6776", true, 15)).toBe(true);
   });
 });
 

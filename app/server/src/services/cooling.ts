@@ -28,6 +28,10 @@ const HWMON = "/sys/class/hwmon";
 const TEMP_MIN_C = 0;
 const TEMP_MAX_C = 150;
 
+// Below this, a powered component isn't reporting its temperature — it's sitting
+// on a sensor's floor. Colder than a cold room, so real readings don't trip it.
+const TEMP_PLAUSIBLE_MIN_C = 15;
+
 /** Raw-PWM deadband: don't rewrite the duty for a few raw steps (avoids churn). */
 const PWM_DEADBAND = 3;
 
@@ -39,6 +43,10 @@ export interface TempSensor {
   tempC: number;
   /** Manufacturer critical threshold, when the chip reports a plausible one. */
   critC?: number;
+  /** False when the reading can't be taken at face value (`isReliableTemp`). */
+  reliable: boolean;
+  /** Whether a fan curve may be driven by it (`reportsTemperature`). */
+  curveSource: boolean;
 }
 
 export interface FanReading {
@@ -111,6 +119,33 @@ const DEFAULT_CONFIG: CoolingConfig = { controls: [] };
 // ---------------------------------------------------------------------------
 // Discovery
 // ---------------------------------------------------------------------------
+
+/**
+ * Whether the driver reports a temperature at all. Pre-Zen `k10temp` (family
+ * 10h-16h) doesn't: it reports Tctl, which the kernel documents as a control
+ * value on an arbitrary scale, and which drifts below ambient at idle. Zen
+ * labels its sensors (`Tctl`, `Tdie`, `Tccd1`), so an *unlabelled* k10temp
+ * sensor is the non-physical one.
+ *
+ * This is a property of the driver, not of the current reading, so it can't
+ * flip between scans — which is what makes it safe to gate curve sources on.
+ */
+export function reportsTemperature(chipName: string, hasLabel: boolean): boolean {
+  return !(chipName === "k10temp" && !hasLabel);
+}
+
+/**
+ * Whether a reading can be taken at face value *right now*: a real temperature
+ * source, reading something a powered component could plausibly be. Chips whose
+ * thermal register the driver reads badly sit near a floor (a Trinity radeon
+ * iGPU reads 9-16 °C while the package is at 50 °C), so a reading colder than a
+ * cold room is a floor, not a temperature. Drives the UI's warning tag only —
+ * unlike `reportsTemperature` this tracks the live value, so a sensor hovering
+ * at the threshold would flap if a curve's validity depended on it.
+ */
+export function isReliableTemp(chipName: string, hasLabel: boolean, tempC: number): boolean {
+  return reportsTemperature(chipName, hasLabel) && tempC >= TEMP_PLAUSIBLE_MIN_C;
+}
 
 /** hwmon chip names are short and tame; keep ids to a strict charset anyway. */
 function sanitize(name: string): string {
@@ -226,8 +261,15 @@ async function scan(): Promise<Scan> {
         if (c <= TEMP_MIN_C || c >= TEMP_MAX_C) continue; // disabled / unwired
         const n = temp[1]!;
         const id = `${chip.id}/temp${n}`;
-        const label = (await readText(`${chip.dir}/temp${n}_label`)) || `temp${n}`;
-        const sensor: TempSensor = { id, label, tempC: Math.round(c * 10) / 10 };
+        const rawLabel = await readText(`${chip.dir}/temp${n}_label`);
+        const rounded = Math.round(c * 10) / 10;
+        const sensor: TempSensor = {
+          id,
+          label: rawLabel || `temp${n}`,
+          tempC: rounded,
+          reliable: isReliableTemp(chip.name, !!rawLabel, rounded),
+          curveSource: reportsTemperature(chip.name, !!rawLabel),
+        };
         // crit is the vendor shutdown point; max is a softer "high". Either is
         // only useful as an emergency trigger when it looks sane.
         const critRaw =
@@ -297,10 +339,15 @@ export async function readCooling(): Promise<CoolingStatus> {
   return (await scan()).status;
 }
 
-/** Ids the API may reference, for validating a submitted config. */
+/**
+ * Ids the API may reference, for validating a submitted config. `sensorIds`
+ * lists only sensors a curve may be driven by — a source that isn't reporting a
+ * temperature would hold the fans down while the hardware actually heats up.
+ */
 export async function listCoolingIds(): Promise<{ pwmIds: string[]; sensorIds: string[] }> {
   const s = await scan();
-  return { pwmIds: [...s.pwm.keys()], sensorIds: [...s.tempC.keys()] };
+  const sensorIds = s.status.chips.flatMap((c) => c.temps.filter((t) => t.curveSource).map((t) => t.id));
+  return { pwmIds: [...s.pwm.keys()], sensorIds };
 }
 
 // ---------------------------------------------------------------------------

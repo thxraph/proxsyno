@@ -123,6 +123,7 @@ export default {
   coolingNoSensors:
     'Keine Temperatursensoren gefunden. Installieren Sie lm-sensors, führen Sie sensors-detect auf dem Host aus, damit der Treiber des Super-I/O-Chips geladen wird, und starten Sie proxsyno neu.',
   coolingCrit: 'krit. {temp}°C',
+  coolingSensorUnreliable: 'keine echte Temperatur',
   coolingFans: 'Lüfter',
   coolingNoFans:
     'Keine steuerbaren Lüfteranschlüsse gefunden. Nur Boards, deren Super-I/O-Chip einen hwmon-Treiber hat (z. B. nct6775), bieten PWM-Steuerung.',

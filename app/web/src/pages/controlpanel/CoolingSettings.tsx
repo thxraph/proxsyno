@@ -86,6 +86,9 @@ export function CoolingSettings() {
       ),
     [statusQ.data],
   );
+  // Only a real temperature source may drive a curve — the server enforces the
+  // same rule, so offering the others here would just produce a 400 on save.
+  const curveSensors = useMemo(() => sensors.filter((s) => s.curveSource), [sensors]);
 
   if (statusQ.data && configQ.data && draft === null) {
     const stored = new Map(configQ.data.controls.map((c) => [c.pwmId, c]));
@@ -95,7 +98,7 @@ export function CoolingSettings() {
         pwmId: ch.id,
         mode: 'auto',
         percent: ch.percent,
-        sensorId: sensors[0]?.id ?? '',
+        sensorId: curveSensors[0]?.id ?? '',
         points: DEFAULT_CURVE,
       };
     }
@@ -170,13 +173,27 @@ export function CoolingSettings() {
                 <p className="truncate text-[10px] font-medium uppercase tracking-wide text-zinc-500">
                   {s.label}
                 </p>
-                <p className={cx('mt-0.5 text-xl font-semibold tabular-nums', tempTone(s.tempC, s.critC))}>
+                <p
+                  className={cx(
+                    'mt-0.5 text-xl font-semibold tabular-nums',
+                    s.reliable ? tempTone(s.tempC, s.critC) : 'text-zinc-500',
+                  )}
+                >
                   {s.tempC.toFixed(1)}°C
                 </p>
-                <p className="truncate text-[11px] text-zinc-500">
-                  {s.chip}
-                  {s.critC !== undefined ? ` · ${t('controlpanel.coolingCrit', { temp: s.critC })}` : ''}
-                </p>
+                {s.reliable ? (
+                  <p className="truncate text-[11px] text-zinc-500">
+                    {s.chip}
+                    {s.critC !== undefined ? ` · ${t('controlpanel.coolingCrit', { temp: s.critC })}` : ''}
+                  </p>
+                ) : (
+                  <p className="truncate text-[11px] text-zinc-500">
+                    {s.chip}
+                    <Badge tone="warning" className="ml-1.5">
+                      {t('controlpanel.coolingSensorUnreliable')}
+                    </Badge>
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -199,7 +216,7 @@ export function CoolingSettings() {
                 key={ch.id}
                 channel={ch}
                 control={draft?.[ch.id]}
-                sensors={sensors}
+                sensors={curveSensors}
                 onChange={(patch) => update(ch.id, patch)}
               />
             ))}
@@ -311,6 +328,7 @@ function FanRow({
               {sensors.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label} ({s.chip})
+                  {s.reliable ? '' : ` — ${t('controlpanel.coolingSensorUnreliable')}`}
                 </option>
               ))}
             </select>

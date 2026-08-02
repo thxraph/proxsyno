@@ -280,8 +280,10 @@ systemRouter.put(
         throw ApiError.badRequest(`Unknown fan channel: ${c.pwmId}`);
       }
       if (c.mode === "curve") {
+        // Unknown, or known but not reporting a usable temperature (see
+        // isReliableTemp) — either way it must not end up driving a fan.
         if (!sensorIds.includes(c.sensorId)) {
-          throw ApiError.badRequest(`Unknown temperature sensor: ${c.sensorId}`);
+          throw ApiError.badRequest(`Unusable temperature sensor: ${c.sensorId}`);
         }
         if (c.points.length < 2) {
           throw ApiError.badRequest("A fan curve needs at least two points");

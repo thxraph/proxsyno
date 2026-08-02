@@ -50,6 +50,8 @@ const coolingStatus = z
             label: z.string(),
             tempC: z.number(),
             critC: z.number().optional(),
+            reliable: z.boolean(),
+            curveSource: z.boolean(),
           }),
         ),
         fans: z.array(z.object({ id: z.string(), label: z.string(), rpm: z.number() })),

@@ -123,6 +123,7 @@ export default {
   coolingNoSensors:
     'No se han encontrado sensores de temperatura. Instala lm-sensors y ejecuta sensors-detect en el host para cargar el controlador del chip Super-I/O, y reinicia proxsyno.',
   coolingCrit: 'crít. {temp}°C',
+  coolingSensorUnreliable: 'no es una temperatura real',
   coolingFans: 'Ventiladores',
   coolingNoFans:
     'No se han encontrado conectores de ventilador controlables. Solo las placas cuyo chip Super-I/O tiene controlador hwmon (p. ej. nct6775) permiten control PWM.',

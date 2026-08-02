@@ -171,6 +171,10 @@ export interface TempSensor {
   label: string;
   tempC: number;
   critC?: number;
+  /** False when the reading can't be taken at face value (see SPEC). */
+  reliable: boolean;
+  /** Whether a fan curve may be driven by it (see SPEC). */
+  curveSource: boolean;
 }
 
 export interface FanReading {
