@@ -15,6 +15,7 @@
 import { promises as fs } from "node:fs";
 import { readCooling } from "./cooling.js";
 import { run, CommandError, CommandNotFoundError } from "../util/exec.js";
+import { resetCpuTempSensor } from "./system.js";
 
 /** systemd reads every *.conf here at boot and modprobes what it finds. */
 const MODULES_LOAD_FILE = "/etc/modules-load.d/proxsyno-cooling.conf";
@@ -95,6 +96,9 @@ export async function detectFanController(): Promise<DetectResult> {
     const chip = loaded ? await fanChip() : null;
     if (chip) {
       const persisted = await persist(module);
+      // The new chip may carry a better CPU sensor than whatever was resolved
+      // when the service started (a Super-I/O CPUTIN on a board that had none).
+      resetCpuTempSensor();
       return { status: "detected", module, chip, persisted, tried };
     }
     await unloadSince(before);

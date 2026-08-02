@@ -60,10 +60,13 @@ async function readMemInfoKb(): Promise<{ totalKb: number; freeKb: number; usedK
  * CPU temperature from sysfs (no exec). Resolves a single temp file once, then
  * reads it per sample. Cached: `undefined` = unresolved, `null` = none found.
  *
- * Sensor choice is scored by label so it generalizes across platforms: on-die
- * readings (coretemp "Package id", k10temp "Tdie"/"Tctl", "Core N") win, then a
- * Super-I/O CPU header ("CPUTIN") — which on older AMD boards is the accurate
- * value, since bare k10temp there reports an unreliable offset — then an
+ * Sensor choice is scored by label so it generalizes across platforms. The
+ * package reading wins (coretemp "Package id", k10temp "Tdie"), then "Tctl"
+ * (Tdie plus a vendor offset — equal to Tdie on everything but Threadripper),
+ * then "Tccd<n>": that is one core-complex die, which runs hotter than the
+ * package and is not what a CPU temperature normally means. Per-core readings
+ * come next, then a Super-I/O CPU header ("CPUTIN") — the best available on
+ * older AMD boards, where bare k10temp reports a non-physical offset — then an
  * unlabeled reading from a known CPU chip, then the cpu/x86_pkg thermal zone.
  */
 let cpuTempPath: string | null | undefined;
@@ -71,14 +74,24 @@ let cpuTempPath: string | null | undefined;
 const CPU_CHIPS = new Set(["coretemp", "k10temp", "zenpower", "cpu_thermal"]);
 
 /** Higher = better CPU-temperature candidate; 0 = not a CPU sensor. */
-function scoreCpuSensor(label: string, chip: string): number {
+export function scoreCpuSensor(label: string, chip: string): number {
   const l = label.toLowerCase();
-  if (/package id|tdie|tccd/.test(l)) return 100; // on-die package
-  if (/tctl/.test(l)) return 90;
+  if (/package id|tdie/.test(l)) return 100; // on-die package
+  if (/tctl/.test(l)) return 90; // = Tdie + offset
+  if (/tccd/.test(l)) return 85; // one CCD, hotter than the package
   if (/^core\s*\d+/.test(l)) return 80;
   if (/cputin|cpu/.test(l)) return 70; // Super-I/O CPU header (e.g. nct6776 CPUTIN)
   if (label === "" && CPU_CHIPS.has(chip)) return 50; // bare k10temp/coretemp input
   return 0;
+}
+
+/**
+ * Forget the resolved sensor. The path is picked once and reused, so loading a
+ * driver mid-run (the fan-controller autodetect does exactly that) would
+ * otherwise keep the old, worse sensor until the service restarts.
+ */
+export function resetCpuTempSensor(): void {
+  cpuTempPath = undefined;
 }
 
 async function resolveCpuTempPath(): Promise<string | null> {
