@@ -130,6 +130,10 @@ export const config = {
   // LB/OB, or a single garbled poll) that would otherwise trigger a spurious
   // shutdown. Must span ≥1 poll interval so it needs ≥2 consecutive readings.
   upsShutdownConfirmSec: envInt("UPS_SHUTDOWN_CONFIRM_SEC", 30),
+  // Fan curves / manual fan speeds (hwmon PWM channels). Applied by a background
+  // controller that re-evaluates every COOLING_INTERVAL_SEC seconds.
+  coolingConfigPath: envStr("COOLING_CONFIG", "/etc/proxsyno/cooling.json"),
+  coolingIntervalSec: envInt("COOLING_INTERVAL_SEC", 5),
   selftestStatePath: envStr("SELFTEST_STATE", "/etc/proxsyno/selftests.json"),
   notificationsSettingsPath: envStr("NOTIFY_SETTINGS", "/etc/proxsyno/notifications.json"),
   notificationsStatePath: envStr("NOTIFY_STATE", "/etc/proxsyno/notifications-state.json"),

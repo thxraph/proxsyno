@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { registry, secured, json, jsonRes } from "../registry.js";
 import { jobStatus, scheduled, started } from "./common.js";
-import { upsPolicySchema, apcupsdConfigSchema } from "../../routes/system.js";
+import { upsPolicySchema, apcupsdConfigSchema, coolingConfigSchema } from "../../routes/system.js";
 
 const okStatus = z.object({ status: z.string(), version: z.string() });
 
@@ -36,6 +36,38 @@ const upsStatus = z
 
 const upsPolicy = upsPolicySchema.openapi("UpsPolicy");
 const apcupsdConfig = apcupsdConfigSchema.openapi("ApcupsdConfig");
+
+const coolingStatus = z
+  .object({
+    available: z.boolean(),
+    chips: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        temps: z.array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            tempC: z.number(),
+            critC: z.number().optional(),
+          }),
+        ),
+        fans: z.array(z.object({ id: z.string(), label: z.string(), rpm: z.number() })),
+        pwms: z.array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            percent: z.number(),
+            mode: z.enum(["manual", "firmware", "full"]),
+            rpm: z.number().optional(),
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi("CoolingStatus");
+
+const coolingConfig = coolingConfigSchema.openapi("CoolingConfig");
 
 registry.registerPath({
   method: "get",
@@ -94,6 +126,35 @@ registry.registerPath({
   security: secured,
   request: { body: json(apcupsdConfigSchema) },
   responses: { 200: jsonRes(apcupsdConfig), 403: { description: "Read-only (viewer)" } },
+});
+registry.registerPath({
+  method: "get",
+  path: "/system/cooling",
+  tags: ["system"],
+  summary: "Live hwmon temperatures, fan RPMs and PWM channels",
+  security: secured,
+  responses: { 200: jsonRes(coolingStatus) },
+});
+registry.registerPath({
+  method: "get",
+  path: "/system/cooling/config",
+  tags: ["system"],
+  summary: "Persisted fan modes / curves (applied by the background controller)",
+  security: secured,
+  responses: { 200: jsonRes(coolingConfig) },
+});
+registry.registerPath({
+  method: "put",
+  path: "/system/cooling/config",
+  tags: ["system"],
+  summary: "Update the fan modes / curves (validated against the host's hwmon channels)",
+  security: secured,
+  request: { body: json(coolingConfigSchema) },
+  responses: {
+    200: jsonRes(coolingConfig),
+    400: { description: "Unknown fan channel/sensor, or a curve with <2 points" },
+    403: { description: "Read-only (viewer)" },
+  },
 });
 registry.registerPath({
   method: "post",

@@ -114,4 +114,34 @@ export default {
   linuxStep1: 'Other Locations → Connect to Server',
   rcloneStep1: 'rclone config → new remote → webdav',
   rcloneStep3: 'vendor = other, set user/pass',
+
+  // Cooling (temperatures & fan control)
+  tileCoolingDesc: 'Temperatures & fan curves',
+  coolingTitle: 'Cooling',
+  coolingDescription: 'Host temperatures and PWM fan control',
+  coolingTemperatures: 'Temperatures',
+  coolingNoSensors:
+    'No temperature sensors found. Install lm-sensors and run sensors-detect on the host so the Super-I/O chip driver is loaded, then restart proxsyno.',
+  coolingCrit: 'crit {temp}°C',
+  coolingFans: 'Fans',
+  coolingNoFans:
+    'No controllable fan headers found. Only boards whose Super-I/O chip has an hwmon driver (e.g. nct6775) expose PWM control.',
+  coolingNote:
+    'Auto leaves the fan to the board firmware. Manual holds a fixed speed. Curve ramps the speed from a temperature sensor. proxsyno hands every fan back to the firmware when the service stops, and forces 100% if a sensor reaches its critical temperature.',
+  coolingModeAuto: 'Auto',
+  coolingModeManual: 'Manual',
+  coolingModeCurve: 'Curve',
+  coolingDriverProxsyno: 'Software controlled',
+  coolingDriverFirmware: 'Firmware controlled',
+  coolingDriverFull: 'Full speed',
+  coolingDuty: 'Duty {percent}%',
+  coolingRpm: '{rpm} RPM',
+  coolingNotSpinning: 'not spinning',
+  coolingManualSpeed: 'Fan speed',
+  coolingSensor: 'Temperature source',
+  coolingTemp: 'Temp °C',
+  coolingSpeed: 'Speed %',
+  coolingAddPoint: 'Add point',
+  coolingRemovePoint: 'Remove point',
+  coolingNow: 'Now {temp}°C → {percent}%',
 };

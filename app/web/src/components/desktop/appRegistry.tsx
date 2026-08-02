@@ -8,6 +8,7 @@ import {
   Container,
   Cpu,
   Download,
+  Fan,
   FolderOpen,
   Cloud,
   HardDrive,
@@ -72,6 +73,9 @@ const ControlPanel = lazy(() =>
 );
 const UpsSettings = lazy(() =>
   import('../../pages/controlpanel/UpsSettings').then((m) => ({ default: m.UpsSettings })),
+);
+const CoolingSettings = lazy(() =>
+  import('../../pages/controlpanel/CoolingSettings').then((m) => ({ default: m.CoolingSettings })),
 );
 const WebdavSettings = lazy(() =>
   import('../../pages/controlpanel/WebdavSettings').then((m) => ({ default: m.WebdavSettings })),
@@ -140,6 +144,13 @@ export const APPS: AppDef[] = [
     icon: BatteryCharging,
     component: UpsSettings,
     defaultSize: { w: 760, h: 640 },
+    hidden: true,
+  },
+  {
+    key: 'cooling',
+    icon: Fan,
+    component: CoolingSettings,
+    defaultSize: { w: 860, h: 700 },
     hidden: true,
   },
   {

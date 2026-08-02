@@ -21,6 +21,14 @@ import {
   type UpsPolicy,
   type ApcupsdConfig,
 } from "../services/ups.js";
+import {
+  readCooling,
+  listCoolingIds,
+  getCoolingConfig,
+  saveCoolingConfig,
+  applyCooling,
+  type CoolingConfig,
+} from "../services/cooling.js";
 import { rebootHost, shutdownHost } from "../services/hostpower.js";
 import {
   streamConfigExport,
@@ -219,6 +227,71 @@ systemRouter.put(
       throw ApiError.badRequest("A device address is required for network/SNMP connections");
     }
     res.json(await saveApcupsdConfig(body));
+  }),
+);
+
+// GET /api/system/cooling → live hwmon temperatures, fan RPMs and PWM channels.
+systemRouter.get(
+  "/cooling",
+  asyncHandler(async (_req, res) => {
+    res.json(await readCooling());
+  }),
+);
+
+// GET /api/system/cooling/config → persisted fan modes / curves.
+systemRouter.get(
+  "/cooling/config",
+  asyncHandler(async (_req, res) => {
+    res.json(await getCoolingConfig());
+  }),
+);
+
+// PUT /api/system/cooling/config { controls: [...] }
+// Every id is checked against the host's actual hwmon channels, so a client
+// string can never reach the filesystem as a path.
+const idSchema = z.string().regex(/^[a-z0-9_-]{1,32}\/(pwm|temp)\d{1,3}$/, "Invalid sensor id");
+export const coolingConfigSchema = z.object({
+  controls: z
+    .array(
+      z.object({
+        pwmId: idSchema,
+        mode: z.enum(["auto", "manual", "curve"]),
+        percent: z.number().int().min(0).max(100),
+        sensorId: z.union([idSchema, z.literal("")]),
+        points: z
+          .array(
+            z.object({
+              tempC: z.number().int().min(0).max(120),
+              percent: z.number().int().min(0).max(100),
+            }),
+          )
+          .max(8),
+      }),
+    )
+    .max(16),
+});
+systemRouter.put(
+  "/cooling/config",
+  asyncHandler(async (req, res) => {
+    const body: CoolingConfig = coolingConfigSchema.parse(req.body);
+    const { pwmIds, sensorIds } = await listCoolingIds();
+    for (const c of body.controls) {
+      if (!pwmIds.includes(c.pwmId)) {
+        throw ApiError.badRequest(`Unknown fan channel: ${c.pwmId}`);
+      }
+      if (c.mode === "curve") {
+        if (!sensorIds.includes(c.sensorId)) {
+          throw ApiError.badRequest(`Unknown temperature sensor: ${c.sensorId}`);
+        }
+        if (c.points.length < 2) {
+          throw ApiError.badRequest("A fan curve needs at least two points");
+        }
+      }
+    }
+    const saved = await saveCoolingConfig(body);
+    // Apply immediately rather than waiting for the next controller tick.
+    await applyCooling();
+    res.json(saved);
   }),
 );
 

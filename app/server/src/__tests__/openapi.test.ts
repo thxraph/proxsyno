@@ -17,6 +17,8 @@ describe("OpenAPI document", () => {
       "/auth/2fa/enable",
       "/system/version",
       "/system/ups/policy",
+      "/system/cooling",
+      "/system/cooling/config",
       "/system/power/reboot",
       "/system/metrics",
       "/shares/smb/{name}",

@@ -114,4 +114,34 @@ export default {
   linuxStep1: 'Autres emplacements → Se connecter au serveur',
   rcloneStep1: 'rclone config → new remote → webdav',
   rcloneStep3: 'vendor = other, set user/pass',
+
+  // Refroidissement (températures & contrôle des ventilateurs)
+  tileCoolingDesc: 'Températures & courbes de ventilation',
+  coolingTitle: 'Refroidissement',
+  coolingDescription: 'Températures de l’hôte et contrôle PWM des ventilateurs',
+  coolingTemperatures: 'Températures',
+  coolingNoSensors:
+    'Aucun capteur de température trouvé. Installez lm-sensors et lancez sensors-detect sur l’hôte pour charger le pilote de la puce Super-I/O, puis redémarrez proxsyno.',
+  coolingCrit: 'crit. {temp}°C',
+  coolingFans: 'Ventilateurs',
+  coolingNoFans:
+    'Aucun connecteur de ventilateur contrôlable trouvé. Seules les cartes dont la puce Super-I/O dispose d’un pilote hwmon (par ex. nct6775) exposent le contrôle PWM.',
+  coolingNote:
+    'Auto laisse le ventilateur au firmware de la carte. Manuel maintient une vitesse fixe. Courbe module la vitesse selon un capteur de température. proxsyno rend chaque ventilateur au firmware à l’arrêt du service et force 100 % si un capteur atteint sa température critique.',
+  coolingModeAuto: 'Auto',
+  coolingModeManual: 'Manuel',
+  coolingModeCurve: 'Courbe',
+  coolingDriverProxsyno: 'Contrôlé par logiciel',
+  coolingDriverFirmware: 'Contrôlé par firmware',
+  coolingDriverFull: 'Vitesse maximale',
+  coolingDuty: 'Puissance {percent}%',
+  coolingRpm: '{rpm} RPM',
+  coolingNotSpinning: 'à l’arrêt',
+  coolingManualSpeed: 'Vitesse du ventilateur',
+  coolingSensor: 'Source de température',
+  coolingTemp: 'Temp °C',
+  coolingSpeed: 'Vitesse %',
+  coolingAddPoint: 'Ajouter un point',
+  coolingRemovePoint: 'Supprimer le point',
+  coolingNow: 'Actuel {temp}°C → {percent}%',
 };

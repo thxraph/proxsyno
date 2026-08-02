@@ -10,6 +10,7 @@ export default {
   shares: 'Shares',
   users: 'Users',
   security: 'Security',
+  cooling: 'Cooling',
   ups: 'Power & UPS',
   webdav: 'WebDAV',
   language: 'Language',

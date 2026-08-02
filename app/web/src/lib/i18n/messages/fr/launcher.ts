@@ -5,6 +5,7 @@ export default {
   shares: 'Partages',
   users: 'Utilisateurs',
   security: 'Sécurité',
+  cooling: 'Refroidissement',
   ups: 'Alimentation et onduleur',
   webdav: 'WebDAV',
   language: 'Langue',

@@ -1,0 +1,87 @@
+import { describe, it, expect } from "vitest";
+import { curvePercent, targetPercent } from "../services/cooling.js";
+import type { FanControl } from "../services/cooling.js";
+
+const RAMP = [
+  { tempC: 30, percent: 20 },
+  { tempC: 50, percent: 50 },
+  { tempC: 70, percent: 100 },
+];
+
+function control(overrides: Partial<FanControl>): FanControl {
+  return {
+    pwmId: "nct6776/pwm2",
+    mode: "curve",
+    percent: 50,
+    sensorId: "nct6776/temp2",
+    points: RAMP,
+    ...overrides,
+  };
+}
+
+describe("curvePercent", () => {
+  it("is flat below the first point", () => {
+    expect(curvePercent(RAMP, 10)).toBe(20);
+    expect(curvePercent(RAMP, 30)).toBe(20);
+  });
+
+  it("is flat above the last point", () => {
+    expect(curvePercent(RAMP, 70)).toBe(100);
+    expect(curvePercent(RAMP, 95)).toBe(100);
+  });
+
+  it("interpolates linearly between points", () => {
+    expect(curvePercent(RAMP, 40)).toBe(35);
+    expect(curvePercent(RAMP, 60)).toBe(75);
+  });
+
+  it("sorts unordered points before interpolating", () => {
+    expect(curvePercent([...RAMP].reverse(), 40)).toBe(35);
+  });
+
+  it("runs the fan full speed when the curve is empty", () => {
+    expect(curvePercent([], 40)).toBe(100);
+  });
+
+  it("takes the later point when two share a temperature", () => {
+    const points = [
+      { tempC: 30, percent: 20 },
+      { tempC: 50, percent: 40 },
+      { tempC: 50, percent: 90 },
+      { tempC: 60, percent: 100 },
+    ];
+    expect(curvePercent(points, 50)).toBe(90);
+  });
+});
+
+describe("targetPercent", () => {
+  it("releases the channel in auto mode", () => {
+    expect(targetPercent(control({ mode: "auto" }), 45, 90)).toBeNull();
+  });
+
+  it("holds a fixed duty in manual mode, ignoring the sensor", () => {
+    expect(targetPercent(control({ mode: "manual", percent: 65 }), 95, 90)).toBe(65);
+  });
+
+  it("clamps an out-of-range manual duty", () => {
+    expect(targetPercent(control({ mode: "manual", percent: 140 }), 40, 90)).toBe(100);
+    expect(targetPercent(control({ mode: "manual", percent: -5 }), 40, 90)).toBe(0);
+  });
+
+  it("follows the curve in curve mode", () => {
+    expect(targetPercent(control({}), 40, 90)).toBe(35);
+  });
+
+  it("forces full speed at or above the critical temperature", () => {
+    expect(targetPercent(control({ points: [{ tempC: 20, percent: 10 }] }), 90, 90)).toBe(100);
+    expect(targetPercent(control({ points: [{ tempC: 20, percent: 10 }] }), 91, 90)).toBe(100);
+  });
+
+  it("releases the channel when the curve's sensor has disappeared", () => {
+    expect(targetPercent(control({}), undefined, 90)).toBeNull();
+  });
+
+  it("still follows the curve when the chip reports no critical temperature", () => {
+    expect(targetPercent(control({}), 60, undefined)).toBe(75);
+  });
+});

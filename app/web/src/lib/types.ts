@@ -165,6 +165,62 @@ export interface UpsPolicy {
   minBatteryPct: number;
 }
 
+// Cooling: hwmon temperatures / fan speeds and the PWM fan-control config.
+export interface TempSensor {
+  id: string;
+  label: string;
+  tempC: number;
+  critC?: number;
+}
+
+export interface FanReading {
+  id: string;
+  label: string;
+  rpm: number;
+}
+
+export type PwmMode = 'manual' | 'firmware' | 'full';
+
+export interface PwmChannel {
+  id: string;
+  label: string;
+  percent: number;
+  mode: PwmMode;
+  rpm?: number;
+}
+
+export interface CoolingChip {
+  id: string;
+  name: string;
+  temps: TempSensor[];
+  fans: FanReading[];
+  pwms: PwmChannel[];
+}
+
+export interface CoolingStatus {
+  available: boolean;
+  chips: CoolingChip[];
+}
+
+export type FanMode = 'auto' | 'manual' | 'curve';
+
+export interface CurvePoint {
+  tempC: number;
+  percent: number;
+}
+
+export interface FanControl {
+  pwmId: string;
+  mode: FanMode;
+  percent: number;
+  sensorId: string;
+  points: CurvePoint[];
+}
+
+export interface CoolingConfig {
+  controls: FanControl[];
+}
+
 // apcupsd's own connection + shutdown config, read/written in /etc/apcupsd/apcupsd.conf.
 export type ApcupsdConnectionType = 'usb' | 'net' | 'snmp';
 export interface ApcupsdConfig {

@@ -114,4 +114,34 @@ export default {
   linuxStep1: 'Andere Orte → Mit Server verbinden',
   rcloneStep1: 'rclone config → new remote → webdav',
   rcloneStep3: 'vendor = other, set user/pass',
+
+  // Kühlung (Temperaturen & Lüftersteuerung)
+  tileCoolingDesc: 'Temperaturen & Lüfterkurven',
+  coolingTitle: 'Kühlung',
+  coolingDescription: 'Host-Temperaturen und PWM-Lüftersteuerung',
+  coolingTemperatures: 'Temperaturen',
+  coolingNoSensors:
+    'Keine Temperatursensoren gefunden. Installieren Sie lm-sensors, führen Sie sensors-detect auf dem Host aus, damit der Treiber des Super-I/O-Chips geladen wird, und starten Sie proxsyno neu.',
+  coolingCrit: 'krit. {temp}°C',
+  coolingFans: 'Lüfter',
+  coolingNoFans:
+    'Keine steuerbaren Lüfteranschlüsse gefunden. Nur Boards, deren Super-I/O-Chip einen hwmon-Treiber hat (z. B. nct6775), bieten PWM-Steuerung.',
+  coolingNote:
+    'Auto überlässt den Lüfter der Board-Firmware. Manuell hält eine feste Drehzahl. Kurve regelt die Drehzahl anhand eines Temperatursensors. proxsyno gibt jeden Lüfter an die Firmware zurück, wenn der Dienst stoppt, und erzwingt 100 %, sobald ein Sensor seine kritische Temperatur erreicht.',
+  coolingModeAuto: 'Auto',
+  coolingModeManual: 'Manuell',
+  coolingModeCurve: 'Kurve',
+  coolingDriverProxsyno: 'Softwaregesteuert',
+  coolingDriverFirmware: 'Firmwaregesteuert',
+  coolingDriverFull: 'Volle Drehzahl',
+  coolingDuty: 'Leistung {percent}%',
+  coolingRpm: '{rpm} RPM',
+  coolingNotSpinning: 'dreht nicht',
+  coolingManualSpeed: 'Lüfterdrehzahl',
+  coolingSensor: 'Temperaturquelle',
+  coolingTemp: 'Temp °C',
+  coolingSpeed: 'Drehzahl %',
+  coolingAddPoint: 'Punkt hinzufügen',
+  coolingRemovePoint: 'Punkt entfernen',
+  coolingNow: 'Jetzt {temp}°C → {percent}%',
 };
