@@ -10,6 +10,7 @@
  * design. Only authenticated admins can set them (same trust level as the env).
  */
 import { promises as fs } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { config } from "../config.js";
 import { withLock } from "../util/asyncLock.js";
@@ -18,6 +19,7 @@ import { listBlockDevices, listRaidArrays, listZfsPools, getSmart } from "./stor
 import { getScrubStatus } from "./scrub.js";
 import { getSelfTestStatus } from "./smarttest.js";
 import { listBackupJobs } from "./backup.js";
+import { listPendingUpdates } from "./hostupdate.js";
 
 export type Severity = "info" | "warning" | "critical";
 
@@ -101,16 +103,32 @@ export async function saveSettings(settings: NotificationSettings): Promise<Noti
 // State (event log + active-alert set + read marker)
 // ---------------------------------------------------------------------------
 
+interface ActiveAlert {
+  /** first-seen ms */
+  ts: number;
+  /** the alert's title, so a resolution reads as prose and not as a raw key */
+  title: string;
+}
+
 interface NotifState {
   readTs: number;
-  active: Record<string, number>; // alert key → first-seen ms
+  active: Record<string, ActiveAlert>; // alert key → when it appeared
   log: Notification[];
+}
+
+/** Older state files stored just the first-seen timestamp per key. */
+function normalizeActive(raw: unknown): Record<string, ActiveAlert> {
+  const out: Record<string, ActiveAlert> = {};
+  for (const [key, v] of Object.entries((raw ?? {}) as Record<string, unknown>)) {
+    out[key] = typeof v === "number" ? { ts: v, title: key } : (v as ActiveAlert);
+  }
+  return out;
 }
 
 async function loadState(): Promise<NotifState> {
   try {
     const raw = JSON.parse(await fs.readFile(config.notificationsStatePath, "utf8")) as NotifState;
-    return { readTs: raw.readTs ?? 0, active: raw.active ?? {}, log: raw.log ?? [] };
+    return { readTs: raw.readTs ?? 0, active: normalizeActive(raw.active), log: raw.log ?? [] };
   } catch {
     return { readTs: 0, active: {}, log: [] };
   }
@@ -413,6 +431,40 @@ export async function gatherAlerts(settings: NotificationSettings): Promise<Aler
   }
 
   try {
+    const pending = await listPendingUpdates();
+    if (pending.length > 0) {
+      const security = pending.filter((p) => p.security);
+      // Key on the package SET, not just the count: a genuinely new package
+      // re-fires the alert, while the same updates sitting unapplied stay quiet.
+      const digest = createHash("sha256")
+        .update(
+          pending
+            .map((p) => p.name)
+            .sort()
+            .join("\n"),
+        )
+        .digest("hex")
+        .slice(0, 12);
+      const names = pending.map((p) => p.name);
+      const shown = names.slice(0, 8).join(", ");
+      push({
+        key: `hostupdate:${digest}`,
+        severity: security.length > 0 ? "warning" : "info",
+        source: "Updates",
+        title:
+          security.length > 0
+            ? `${pending.length} host updates available (${security.length} security)`
+            : `${pending.length} host updates available`,
+        message:
+          `Pending on this host: ${shown}${names.length > 8 ? `, +${names.length - 8} more` : ""}.` +
+          (security.length > 0 ? ` ${security.length} come from a security archive.` : ""),
+      });
+    }
+  } catch {
+    /* apt unavailable */
+  }
+
+  try {
     for (const job of await listBackupJobs()) {
       if (job.lastRun && !job.lastRun.ok) {
         push({
@@ -445,7 +497,7 @@ export async function runNotificationCheck(): Promise<void> {
     // Newly-appeared conditions → fire once.
     for (const a of alerts) {
       if (!(a.key in state.active)) {
-        state.active[a.key] = Date.now();
+        state.active[a.key] = { ts: Date.now(), title: a.title };
         const n = record(state, {
           severity: a.severity,
           source: a.source,
@@ -461,12 +513,13 @@ export async function runNotificationCheck(): Promise<void> {
     // Conditions that cleared → log a resolution (not dispatched).
     for (const key of Object.keys(state.active)) {
       if (!current.has(key)) {
+        const label = state.active[key]!.title;
         delete state.active[key];
         record(state, {
           severity: "info",
           source: "System",
-          title: `Resolved: ${key}`,
-          message: `The condition "${key}" has cleared.`,
+          title: `Resolved: ${label}`,
+          message: `The condition "${label}" has cleared.`,
         });
       }
     }
