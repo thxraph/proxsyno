@@ -191,14 +191,18 @@ See [`docs/architecture.md`](docs/architecture.md) for how the app is wired and
 
 ```bash
 sudo ./uninstall.sh          # removes the management layer; leaves data & VMs alone
-sudo ./uninstall.sh --purge  # …and also its config (incl. /etc/proxsyno)
+sudo ./uninstall.sh --purge  # …and also its config and app data
 ```
 
 This removes whichever path is installed: the proxsyno app (`proxsyno.service`,
 the scrub/self-test/backup/report timers it created, `/etc/pam.d/proxsyno`,
-`/opt/proxsyno`) and Cockpit + its plugins. `/etc/proxsyno` (settings, TLS cert,
-JWT secret) is kept unless you pass `--purge`. Your data, RAID, users, SMB
-shares in `smb.conf`, and NFS exports are never touched.
+`/etc/modules-load.d/proxsyno-cooling.conf`, `/opt/proxsyno`) and Cockpit + its
+plugins. With `--purge` it also removes `/etc/proxsyno` (settings, TLS cert, JWT
+secret) and the app's own data: `/var/lib/proxsyno` (notes, preferences) and
+note attachments in `<FILES_ROOT>/.proxsyno`. Your files, RAID, users, SMB shares
+in `smb.conf`, and NFS exports are never touched, and Package Center apps keep
+running inside their guests (their `/opt/proxsyno-apps` there is left alone).
+Run it from SSH or the host console, not from proxsyno's own Terminal.
 
 ## Notes & caveats
 

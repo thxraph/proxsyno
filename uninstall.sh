@@ -7,8 +7,10 @@
 # NFS exports, or VMs/LXCs.
 #
 # Usage: sudo ./uninstall.sh [--purge] [--remove-samba]
-#   --purge         also remove config files (apt purge) and the app's
+#   --purge         also remove config files (apt purge), the app's
 #                   /etc/proxsyno (env/JWT secret, TLS cert, settings, history)
+#                   and its data: /var/lib/proxsyno (notes, prefs) and note
+#                   attachments in <FILES_ROOT>/.proxsyno
 #   --remove-samba  also remove the samba package (left installed by default,
 #                   since other things may depend on it)
 #
@@ -30,7 +32,9 @@ export DEBIAN_FRONTEND=noninteractive
 APP_DIR=/opt/proxsyno
 APP_CONF_DIR=/etc/proxsyno
 UNIT_DIR=/etc/systemd/system
+APP_PRESENT=0
 if [[ -e "$UNIT_DIR/proxsyno.service" || -d "$APP_DIR" ]]; then
+  APP_PRESENT=1
   # Stopping the service kills everything in its cgroup — including a shell
   # opened from proxsyno's own Terminal, i.e. this script, half-way through.
   if grep -q 'proxsyno\.service' /proc/self/cgroup 2>/dev/null; then
@@ -71,14 +75,36 @@ if [[ -e "$UNIT_DIR/proxsyno.service" || -d "$APP_DIR" ]]; then
   systemctl daemon-reload
 
   rm -f /etc/pam.d/proxsyno
+  # Boot-time sensor module load written by the fan-control page.
+  rm -f /etc/modules-load.d/proxsyno-cooling.conf
   rm -rf "$APP_DIR"
 fi
-if [[ -d "$APP_CONF_DIR" ]]; then
-  if [[ $PURGE -eq 1 ]]; then
-    rm -rf "$APP_CONF_DIR"
-  else
-    echo "  (kept $APP_CONF_DIR — settings, TLS cert, secrets; re-run with --purge to drop it)"
+
+# App data: notes, prefs, download state (/var/lib/proxsyno) and note
+# attachments (<FILES_ROOT>/.proxsyno). User content, so only with --purge.
+APP_DATA_DIR=/var/lib/proxsyno
+files_root=/mnt
+if [[ -f "$APP_CONF_DIR/proxsyno.env" ]]; then
+  v="$(sed -n 's/^FILES_ROOT=//p' "$APP_CONF_DIR/proxsyno.env" | tail -n1)"
+  v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+  [[ "$v" == /* ]] && files_root="${v%/}"
+fi
+ATTACH_DIR="$files_root/.proxsyno"
+if [[ $PURGE -eq 1 ]]; then
+  rm -rf "$APP_DATA_DIR" "$ATTACH_DIR"
+  [[ -d "$APP_CONF_DIR" ]] && rm -rf "$APP_CONF_DIR"
+else
+  kept=()
+  for d in "$APP_CONF_DIR" "$APP_DATA_DIR" "$ATTACH_DIR"; do
+    [[ -e "$d" ]] && kept+=("$d")
+  done
+  if [[ ${#kept[@]} -gt 0 ]]; then
+    echo "  (kept ${kept[*]} — settings, secrets, notes and attachments; re-run with --purge to drop them)"
   fi
+fi
+if [[ $APP_PRESENT -eq 1 ]]; then
+  echo "  Note: Package Center apps keep running inside their guests; their files"
+  echo "  (/opt/proxsyno-apps inside each Docker VM/LXC) are not touched."
 fi
 
 # --- Cockpit (install.sh) -------------------------------------------------------
