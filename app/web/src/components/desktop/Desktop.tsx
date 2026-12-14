@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router-dom';
 import { api } from '../../api/client';
@@ -6,6 +6,7 @@ import type { System, User } from '../../lib/types';
 import { useMe } from '../../hooks/useAuth';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useT } from '../../lib/i18n';
+import { formatUptime } from '../../lib/format';
 import { LoadingState } from '../states';
 import { useLauncherApps } from './appRegistry';
 import { AppWindow } from './AppWindow';
@@ -66,7 +67,7 @@ export function Desktop() {
 function DesktopShell({ me }: { me: User }) {
   const apps = useLauncherApps();
   const { windows } = useWindows();
-  const { data: sys } = useQuery({
+  const { data: sys, dataUpdatedAt: sysAt } = useQuery({
     queryKey: ['system'],
     queryFn: () => api.get<System>('/system'),
     staleTime: 5 * 60 * 1000,
@@ -94,6 +95,7 @@ function DesktopShell({ me }: { me: User }) {
           {sys.ip && (
             <div className="mt-3 text-5xl font-semibold tabular-nums text-zinc-100/[0.06]">{sys.ip}</div>
           )}
+          <WatermarkUptime uptimeSec={sys.uptimeSec} at={sysAt} />
         </div>
       )}
 
@@ -106,6 +108,23 @@ function DesktopShell({ me }: { me: User }) {
       </div>
 
       <Taskbar me={me} />
+    </div>
+  );
+}
+
+// Live uptime under the host watermark: extrapolated from the cached /system
+// reading (fetched at `at`) and re-rendered once a minute, so no extra polling.
+function WatermarkUptime({ uptimeSec, at }: { uptimeSec: number; at: number }) {
+  const { t } = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const sec = uptimeSec + Math.max(0, Math.floor((now - at) / 1000));
+  return (
+    <div className="mt-3 text-3xl font-semibold tabular-nums text-zinc-100/[0.06]">
+      {t('dashboard.up', { uptime: formatUptime(sec) })}
     </div>
   );
 }
