@@ -12,22 +12,26 @@ left as a `TODO`.
       generates a self-signed cert and listens HTTPS on `:8800` (`--no-tls` opts
       out for a reverse-proxy setup). Let's Encrypt (HTTP-01) is the remaining
       follow-up.
-- [ ] **Two-factor auth (2FA)** — login is PAM + a session JWT cookie only. TOTP /
-      WebAuthn enrollment is future work.
-- [ ] **Quotas** — per-user / per-share disk quotas (XFS/ext4 project quotas or ZFS
-      datasets) are not managed yet.
-- [ ] **Snapshots UI** — no UI for ZFS/LVM snapshots, schedules, or rollback.
-- [ ] **Docker / app store** — no container/app-catalog layer (the Synology
-      "Package Center" analogue).
+- [x] **Two-factor auth (2FA)** — DONE (TOTP + one-time recovery codes, Security
+      app → Two-factor). WebAuthn is the remaining follow-up.
+- [~] **Quotas** — per-share *soft* quotas (usage bar + over-limit badge) are
+      done; kernel/FS enforcement (XFS/ext4 project quotas, ZFS datasets) and
+      per-user quotas are not.
+- [~] **Snapshots UI** — guest (VM/LXC) snapshots and scheduled vzdump backups
+      with restore are done; host ZFS/LVM dataset snapshots are not.
+- [x] **Docker / app store** — DONE (Docker app with compose stacks + image
+      update checks, and a curated Package Center that deploys into a guest).
 - [ ] **Multi-host** — single host only; no clustering, federation, or remote-host
       management.
 
 ## Likely near-term improvements
 
 - [ ] Reverse-proxy quick-start (Caddy/nginx config + systemd notes).
-- [ ] Storage **write** actions (currently read-only): create/format/mount volumes.
-- [ ] Audit log of mutating actions (user/share changes).
-- [ ] Rate-limiting / lockout on `POST /api/auth/login`.
+- [ ] Storage **write** actions: RAID scrub/self-test scheduling, hot spares and a
+      disk-replacement wizard exist; creating/formatting/mounting volumes does not.
+- [x] Audit log of mutating actions — DONE (Security app → Audit).
+- [x] Rate-limiting / lockout on login — DONE (per-IP 5, per-account 50, 2FA
+      step 5 per account; `TRUST_PROXY` only behind a reverse proxy).
 - [ ] Run the service as a reduced-capability user where possible (today it must be
       root — see `docs/architecture.md` and `deploy/proxsyno.service`).
 

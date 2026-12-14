@@ -71,7 +71,7 @@ different management plane.
 │    useradd/usermod/passwd   → user accounts                   │
 │    smbpasswd, smb.conf      → SMB shares (reload smbd)        │
 │    /etc/exports, exportfs   → NFS exports                     │
-│    lsblk/mdadm/zpool/smartctl → storage & SMART (read-only)   │
+│    lsblk/mdadm/zpool/smartctl → storage, SMART, scrub, spares │
 │    FILES_ROOT (default /mnt)  → jailed file browser           │
 └─────────────────────────────────────────────────────────────┘
 ```
