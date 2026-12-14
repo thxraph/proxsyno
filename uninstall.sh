@@ -35,4 +35,4 @@ apt-get "$OP" -y "${PKGS[@]}" || true
 apt-get autoremove -y || true
 
 echo "✓ proxsyno management layer removed. Your storage, shares' data, and VMs are untouched."
-[[ $REMOVE_SAMBA -eq 0 ]] && echo "  (samba left installed; re-run with --remove-samba to drop it)"
+if [[ $REMOVE_SAMBA -eq 0 ]]; then echo "  (samba left installed; re-run with --remove-samba to drop it)"; fi

@@ -16,7 +16,7 @@ import { config } from "../config.js";
 import { ApiError } from "../util/errors.js";
 import { run } from "../util/exec.js";
 import { parseJpegDateTimeOriginal } from "./exif.js";
-import { resolveExistingInsideJail } from "./fsbrowse.js";
+import { resolveEntryInsideJail, resolveExistingInsideJail } from "./fsbrowse.js";
 
 const ROOT = config.filesRoot;
 
@@ -252,11 +252,13 @@ export async function resolveMediaFile(clientPath: string): Promise<ResolvedMedi
 }
 
 export async function deleteMedia(clientPath: string): Promise<void> {
-  const { absPath } = await resolveMediaFile(clientPath);
-  if (absPath === ROOT) {
+  await resolveMediaFile(clientPath); // must be a jailed media file
+  // Remove the entry itself, not its realpath: a symlink is unlinked, never its target.
+  const entry = await resolveEntryInsideJail(clientPath);
+  if (entry === ROOT) {
     throw ApiError.forbidden("Refusing to delete the gallery root");
   }
-  await fs.rm(absPath);
+  await fs.rm(entry);
 }
 
 // ---------------------------------------------------------------------------

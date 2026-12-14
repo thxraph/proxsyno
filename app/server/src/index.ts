@@ -7,6 +7,7 @@ import "dotenv/config";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import { existsSync, readFileSync } from "node:fs";
 import express from "express";
 import cookieParser from "cookie-parser";
@@ -15,7 +16,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { config } from "./config.js";
 import { requireAuth, requireWriter } from "./auth/middleware.js";
 import { verifySession } from "./auth/jwt.js";
-import { isActive } from "./services/sessions.js";
+import { isActive, onRevoke } from "./services/sessions.js";
+import { parseCookieHeader } from "./auth/cookies.js";
 import { authRouter } from "./routes/auth.js";
 import { systemRouter } from "./routes/system.js";
 import { buildOpenApiDocument } from "./openapi/document.js";
@@ -62,9 +64,10 @@ import { securityHeaders, verifyOrigin, isSameOrigin } from "./util/security.js"
 
 const app = express();
 
-// In production we sit behind ONE reverse proxy; trust a single hop's
-// X-Forwarded-* (not "true", which would trust forwarded headers from anyone).
-app.set("trust proxy", config.isProd ? 1 : false);
+// Trust a single reverse-proxy hop's X-Forwarded-* only when one is configured
+// (TRUST_PROXY). The default install listens directly, where honouring the
+// header would let any client forge req.ip (rate-limit keys, audit/session IPs).
+app.set("trust proxy", config.trustProxy ? 1 : false);
 app.disable("x-powered-by");
 
 // Defensive response headers on every response (SPA, static assets, and API).
@@ -197,20 +200,39 @@ setupHeartbeat(consoleWss);
 setupHeartbeat(pveConsoleWss);
 setupHeartbeat(hostShellWss);
 
-function parseCookieHeader(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!header) return out;
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx === -1) continue;
-    const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
-  }
-  return out;
+// Open sockets per session jti, so revoking a session (logout, DELETE session,
+// password change, user delete) also closes its live streams/shells — the
+// upgrade-time check alone would leave a root PTY running.
+const socketsByJti = new Map<string, Set<WebSocket>>();
+function trackSocket(jti: string, ws: WebSocket): void {
+  let set = socketsByJti.get(jti);
+  if (!set) socketsByJti.set(jti, (set = new Set()));
+  set.add(ws);
+  ws.on("close", () => {
+    set.delete(ws);
+    if (set.size === 0 && socketsByJti.get(jti) === set) socketsByJti.delete(jti);
+  });
 }
+onRevoke((jti) => {
+  const set = socketsByJti.get(jti);
+  if (!set) return;
+  socketsByJti.delete(jti);
+  for (const ws of set) ws.terminate();
+});
 
 server.on("upgrade", (req, socket, head) => {
+  // Unauthenticated input: nothing here may throw out of the event handler (an
+  // uncaught exception would kill the whole service).
+  try {
+    handleUpgrade(req, socket, head);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("[proxsyno] ws upgrade error:", err);
+    socket.destroy();
+  }
+});
+
+function handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
   // Match on pathname only; ignore everything else (e.g. Vite HMR in dev).
   const pathname = (req.url ?? "").split("?")[0];
   const isSystem = pathname === "/ws/system";
@@ -256,9 +278,10 @@ server.on("upgrade", (req, socket, head) => {
         ? consoleWss
         : wss;
   target.handleUpgrade(req, socket, head, (ws) => {
+    trackSocket(verified.jti, ws);
     target.emit("connection", ws, req);
   });
-});
+}
 
 wss.on("connection", (ws: WebSocket) => {
   markAlive(ws);

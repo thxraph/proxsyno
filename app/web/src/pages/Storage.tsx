@@ -120,9 +120,9 @@ function SmartBadge({ disk }: { disk: string }) {
   const s = q.data;
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Badge tone={s.healthy ? 'success' : 'danger'}>
+      <Badge tone={s.healthy === null ? 'neutral' : s.healthy ? 'success' : 'danger'}>
         <ShieldCheck className="h-3 w-3" />
-        {s.healthy ? t('storage.healthy') : t('storage.failing')}
+        {s.healthy === null ? t('storage.healthUnknown') : s.healthy ? t('storage.healthy') : t('storage.failing')}
       </Badge>
       {typeof s.temperatureC === 'number' && (
         <span className="inline-flex items-center gap-0.5 text-xs text-slate-500 dark:text-slate-400">

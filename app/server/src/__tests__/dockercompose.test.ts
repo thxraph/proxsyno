@@ -6,7 +6,21 @@ import {
   normalizeDigest,
   compareDigests,
   isCheckableImage,
+  parseQmResult,
 } from "../services/dockerguest.js";
+
+describe("parseQmResult", () => {
+  it("returns the inner exit code once the command exited", () => {
+    const r = parseQmResult(JSON.stringify({ exited: 1, exitcode: 3, "out-data": "o", "err-data": "e" }));
+    expect(r).toEqual({ stdout: "o", stderr: "e", exitCode: 3 });
+  });
+
+  it("treats a still-running result ({pid} only) as a timeout failure", () => {
+    const r = parseQmResult(JSON.stringify({ pid: 1234 }));
+    expect(r.exitCode).toBe(124);
+    expect(r.stderr).toMatch(/timeout/);
+  });
+});
 
 describe("parseComposeLs", () => {
   it("parses a JSON array from `compose ls --format json`", () => {

@@ -151,7 +151,9 @@ async function toEpochMs(systemdTs: string): Promise<number | undefined> {
 
 async function readTiming(array: string): Promise<{ lastRunMs?: number; nextRunMs?: number }> {
   const [lastRaw, nextRaw] = await Promise.all([
-    showProperty(`proxsyno-scrub@${array}.service`, "ExecMainExitTimestamp"),
+    // The timer's LastTriggerUSec survives reboots (Persistent= stamp), unlike
+    // the service's exit time — and checkarray exits right after starting anyway.
+    showProperty(`proxsyno-scrub@${array}.timer`, "LastTriggerUSec"),
     showProperty(`proxsyno-scrub@${array}.timer`, "NextElapseUSecRealtime"),
   ]);
   const [lastRunMs, nextRunMs] = await Promise.all([toEpochMs(lastRaw), toEpochMs(nextRaw)]);

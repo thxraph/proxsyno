@@ -153,3 +153,51 @@ describe("resolveZipSelection", () => {
     await expect(fsb.resolveZipSelection("inside", ["-TT"])).rejects.toThrow();
   });
 });
+
+describe("entry ops act on a symlink itself, never its target", () => {
+  const exists = (p: string) => fs.lstat(p).then(() => true, () => false);
+
+  it("deletePath removes a symlink, not the directory it points to", async () => {
+    await fs.mkdir(path.join(root, "del-real"));
+    await fs.writeFile(path.join(root, "del-real", "precious.txt"), "x");
+    await fs.symlink(path.join(root, "del-real"), path.join(root, "del-link"));
+    await fsb.deletePath("del-link");
+    expect(await exists(path.join(root, "del-link"))).toBe(false);
+    expect(await exists(path.join(root, "del-real", "precious.txt"))).toBe(true);
+  });
+
+  it("deletePath can remove a symlink pointing out of the jail", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "proxsyno-outside-"));
+    try {
+      await fs.writeFile(path.join(outside, "keep.txt"), "x");
+      await fs.symlink(outside, path.join(root, "out-link"));
+      await fsb.deletePath("out-link");
+      expect(await exists(path.join(root, "out-link"))).toBe(false);
+      expect(await exists(path.join(outside, "keep.txt"))).toBe(true);
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("renamePath renames the link and leaves its target in place", async () => {
+    await fs.writeFile(path.join(root, "ren-target.txt"), "t");
+    await fs.symlink(path.join(root, "ren-target.txt"), path.join(root, "ren-link"));
+    await fsb.renamePath("ren-link", "ren-link2");
+    expect(await exists(path.join(root, "ren-target.txt"))).toBe(true);
+    expect((await fs.lstat(path.join(root, "ren-link2"))).isSymbolicLink()).toBe(true);
+  });
+});
+
+describe("renamePath conflicts", () => {
+  it("409s instead of silently overwriting an existing file", async () => {
+    await fs.writeFile(path.join(root, "ra.txt"), "A");
+    await fs.writeFile(path.join(root, "rb.txt"), "B-important");
+    await expect(fsb.renamePath("ra.txt", "rb.txt")).rejects.toMatchObject({ status: 409 });
+    expect(await fs.readFile(path.join(root, "rb.txt"), "utf8")).toBe("B-important");
+  });
+
+  it("400s when moving a folder into itself", async () => {
+    await fs.mkdir(path.join(root, "rd", "sub"), { recursive: true });
+    await expect(fsb.renamePath("rd", "rd/sub/rd")).rejects.toMatchObject({ status: 400 });
+  });
+});

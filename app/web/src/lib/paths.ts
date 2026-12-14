@@ -1,6 +1,25 @@
 // Helpers for paths inside the server's file-browser jail (FILES_ROOT, default /mnt).
+import { api } from '../api/client';
+import type { System } from './types';
 
-export const FILES_ROOT = '/mnt';
+// The jail root as configured on the server (GET /api/system → filesRoot). An
+// ES live binding: importers read the real value once loadFilesRoot() resolves.
+export let FILES_ROOT = '/mnt';
+
+let loading: Promise<void> | null = null;
+
+/** Fetch the server's FILES_ROOT once per session (retried after a failure). */
+export function loadFilesRoot(): Promise<void> {
+  loading ??= api.get<System>('/system').then(
+    (s) => {
+      if (s.filesRoot) FILES_ROOT = s.filesRoot;
+    },
+    () => {
+      loading = null;
+    },
+  );
+  return loading;
+}
 
 export function joinPath(base: string, name: string): string {
   return base.endsWith('/') ? `${base}${name}` : `${base}/${name}`;

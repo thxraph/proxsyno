@@ -64,7 +64,7 @@ export interface ReportData {
   generatedMs: number;
   hostname: string;
   raid: Array<{ device: string; level: string; state: string; active: number; total: number }>;
-  disks: Array<{ name: string; healthy: boolean; temperatureC?: number }>;
+  disks: Array<{ name: string; healthy: boolean | null; temperatureC?: number }>;
   filesystems: Array<{ mount: string; source: string; pct: number }>;
   backups: Array<{ name: string; ok?: boolean; whenMs?: number; message?: string }>;
   issues: Array<{ severity: Severity; source: string; title: string }>;
@@ -165,7 +165,7 @@ export function renderReport(d: ReportData): RenderedReport {
   if (d.disks.length === 0) t.push("  none");
   else
     for (const s of d.disks)
-      t.push(`  ${s.name}: ${s.healthy ? "healthy" : "FAILING"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}°C` : ""}`);
+      t.push(`  ${s.name}: ${s.healthy === null ? "unknown" : s.healthy ? "healthy" : "FAILING"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}°C` : ""}`);
   t.push("");
 
   t.push("Disk usage:");
@@ -202,7 +202,7 @@ export function renderReport(d: ReportData): RenderedReport {
       "Disks (SMART)",
       d.disks.map(
         (s) =>
-          `${esc(s.name)}: ${s.healthy ? "healthy" : "<strong>FAILING</strong>"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}&deg;C` : ""}`,
+          `${esc(s.name)}: ${s.healthy === null ? "unknown" : s.healthy ? "healthy" : "<strong>FAILING</strong>"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}&deg;C` : ""}`,
       ),
     ) +
     section(

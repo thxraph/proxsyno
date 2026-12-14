@@ -2,16 +2,24 @@
  * In-memory brute-force guard for the login endpoint.
  *
  * Tracks consecutive failed attempts per key (we key by both client IP and by
- * username, and lock if either trips) inside a sliding window. After
- * MAX_FAILURES failures the key is locked for LOCK_MS; each further failure
+ * username, and lock if either trips) inside a sliding window. After the key's
+ * failure limit it is locked for LOCK_MS; each further failure
  * while locked extends nothing but keeps the clock running. A successful login
  * clears the key. State is process-local and non-persistent — a restart resets
  * every counter, which is an acceptable (fail-open-on-restart) trade for not
  * needing a datastore.
+ *
+ * The two keys get different limits. The per-IP key is the tight brute-force
+ * guard (one source gets MAX_FAILURES guesses per window). The per-username key
+ * only backstops a *distributed* guess against one account, so it is set much
+ * higher: with a limit of 5 any single client could lock root (or any admin)
+ * out indefinitely; now that takes USER_MAX_FAILURES / MAX_FAILURES distinct
+ * source IPs per window.
  */
 
 const WINDOW_MS = 15 * 60_000; // failures older than this are forgotten
-const MAX_FAILURES = 5; // failures within the window before a lock
+const MAX_FAILURES = 5; // per-IP failures within the window before a lock
+const USER_MAX_FAILURES = 50; // per-username failures (across all IPs) before a lock
 const LOCK_MS = 15 * 60_000; // how long a key stays locked
 const MAX_KEYS = 10_000; // hard cap so the map can't grow unbounded
 
@@ -68,7 +76,8 @@ export function recordFailure(keys: string[]): void {
       continue;
     }
     e.fails += 1;
-    if (e.fails >= MAX_FAILURES) e.lockedUntil = t + LOCK_MS;
+    const limit = key.startsWith("user:") ? USER_MAX_FAILURES : MAX_FAILURES;
+    if (e.fails >= limit) e.lockedUntil = t + LOCK_MS;
   }
   prune();
 }

@@ -98,4 +98,20 @@ export default {
   weekdayThu: 'Jeu',
   weekdayFri: 'Ven',
   weekdaySat: 'Sam',
+
+  // Restarting page
+  restartingTitle: 'Redémarrage du serveur',
+  restartingBody: "L'hôte redémarre. Cela peut prendre jusqu'à 5 minutes ; cette page se reconnectera automatiquement à son retour.",
+  restartOverdue: 'Cela prend plus de temps que prévu. Vérification en cours — vous pouvez aussi ouvrir proxsyno manuellement.',
+  restartExpected: "Prévu : jusqu'à {time}",
+  restartWaitingDown: "En attente de l'arrêt du serveur…",
+  restartWaitingUp: 'Serveur hors ligne — vérification de son retour…',
+  restartBack: 'Le serveur est de retour',
+  restartRedirecting: 'Rechargement de proxsyno…',
+  restartOpenNow: 'Ouvrir proxsyno',
+
+  // Terminal / console socket
+  closeTerminal: 'Fermer le terminal',
+  consoleOpenFailed: "Impossible d'ouvrir le socket de la console",
+  consoleConnectionError: 'Erreur de connexion de la console',
 };

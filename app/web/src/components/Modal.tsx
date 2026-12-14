@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cx } from '../lib/format';
+import { useT } from '../lib/i18n';
 
 interface ModalProps {
   open: boolean;
@@ -24,6 +25,7 @@ const SIZES = {
 const modalStack: object[] = [];
 
 export function Modal({ open, onClose, title, children, footer, size = 'md', busy = false }: ModalProps) {
+  const { t } = useT();
   const stackId = useRef({});
 
   useEffect(() => {
@@ -71,7 +73,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md', bus
             className="btn-ghost -mr-2 h-8 w-8 rounded-lg p-0"
             onClick={onClose}
             disabled={busy}
-            aria-label="Close"
+            aria-label={t('common.close')}
           >
             <X className="h-4 w-4" />
           </button>

@@ -113,4 +113,37 @@ describe("attachments (jailed under FILES_ROOT)", () => {
     await notes.deleteNote(note.id);
     await expect(fs.stat(dir)).rejects.toThrow();
   });
+
+  it("refuses an attachment file replaced by a symlink out of the jail", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "proxsyno-notes-out-"));
+    try {
+      await fs.writeFile(path.join(outside, "secret"), "TOP-SECRET");
+      const note = await notes.createNote({ title: "planted" });
+      const dir = await notes.resolveAttachmentUploadDir(note.id);
+      const storedName = "22222222-2222-2222-2222-222222222222";
+      await fs.symlink(path.join(outside, "secret"), path.join(dir, storedName));
+      await notes.addAttachment(note.id, { storedName, filename: "x", sizeBytes: 1 });
+      await expect(notes.resolveAttachmentForDownload(note.id, storedName)).rejects.toMatchObject({
+        status: 403,
+      });
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to create an upload dir through a symlinked attachments root", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "proxsyno-notes-out-"));
+    const attRoot = path.join(filesRoot, ".proxsyno", "note-attachments");
+    try {
+      await fs.rm(attRoot, { recursive: true, force: true });
+      await fs.mkdir(path.dirname(attRoot), { recursive: true });
+      await fs.symlink(outside, attRoot);
+      const note = await notes.createNote({ title: "redirected" });
+      await expect(notes.resolveAttachmentUploadDir(note.id)).rejects.toMatchObject({ status: 403 });
+      expect(await fs.readdir(outside)).toEqual([]);
+    } finally {
+      await fs.rm(attRoot, { force: true });
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
 });

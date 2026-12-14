@@ -218,8 +218,16 @@ export async function updateUser(name: string, input: UpdateUserInput): Promise<
     throw ApiError.notFound(`User not found: ${name}`);
   }
 
+  // Validate everything before mutating anything, so a bad request can't leave
+  // the account half-updated.
+  const hadSamba = (await readSambaUsers()).has(name);
+  const wantSamba = input.sambaEnabled ?? hadSamba;
+  if (wantSamba && !hadSamba && !input.password) {
+    throw ApiError.badRequest("Enabling Samba requires a password in the same request");
+  }
+  if (input.groups) await assertGroupsExist(input.groups);
+
   if (input.groups) {
-    await assertGroupsExist(input.groups);
     // -G with the full set replaces supplementary groups (no -a → exact set).
     await run("usermod", ["-G", input.groups.join(","), name]);
   }
@@ -228,11 +236,9 @@ export async function updateUser(name: string, input: UpdateUserInput): Promise<
     await setUnixPassword(name, input.password);
   }
 
-  if (input.sambaEnabled === true) {
-    if (!input.password) {
-      throw ApiError.badRequest("Enabling Samba requires a password in the same request");
-    }
-    await setSambaPassword(name, input.password);
+  if (wantSamba) {
+    // Newly enabled, or a password change on a Samba user: keep both in sync.
+    if (input.password) await setSambaPassword(name, input.password);
   } else if (input.sambaEnabled === false) {
     await removeSambaAccount(name);
   }

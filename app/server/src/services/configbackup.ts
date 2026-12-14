@@ -179,21 +179,59 @@ export interface ImportResult {
   restartRequired: true;
 }
 
+/**
+ * A completed restore step. The original is kept aside until every step has
+ * succeeded: `commit` then drops it, while `rollback` (on a later step's
+ * failure) puts it back.
+ */
+interface Swap {
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
 /** Atomically replace a single file: copy alongside the target, then rename. */
-async function restoreFile(src: string, dest: string): Promise<void> {
+async function restoreFile(src: string, dest: string): Promise<Swap> {
   const dir = path.dirname(dest);
   await fs.mkdir(dir, { recursive: true });
-  const tmp = path.join(dir, `.proxsyno-restore-${process.pid}-${Date.now()}`);
+  const stamp = `${process.pid}-${Date.now()}`;
+  const tmp = path.join(dir, `.proxsyno-restore-${stamp}`);
+  const backup = path.join(dir, `.proxsyno-restore-bak-${stamp}`);
   await fs.copyFile(src, tmp);
-  await fs.rename(tmp, dest);
+  // Hard-link the current file aside (keeps its inode, mode and owner intact).
+  let hadOld = true;
+  try {
+    await fs.link(dest, backup);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      await fs.rm(tmp, { force: true });
+      throw err;
+    }
+    hadOld = false;
+  }
+  try {
+    await fs.rename(tmp, dest);
+  } catch (err) {
+    await fs.rm(tmp, { force: true });
+    if (hadOld) await fs.rm(backup, { force: true });
+    throw err;
+  }
+  return {
+    commit: async () => {
+      if (hadOld) await fs.rm(backup, { force: true });
+    },
+    rollback: async () => {
+      if (hadOld) await fs.rename(backup, dest);
+      else await fs.rm(dest, { force: true });
+    },
+  };
 }
 
 /**
  * Atomically swap a directory into place: move the current one aside, rename the
- * new one in, then drop the old copy. Restores the original on failure. Falls
- * back to a recursive copy if src and dest are on different filesystems.
+ * new one in. Restores the original on failure. Falls back to a recursive copy
+ * if src and dest are on different filesystems.
  */
-async function restoreDir(src: string, dest: string): Promise<void> {
+async function restoreDir(src: string, dest: string): Promise<Swap> {
   const backup = `${dest}.bak-${Date.now()}`;
   let movedAside = false;
   try {
@@ -202,17 +240,27 @@ async function restoreDir(src: string, dest: string): Promise<void> {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
+  const rollback = async (): Promise<void> => {
+    await fs.rm(dest, { recursive: true, force: true });
+    if (movedAside) await fs.rename(backup, dest);
+  };
   try {
-    await fs.rename(src, dest);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EXDEV") {
+    try {
+      await fs.rename(src, dest);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
       await fs.cp(src, dest, { recursive: true });
-    } else {
-      if (movedAside) await fs.rename(backup, dest).catch(() => {});
-      throw err;
     }
+  } catch (err) {
+    await rollback().catch(() => {});
+    throw err;
   }
-  if (movedAside) await fs.rm(backup, { recursive: true, force: true });
+  return {
+    commit: async () => {
+      if (movedAside) await fs.rm(backup, { recursive: true, force: true });
+    },
+    rollback,
+  };
 }
 
 /**
@@ -271,26 +319,47 @@ export async function importConfigArchive(tarballPath: string): Promise<ImportRe
   const parent = path.dirname(path.resolve(config.configDir));
   const workDir = await fs.mkdtemp(path.join(parent, ".proxsyno-import-"));
   try {
-    await run("tar", ["-xzf", tarballPath, "-C", workDir, "--no-same-owner"], {
-      timeoutMs: 120_000,
-    });
+    try {
+      await run("tar", ["-xzf", tarballPath, "-C", workDir, "--no-same-owner"], {
+        timeoutMs: 120_000,
+      });
+    } catch (err) {
+      throw ApiError.badRequest(
+        "Could not extract archive: " + (err instanceof Error ? err.message : String(err)),
+      );
+    }
 
-    const restored: string[] = [];
+    // 5. Validate the extracted tree's SHAPE before touching anything live: the
+    //    config dir must be a directory and the system files regular files.
+    const present: { src: string; s: BackupSource }[] = [];
     for (const s of backupSources()) {
       const src = path.join(workDir, s.rel);
-      try {
-        await fs.access(src);
-      } catch {
-        continue; // not present in this archive
+      const st = await fs.lstat(src).catch(() => null);
+      if (!st) continue; // not present in this archive
+      if (s.kind === "dir" ? !st.isDirectory() : !st.isFile()) {
+        throw ApiError.badRequest(
+          `Archive member ${s.rel} must be a ${s.kind === "dir" ? "directory" : "regular file"}`,
+        );
       }
-      if (s.kind === "dir") await restoreDir(src, s.abs);
-      else await restoreFile(src, s.abs);
-      restored.push(s.abs);
+      present.push({ src, s });
     }
-    if (restored.length === 0) {
+    if (present.length === 0) {
       throw ApiError.badRequest("Archive contained no restorable proxsyno config");
     }
-    return { restored, restartRequired: true };
+
+    // 6. Swap each path in; if any step fails, roll back the earlier ones so the
+    //    host is never left with a half-restored config.
+    const done: Swap[] = [];
+    try {
+      for (const { src, s } of present) {
+        done.push(s.kind === "dir" ? await restoreDir(src, s.abs) : await restoreFile(src, s.abs));
+      }
+    } catch (err) {
+      for (const swap of done.reverse()) await swap.rollback().catch(() => {});
+      throw err;
+    }
+    for (const swap of done) await swap.commit().catch(() => {});
+    return { restored: present.map((p) => p.s.abs), restartRequired: true };
   } finally {
     await fs.rm(workDir, { recursive: true, force: true });
   }

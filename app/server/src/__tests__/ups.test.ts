@@ -224,6 +224,19 @@ describe("editApcupsdConf", () => {
     expect(next.match(/^NETSERVER off$/m)).toBeTruthy();
   });
 
+  it("keeps the line after a bare DEVICE across repeated saves", () => {
+    const text = "UPSTYPE usb\nDEVICE\nLOCKFILE /var/lock\n";
+    const once = editApcupsdConf(text, cfg({ connectionType: "usb", device: "" }));
+    const twice = editApcupsdConf(once, cfg({ connectionType: "usb", device: "" }));
+    expect(twice).toMatch(/^DEVICE\nLOCKFILE \/var\/lock$/m);
+    expect(twice.match(/^DEVICE$/gm)?.length).toBe(1);
+  });
+
+  it("removing UPSNAME does not swallow the following line", () => {
+    const next = editApcupsdConf("UPSNAME\nLOCKFILE /var/lock\n", cfg({ upsName: "" }));
+    expect(next).toContain("LOCKFILE /var/lock");
+  });
+
   it("removes an active UPSNAME when cleared to empty", () => {
     const withName = "UPSNAME oldname\nUPSCABLE usb\n";
     const next = editApcupsdConf(withName, cfg({ upsName: "" }));

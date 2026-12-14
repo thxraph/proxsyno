@@ -24,13 +24,20 @@ const principalSchema = z
   .string()
   .regex(/^@?[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$/, "invalid user or @group");
 
+// smb.conf and /etc/exports treat a trailing backslash as a line continuation,
+// which would swallow the next directive (e.g. `read only`), so values written
+// there may not contain one.
+const NO_BACKSLASH = [/^[^\\]*$/, "must not contain a backslash"] as const;
+const configPathSchema = pathSchema.regex(...NO_BACKSLASH);
+
 export const smbBodySchema = z.object({
   name: nameSchema,
-  path: pathSchema,
+  path: configPathSchema,
   comment: z
     .string()
     .max(256)
     .regex(/^[^\0\n\r]*$/, "no control characters")
+    .regex(...NO_BACKSLASH)
     .optional(),
   readOnly: z.boolean().optional(),
   guestOk: z.boolean().optional(),
@@ -53,7 +60,7 @@ const nfsClientSchema = z.object({
 });
 
 export const nfsBodySchema = z.object({
-  path: pathSchema,
+  path: configPathSchema,
   clients: z.array(nfsClientSchema).min(1).max(256),
 });
 

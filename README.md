@@ -154,6 +154,7 @@ Manage it like any service: `systemctl status proxsyno`, `journalctl -u proxsyno
 | `FILES_ROOT` | `/mnt` | file-browser jail root |
 | `PAM_SERVICE` | `proxsyno` | PAM service used to verify passwords |
 | `COOKIE_SECURE` | `false` | mark session cookie `Secure` (enable behind TLS) |
+| `TRUST_PROXY` | on only if `COOKIE_SECURE=true` without built-in TLS | trust one reverse-proxy hop's `X-Forwarded-For` as the client IP (never enable when clients connect directly) |
 | `PROXSYNO_JWT_SECRET` | _generated_ | session-signing secret (keep private) |
 
 ### Developing the app

@@ -1,4 +1,9 @@
 import type { ApiErrorBody } from '../lib/types';
+import { translate, type Locale } from '../lib/i18n';
+
+// Non-hook translation for messages raised outside React. The I18nProvider
+// mirrors the active locale onto <html lang>; unknown values fall back to en.
+const tr = (key: string) => translate(document.documentElement.lang as Locale, key);
 
 export class ApiError extends Error {
   code: string;
@@ -11,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-export function errMsg(e: unknown, fallback = 'Request failed'): string {
+export function errMsg(e: unknown, fallback = tr('common.requestFailed')): string {
   if (e instanceof ApiError) return e.message;
   if (e instanceof Error) return e.message;
   return fallback;
@@ -35,7 +40,7 @@ function redirectToLogin() {
 
 async function parseError(res: Response): Promise<ApiError> {
   let code = 'unknown';
-  let message = res.statusText || 'Request failed';
+  let message = res.statusText || tr('common.requestFailed');
   try {
     const body = (await res.json()) as Partial<ApiErrorBody>;
     if (body && body.error) {
@@ -57,7 +62,7 @@ interface RequestOptions {
 async function handle<T>(res: Response, opts: RequestOptions): Promise<T> {
   if (res.status === 401 && !opts.noAuthRedirect) {
     redirectToLogin();
-    throw new ApiError(401, 'unauthorized', 'Session expired');
+    throw new ApiError(401, 'unauthorized', tr('common.sessionExpired'));
   }
   if (!res.ok) {
     throw await parseError(res);
@@ -120,17 +125,17 @@ export const api = {
         };
       }
       if (opts.signal) {
-        if (opts.signal.aborted) return reject(new ApiError(0, 'aborted', 'Upload aborted'));
+        if (opts.signal.aborted) return reject(new ApiError(0, 'aborted', tr('common.uploadAborted')));
         opts.signal.addEventListener('abort', () => xhr.abort(), { once: true });
       }
       xhr.onload = () => {
         if (xhr.status === 401 && !opts.noAuthRedirect) {
           redirectToLogin();
-          return reject(new ApiError(401, 'unauthorized', 'Session expired'));
+          return reject(new ApiError(401, 'unauthorized', tr('common.sessionExpired')));
         }
         if (xhr.status >= 200 && xhr.status < 300) return resolve();
         let code = 'unknown';
-        let message = xhr.statusText || 'Upload failed';
+        let message = xhr.statusText || tr('common.uploadFailed');
         try {
           const body = JSON.parse(xhr.responseText) as Partial<ApiErrorBody>;
           if (body?.error) {
@@ -142,8 +147,8 @@ export const api = {
         }
         reject(new ApiError(xhr.status, code, message));
       };
-      xhr.onerror = () => reject(new ApiError(0, 'network', 'Network error during upload'));
-      xhr.onabort = () => reject(new ApiError(0, 'aborted', 'Upload aborted'));
+      xhr.onerror = () => reject(new ApiError(0, 'network', tr('common.uploadNetworkError')));
+      xhr.onabort = () => reject(new ApiError(0, 'aborted', tr('common.uploadAborted')));
       xhr.send(form);
     });
   },

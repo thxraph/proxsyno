@@ -83,6 +83,12 @@ describe("renderReport", () => {
     expect(text).toContain("weekly: never run");
   });
 
+  it("shows unassessed SMART health as unknown, not failing", () => {
+    const { text } = renderReport({ ...healthy, disks: [{ name: "zd0", healthy: null }] });
+    expect(text).toContain("zd0: unknown");
+    expect(text).not.toContain("FAILING");
+  });
+
   it("html escapes user-derived values", () => {
     const { html } = renderReport({
       ...healthy,

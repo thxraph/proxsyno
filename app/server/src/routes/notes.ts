@@ -64,6 +64,7 @@ const listQuerySchema = z.object({
  * fresh server UUID — the client-supplied name is never used to build a path.
  */
 const attachmentUpload = multer({
+  defParamCharset: "utf8",
   limits: { fileSize: config.maxUploadBytes },
   storage: multer.diskStorage({
     destination(req, _file, cb) {
@@ -170,6 +171,7 @@ notesRouter.get(
       res.end();
       void err;
     });
+    res.on("close", () => stream.destroy()); // don't leak the fd if the client aborts
     stream.pipe(res);
   }),
 );

@@ -116,7 +116,7 @@ export function UpdatesTab({ node }: { node: string }) {
               className="btn-primary"
               onClick={() => setConfirmUpgrade(true)}
               disabled={upgrading || updateCount === 0}
-              title="apt-get update && apt-get dist-upgrade on this host"
+              title={t('node.upgradeHostTitle')}
             >
               {upgrading ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

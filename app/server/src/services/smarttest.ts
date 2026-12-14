@@ -170,7 +170,9 @@ async function toEpochMs(systemdTs: string): Promise<number | undefined> {
 
 async function readTiming(disk: string): Promise<{ lastRunMs?: number; nextRunMs?: number }> {
   const [lastRaw, nextRaw] = await Promise.all([
-    showProperty(`proxsyno-selftest-${disk}.service`, "ExecMainExitTimestamp"),
+    // The timer's LastTriggerUSec survives reboots (Persistent= stamp); the
+    // service's ExecMainExitTimestamp is empty after one.
+    showProperty(`proxsyno-selftest-${disk}.timer`, "LastTriggerUSec"),
     showProperty(`proxsyno-selftest-${disk}.timer`, "NextElapseUSecRealtime"),
   ]);
   const [lastRunMs, nextRunMs] = await Promise.all([toEpochMs(lastRaw), toEpochMs(nextRaw)]);

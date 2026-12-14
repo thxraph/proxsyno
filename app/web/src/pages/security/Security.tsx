@@ -640,6 +640,14 @@ function UpdateTab() {
         if (cancelled) return;
         setLog(s.log);
         if (!s.running) {
+          // The runner logs this marker only after restarting the service. A fast
+          // restart can fall between two polls, so no failed poll is ever seen:
+          // trust the marker and go confirm the server is back.
+          if (s.log.includes('=== END (ok) ===')) {
+            setProgress(92);
+            setPhase('restarting');
+            return;
+          }
           // Ended without a restart → it failed or was a no-op. Stop and show log.
           setPhase('idle');
           setProgress(0);
@@ -679,7 +687,7 @@ function UpdateTab() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [phase]);
+  }, [phase, t]);
 
   // Keep the log scrolled to the newest line.
   useEffect(() => {

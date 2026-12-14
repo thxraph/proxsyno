@@ -224,10 +224,9 @@ function UserFormModal({
     setSubmitError(null);
     if (!validate()) return;
     if (isEdit) {
-      const payload: UserUpdateInput = {
-        groups: selectedGroups,
-        sambaEnabled,
-      };
+      const payload: UserUpdateInput = { groups: selectedGroups };
+      // Only send the Samba flag when it changes (enabling needs a password).
+      if (sambaEnabled !== user!.hasSamba) payload.sambaEnabled = sambaEnabled;
       if (password) payload.password = password;
       mut.mutate(payload);
     } else {

@@ -67,6 +67,7 @@ function pipe(res: Response, stream: ReturnType<typeof createReadStream>): void 
     if (!res.headersSent) res.status(500);
     res.end();
   });
+  res.on("close", () => stream.destroy()); // don't leak the fd if the client aborts
   stream.pipe(res);
 }
 

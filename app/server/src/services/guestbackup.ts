@@ -1,6 +1,6 @@
 /**
  * Scheduled guest backups. Each job runs `vzdump <vmid> --storage <s> --mode
- * snapshot --compress zstd [--prune-backups keep-last=N]` on a systemd timer,
+ * snapshot --compress zstd --prune-backups keep-last=N|keep-all=1` on a systemd timer,
  * mirroring the rsync backup-job service (services/backup.ts). Job *config*
  * lives in one managed JSON (this server is the only writer); each job's *run
  * history* is an append-only JSONL, appended both by in-process "run now" and by
@@ -275,9 +275,25 @@ export function buildVzdumpArgs(cfg: GuestBackupJobConfig): string[] {
     "--compress",
     "zstd",
   ];
-  // Retention: keep only the newest N dumps for this guest after the run.
-  if (cfg.keep > 0) args.push("--prune-backups", `keep-last=${cfg.keep}`);
+  // Retention: keep only the newest N dumps for this guest after the run. 0 must
+  // be explicit, or vzdump falls back to the storage's own prune policy.
+  args.push("--prune-backups", cfg.keep > 0 ? `keep-last=${cfg.keep}` : "keep-all=1");
   return args;
+}
+
+/**
+ * Pick the line explaining a failed vzdump. vzdump logs INFO progress to
+ * stderr, so prefer an ERROR line, else the last non-empty output line.
+ */
+export function vzdumpFailureMessage(stderr: string, stdout: string, code: number): string {
+  const lines = `${stderr}\n${stdout}`.split("\n").filter((l) => l.trim());
+  const line =
+    lines.find((l) => /^\s*ERROR:/.test(l)) ??
+    lines.find((l) => l.includes("ERROR")) ??
+    stderr.split("\n").reverse().find((l) => l.trim()) ??
+    stdout.split("\n").reverse().find((l) => l.trim()) ??
+    `vzdump exited ${code}`;
+  return line.trim().slice(0, 200);
 }
 
 export async function runGuestBackupJob(name: string): Promise<GuestBackupRun> {
@@ -297,16 +313,7 @@ export async function runGuestBackupJob(name: string): Promise<GuestBackupRun> {
       endMs: Date.now(),
       ok,
       exitCode: res.code,
-      message: ok
-        ? "Completed"
-        : (
-            res.stderr.split("\n").find((l) => l.trim()) ??
-            res.stdout
-              .split("\n")
-              .reverse()
-              .find((l) => l.trim()) ??
-            `vzdump exited ${res.code}`
-          ).slice(0, 200),
+      message: ok ? "Completed" : vzdumpFailureMessage(res.stderr, res.stdout, res.code),
     };
   } catch (err) {
     run_ = {

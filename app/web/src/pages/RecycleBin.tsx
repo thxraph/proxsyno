@@ -8,7 +8,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { api, errMsg } from '../api/client';
+import { api, ApiError, errMsg } from '../api/client';
 import type { FileEntry, FileListResponse, SharesResponse, SmbShare } from '../lib/types';
 import { cx, formatBytes, formatDate } from '../lib/format';
 import { joinPath, parentPath } from '../lib/paths';
@@ -55,23 +55,34 @@ export function RecycleBin() {
   const listQ = useQuery({
     queryKey: ['recycle', activePath],
     enabled: !!activePath,
-    // A missing `.recycle` dir throws — treat that as an empty bin.
+    // A missing `.recycle` dir (404) is an empty bin; any other error is shown.
     queryFn: async () => {
       try {
         return await api.get<FileListResponse>(
           `/files/list?path=${encodeURIComponent(activePath!)}`,
         );
-      } catch {
-        return { path: activePath!, entries: [] } as FileListResponse;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) {
+          return { path: activePath!, entries: [] } as FileListResponse;
+        }
+        throw e;
       }
     },
   });
 
   const restoreMut = useMutation({
-    mutationFn: (entry: FileEntry) => {
+    mutationFn: async (entry: FileEntry) => {
       const from = joinPath(activePath!, entry.name);
       // Drop the single `/.recycle` segment: <share>/.recycle/<rel> -> <share>/<rel>.
       const to = share!.path + from.slice(recycleRoot!.length);
+      // Recreate original parent folders deleted since binning (409 = exists).
+      let dir = share!.path;
+      for (const seg of from.slice(recycleRoot!.length).split('/').filter(Boolean).slice(0, -1)) {
+        dir = joinPath(dir, seg);
+        await api.post('/files/mkdir', { path: dir }).catch((e: unknown) => {
+          if (!(e instanceof ApiError && e.status === 409)) throw e;
+        });
+      }
       return api.post<void>('/files/rename', { from, to });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['recycle', activePath] }),
@@ -274,6 +285,8 @@ export function RecycleBin() {
 
           {listQ.isLoading ? (
             <LoadingState label={t('files.listingBin')} />
+          ) : listQ.isError ? (
+            <ErrorState error={listQ.error} onRetry={() => listQ.refetch()} />
           ) : (listQ.data?.entries.length ?? 0) === 0 ? (
             <EmptyState icon={Trash2} title={t('files.recycleBinEmpty')} />
           ) : (

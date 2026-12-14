@@ -296,14 +296,14 @@ export function editApcupsdConf(text: string, cfg: ApcupsdConfig): string {
   // never match, so they are preserved.
   const set = (body: string, kw: string, value: string): string => {
     const line = value === "" ? kw : `${kw} ${value}`;
-    const re = new RegExp(`^\\s*${kw}(\\s+.*)?$`, "m");
+    const re = new RegExp(`^[ \\t]*${kw}([ \\t]+.*)?$`, "m");
     if (re.test(body)) return body.replace(re, line);
     const nl = body.length === 0 || body.endsWith("\n") ? "" : "\n";
     return `${body}${nl}${line}\n`;
   };
   // Drop an active directive entirely (used to clear an optional value like UPSNAME).
   const remove = (body: string, kw: string): string =>
-    body.replace(new RegExp(`^\\s*${kw}(\\s+.*)?$\\n?`, "m"), "");
+    body.replace(new RegExp(`^[ \\t]*${kw}([ \\t]+.*)?$\\n?`, "m"), "");
 
   let out = editableText(text);
   out = cfg.upsName === "" ? remove(out, "UPSNAME") : set(out, "UPSNAME", cfg.upsName);

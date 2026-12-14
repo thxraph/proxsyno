@@ -152,18 +152,26 @@ function looksLikeTransportFailure(text: string): boolean {
 }
 
 interface QmGuestExec {
+  exited?: number | boolean;
   exitcode?: number;
   "out-data"?: string;
   "err-data"?: string;
 }
 
-/** Parse the JSON `qm guest exec` prints (out-data/err-data/exitcode). */
-function parseQmResult(stdout: string): GuestExecResult {
+/**
+ * Parse the JSON `qm guest exec` prints (out-data/err-data/exitcode). When the
+ * command outlives qm's `--timeout`, qm prints only `{"pid":N}` (no `exited`):
+ * that is a failure, not success — reported as exit code 124 (timeout).
+ */
+export function parseQmResult(stdout: string): GuestExecResult {
   let parsed: QmGuestExec;
   try {
     parsed = JSON.parse(stdout) as QmGuestExec;
   } catch {
     throw new GuestExecError("Could not parse qemu-guest-agent response.");
+  }
+  if (parsed.exited !== 1 && parsed.exited !== true) {
+    return { stdout: "", stderr: "Command did not finish before the guest-agent timeout.", exitCode: 124 };
   }
   return {
     stdout: typeof parsed["out-data"] === "string" ? parsed["out-data"] : "",
@@ -200,9 +208,12 @@ async function runInGuest(
 
   // qemu: qm returns 0 when the agent call succeeded (the inner result is JSON);
   // a non-zero qm exit means the agent was unreachable or could not spawn.
-  const r = await run("qm", ["guest", "exec", String(vmid), "--", ...argv], {
+  // Without --timeout qm waits only 30s, then returns success-looking JSON with
+  // no exit code; give it the caller's budget and let the host wait a bit longer.
+  const timeoutSec = String(Math.ceil(timeoutMs / 1000));
+  const r = await run("qm", ["guest", "exec", String(vmid), "--timeout", timeoutSec, "--", ...argv], {
     allowNonZeroExit: true,
-    timeoutMs,
+    timeoutMs: timeoutMs + 15_000,
   });
   if (r.code !== 0) {
     throw new GuestExecError(r.stderr.trim() || r.stdout.trim() || "qm guest exec failed");

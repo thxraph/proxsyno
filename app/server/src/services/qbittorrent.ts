@@ -216,20 +216,32 @@ export async function addQbTorrent(urls: string): Promise<void> {
   }
 }
 
+/**
+ * qBittorrent 5.x (WebAPI 2.11) renamed torrents/pause→stop and resume→start
+ * and dropped the old names. Try the new name first, fall back on a 404.
+ */
+const ACTION_ENDPOINTS: Record<QbAction, string[]> = {
+  pause: ["stop", "pause"],
+  resume: ["start", "resume"],
+  remove: ["delete"],
+};
+
 export async function actionQbTorrent(hash: string, action: QbAction): Promise<void> {
   if (!isConfigured()) throw ApiError.badRequest("qBittorrent is not configured");
-  const endpoint = action === "remove" ? "delete" : action;
   const params = new URLSearchParams({ hashes: hash });
   // Only drop the qBittorrent list entry; downloaded files are left on disk,
   // matching the built-in backend's "remove" semantics.
   if (action === "remove") params.set("deleteFiles", "false");
-  let res: Response;
+  let res!: Response;
   try {
-    res = await qbFetch(`/api/v2/torrents/${endpoint}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-    });
+    for (const endpoint of ACTION_ENDPOINTS[action]) {
+      res = await qbFetch(`/api/v2/torrents/${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+      if (res.status !== 404) break;
+    }
   } catch (err) {
     throw ApiError.badRequest(
       err instanceof Error ? `qBittorrent unreachable: ${err.message}` : "qBittorrent unreachable",

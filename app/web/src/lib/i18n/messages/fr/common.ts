@@ -22,4 +22,9 @@ export default {
   no: 'Non',
   enabled: 'Activé',
   disabled: 'Désactivé',
+  requestFailed: 'La requête a échoué',
+  sessionExpired: 'Session expirée',
+  uploadFailed: 'Échec du téléversement',
+  uploadNetworkError: 'Erreur réseau pendant le téléversement',
+  uploadAborted: 'Téléversement annulé',
 };

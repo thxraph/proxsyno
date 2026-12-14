@@ -32,14 +32,32 @@ fail() {
 echo "=== proxsyno self-update $(date -Is) ==="
 echo "repo=$REPO service=$SERVICE"
 
+# Remember where we were: `make install` swaps node_modules under the live
+# process and `tsc` emits dist/ even when it reports type errors, so a failed
+# install/build must not leave the checkout half-new for the next boot.
+OLD_REV="$(git -C "$REPO" rev-parse HEAD)" || fail "cannot read current commit"
+
+# On install/build failure: reset to the previous commit, reinstall + rebuild
+# it, and restart so the service runs a consistent old version again.
+rollback() {
+  echo
+  echo "!!! $* — rolling back to $OLD_REV"
+  git -C "$REPO" reset --hard "$OLD_REV" \
+    && make -C "$REPO" install \
+    && make -C "$REPO" build \
+    && systemctl restart "$SERVICE" \
+    || fail "$* AND rollback failed — fix $REPO by hand"
+  fail "$* (rolled back to $OLD_REV)"
+}
+
 step "git pull --ff-only"
 git -C "$REPO" pull --ff-only || fail "git pull failed"
 
 step "make install (npm ci)"
-make -C "$REPO" install || fail "dependency install failed"
+make -C "$REPO" install || rollback "dependency install failed"
 
 step "make build"
-make -C "$REPO" build || fail "build failed"
+make -C "$REPO" build || rollback "build failed"
 
 # NOTE: the one-time plain-HTTP -> HTTPS migration runs at server boot
 # (app/server/src/services/tlsmigrate.ts, via config.ts), not here — so it takes

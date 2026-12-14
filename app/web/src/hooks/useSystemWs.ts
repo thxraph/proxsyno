@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { wsUrl } from '../api/client';
+import { api, wsUrl } from '../api/client';
 import type { SystemLiveSample } from '../lib/types';
 
 export type WsStatus = 'connecting' | 'open' | 'closed';
@@ -58,6 +58,10 @@ function connect() {
     // subscribe) must not report status or schedule a duplicate connection.
     if (socket !== ws) return;
     setSnapshot({ status: 'closed' });
+    // A rejected upgrade (e.g. 401 after the session was revoked) is invisible
+    // to the browser WebSocket API. Probe auth over REST: on 401 the api client
+    // redirects to login instead of us retrying forever.
+    void api.get('/auth/me').catch(() => {});
     scheduleReconnect();
   };
 

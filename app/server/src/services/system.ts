@@ -219,12 +219,42 @@ export async function getSystemInfo(): Promise<SystemInfo> {
 // Live sampler (WebSocket)
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether an interface carries host traffic exactly once: a physical NIC
+ * (`device` link present) that is not a bond slave, or a bond master. Bridges,
+ * VLANs, veth/tap and bond slaves are skipped — counting them as well would
+ * add the same bytes two or three times on a typical Proxmox host.
+ */
+async function isUplink(sysNet: string, iface: string): Promise<boolean> {
+  const has = (p: string) => fs.access(`${sysNet}/${iface}/${p}`).then(() => true, () => false);
+  if (await has("bonding")) return true;
+  return (await has("device")) && !(await has("bonding_slave"));
+}
+
+/** Parse /proc/net/dev, keeping only uplink interfaces. Exported for testing. */
+export async function parseNetDev(
+  text: string,
+  sysNet = "/sys/class/net",
+): Promise<Map<string, NetCounters>> {
+  const result = new Map<string, NetCounters>();
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*([^:]+):\s*(.*)$/);
+    if (!m) continue;
+    const iface = m[1]!.trim();
+    if (!(await isUplink(sysNet, iface))) continue;
+    const cols = m[2]!.trim().split(/\s+/).map((n) => Number.parseInt(n, 10));
+    // Receive bytes = col[0], Transmit bytes = col[8].
+    result.set(iface, { rx: cols[0] ?? 0, tx: cols[8] ?? 0 });
+  }
+  return result;
+}
+
 interface CpuTimes {
   idle: number;
   total: number;
 }
 
-interface NetCounters {
+export interface NetCounters {
   rx: number;
   tx: number;
 }
@@ -259,22 +289,13 @@ export class SystemSampler {
   }
 
   private static async readNet(): Promise<Map<string, NetCounters>> {
-    const result = new Map<string, NetCounters>();
     try {
       const text = await fs.readFile("/proc/net/dev", "utf8");
-      for (const line of text.split("\n")) {
-        const m = line.match(/^\s*([^:]+):\s*(.*)$/);
-        if (!m) continue;
-        const iface = m[1]!.trim();
-        if (iface === "lo") continue;
-        const cols = m[2]!.trim().split(/\s+/).map((n) => Number.parseInt(n, 10));
-        // Receive bytes = col[0], Transmit bytes = col[8].
-        result.set(iface, { rx: cols[0] ?? 0, tx: cols[8] ?? 0 });
-      }
+      return await parseNetDev(text);
     } catch {
       /* /proc/net/dev unavailable — return empty */
+      return new Map();
     }
-    return result;
   }
 
   /** Take one sample. The first call returns 0 deltas (no baseline yet). */

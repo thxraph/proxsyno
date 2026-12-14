@@ -452,6 +452,9 @@ export async function saveCoolingConfig(cfg: CoolingConfig): Promise<CoolingConf
 // Control loop
 // ---------------------------------------------------------------------------
 
+/** `pwm<n>_enable` value for automatic (firmware) control on common drivers. */
+const AUTO_ENABLE = "2";
+
 /** Channels this process has taken over, with the enable value to restore. */
 const takenOver = new Map<string, { enableFile: string; previous: string }>();
 
@@ -461,9 +464,12 @@ async function takeOver(id: string, entry: { enableFile?: string; mode: PwmMode 
   if (entry.mode === "manual" && takenOver.has(id)) return;
   if (!takenOver.has(id)) {
     const previous = (await readText(entry.enableFile)) ?? "";
-    // Only remember a firmware mode: if it already read "1" there is nothing
-    // meaningful to hand back, and we must not record our own takeover.
-    takenOver.set(id, { enableFile: entry.enableFile, previous: previous === "1" ? "" : previous });
+    // Only remember a firmware mode. A channel already in manual ("1") — e.g.
+    // left there by a crash mid-takeover — or unreadable is handed back to "2",
+    // the automatic/firmware mode on common hwmon drivers, rather than left
+    // pinned at whatever duty it last had.
+    const restore = previous === "" || previous === "1" ? AUTO_ENABLE : previous;
+    takenOver.set(id, { enableFile: entry.enableFile, previous: restore });
   }
   await fs.writeFile(entry.enableFile, "1");
 }
@@ -489,7 +495,7 @@ async function writeDuty(file: string, raw: number, enableFile?: string): Promis
 function release(id: string): void {
   const saved = takenOver.get(id);
   takenOver.delete(id);
-  if (!saved || saved.previous === "") return;
+  if (!saved) return;
   try {
     writeFileSync(saved.enableFile, saved.previous);
   } catch {
@@ -548,8 +554,12 @@ export function startCoolingController(): () => void {
   };
   tick();
   const timer = setInterval(tick, config.coolingIntervalSec * 1000);
+  // 'exit' also fires when the process dies of an uncaught exception or
+  // rejection, so the fans are handed back on a crash too (not on SIGKILL).
+  process.on("exit", releaseAllFans);
   return () => {
     clearInterval(timer);
+    process.off("exit", releaseAllFans);
     releaseAllFans();
   };
 }

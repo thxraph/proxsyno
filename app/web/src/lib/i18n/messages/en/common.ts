@@ -22,4 +22,9 @@ export default {
   no: 'No',
   enabled: 'Enabled',
   disabled: 'Disabled',
+  requestFailed: 'Request failed',
+  sessionExpired: 'Session expired',
+  uploadFailed: 'Upload failed',
+  uploadNetworkError: 'Network error during upload',
+  uploadAborted: 'Upload aborted',
 };

@@ -129,20 +129,30 @@ async function readSmbConf(): Promise<string> {
   }
 }
 
-/** Extract the body (between markers) of a managed share, or null if absent. */
-function extractManagedBlock(content: string, name: string): string | null {
-  const start = content.indexOf(MARK_START(name));
-  const end = content.indexOf(MARK_END(name));
-  if (start === -1 || end === -1 || end < start) return null;
-  return content.slice(start, end + MARK_END(name).length);
+/**
+ * Match a marker as a WHOLE line, so share "foo" never matches the markers of
+ * "foobar" (a bare indexOf would).
+ */
+function markerLineRe(marker: string): RegExp {
+  return new RegExp(`^${marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "m");
 }
 
-/** Remove a managed block (and its surrounding blank line) from content. */
+/** [start, end) of a managed share's block (markers included), or null if absent. */
+function managedBlockRange(content: string, name: string): [number, number] | null {
+  const start = markerLineRe(MARK_START(name)).exec(content);
+  if (!start) return null;
+  const end = markerLineRe(MARK_END(name)).exec(content.slice(start.index));
+  if (!end) return null;
+  return [start.index, start.index + end.index + end[0].length];
+}
+
+/** Remove a managed block (and its trailing newline) from content. */
 function removeManagedBlock(content: string, name: string): string {
-  const block = extractManagedBlock(content, name);
-  if (!block) return content;
+  const range = managedBlockRange(content, name);
+  if (!range) return content;
   // Also swallow a trailing newline so we don't accumulate blank lines.
-  return content.replace(block + "\n", "").replace(block, "");
+  const end = content[range[1]] === "\n" ? range[1] + 1 : range[1];
+  return content.slice(0, range[0]) + content.slice(end);
 }
 
 // Samba's own special sections — not user file shares, so we hide them.
@@ -151,7 +161,7 @@ const SPECIAL_SECTIONS = new Set(["global", "homes", "printers", "print$"]);
 /** Character ranges spanned by proxsyno-managed blocks, used to flag sections. */
 function managedRanges(content: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
-  const blockRe = /# >>> proxsyno managed: (\S+)\n[\s\S]*?\n# <<< proxsyno managed: \1/g;
+  const blockRe = /^# >>> proxsyno managed: (\S+)[ \t]*\n[\s\S]*?\n# <<< proxsyno managed: \1[ \t]*$/gm;
   let m: RegExpExecArray | null;
   while ((m = blockRe.exec(content)) !== null) {
     ranges.push([m.index, m.index + m[0].length]);
@@ -312,7 +322,7 @@ export function upsertSmbShare(share: SmbShare): Promise<SmbShare> {
 export function deleteSmbShare(name: string): Promise<void> {
   return withLock(SMB_LOCK, async () => {
     const original = await readSmbConf();
-    if (!extractManagedBlock(original, name)) {
+    if (!managedBlockRange(original, name)) {
       throw ApiError.notFound(`SMB share not found: ${name}`);
     }
     const next = removeManagedBlock(original, name);
@@ -366,38 +376,63 @@ async function readExports(): Promise<string> {
   }
 }
 
+/** One logical /etc/exports entry spanning physical lines [start, end). */
+export interface ExportsEntry {
+  start: number;
+  end: number;
+  exp: NfsExport;
+}
+
+/** Parse one logical export line: `<path> host1(opts) host2(opts) ...`. */
+function parseExportLine(line: string): NfsExport | null {
+  // Match a leading quoted or unquoted path, then the remainder = clients.
+  const m = line.match(/^("([^"]+)"|(\S+))\s+(.*)$/);
+  if (!m) return null;
+  const exportPath = m[2] ?? m[3] ?? "";
+  const rest = m[4] ?? "";
+
+  const clients: NfsClient[] = [];
+  // Each client token: host(options) or just host.
+  const clientRe = /(\S+?)\(([^)]*)\)|(\S+)/g;
+  let cm: RegExpExecArray | null;
+  while ((cm = clientRe.exec(rest)) !== null) {
+    if (cm[1] !== undefined) {
+      clients.push({ host: cm[1], options: cm[2] ?? "" });
+    } else if (cm[3] !== undefined) {
+      clients.push({ host: cm[3], options: "" });
+    }
+  }
+  return { path: exportPath, clients };
+}
+
 /**
- * Parse /etc/exports. Each non-comment line is:
- *   <path> host1(opts) host2(opts) ...
+ * Parse /etc/exports into logical entries, joining backslash line
+ * continuations, and remembering which physical lines each entry spans so
+ * edits can touch only those lines. Comments and blank lines are skipped.
  * Paths may be quoted if they contain spaces ("/my dir").
  */
-export async function listNfsExports(): Promise<NfsExport[]> {
-  const content = await readExports();
-  const exports: NfsExport[] = [];
-  for (const rawLine of content.split("\n")) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    // Match a leading quoted or unquoted path, then the remainder = clients.
-    const m = line.match(/^("([^"]+)"|(\S+))\s+(.*)$/);
-    if (!m) continue;
-    const exportPath = m[2] ?? m[3] ?? "";
-    const rest = m[4] ?? "";
-
-    const clients: NfsClient[] = [];
-    // Each client token: host(options) or just host.
-    const clientRe = /(\S+?)\(([^)]*)\)|(\S+)/g;
-    let cm: RegExpExecArray | null;
-    while ((cm = clientRe.exec(rest)) !== null) {
-      if (cm[1] !== undefined) {
-        clients.push({ host: cm[1], options: cm[2] ?? "" });
-      } else if (cm[3] !== undefined) {
-        clients.push({ host: cm[3], options: "" });
-      }
+export function parseExports(content: string): ExportsEntry[] {
+  const lines = content.split("\n");
+  const entries: ExportsEntry[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const start = i;
+    let logical = lines[i++]!;
+    if (logical.trim().startsWith("#")) continue;
+    while (/\\\s*$/.test(logical)) {
+      logical = logical.replace(/\\\s*$/, " ");
+      if (i >= lines.length) break;
+      logical += lines[i++]!;
     }
-    exports.push({ path: exportPath, clients });
+    const line = logical.trim();
+    if (!line) continue;
+    const exp = parseExportLine(line);
+    if (exp) entries.push({ start, end: i, exp });
   }
-  return exports;
+  return entries;
+}
+
+export async function listNfsExports(): Promise<NfsExport[]> {
+  return parseExports(await readExports()).map((e) => e.exp);
 }
 
 function renderExportLine(exp: NfsExport): string {
@@ -406,6 +441,29 @@ function renderExportLine(exp: NfsExport): string {
     c.options ? `${c.host}(${c.options})` : c.host,
   );
   return `${pathToken} ${clientTokens.join(" ")}`.trim();
+}
+
+/**
+ * Replace the export for `exportPath` with `replacement` (or remove it when
+ * null), touching only that export's physical line(s); comments and every other
+ * line are preserved verbatim. A new export is appended.
+ */
+export function editExports(content: string, exportPath: string, replacement: string | null): string {
+  const matches = parseExports(content).filter((e) => e.exp.path === exportPath);
+  if (matches.length === 0) {
+    if (replacement === null) return content;
+    const base = content.length > 0 && !content.endsWith("\n") ? `${content}\n` : content;
+    return `${base}${replacement}\n`;
+  }
+  const lines = content.split("\n");
+  // Splice from the bottom up so earlier indices stay valid; the first
+  // occurrence takes the replacement, any duplicates are dropped.
+  for (let k = matches.length - 1; k >= 0; k--) {
+    const { start, end } = matches[k]!;
+    if (k === 0 && replacement !== null) lines.splice(start, end - start, replacement);
+    else lines.splice(start, end - start);
+  }
+  return lines.join("\n");
 }
 
 async function writeExports(content: string): Promise<void> {
@@ -429,24 +487,31 @@ async function exportfsReload(): Promise<void> {
       throw ApiError.internal("exportfs not found — install nfs-kernel-server");
     }
     throw ApiError.badRequest(
-      "exportfs -ra failed: " + (err instanceof Error ? err.message : String(err)),
+      "exportfs -ra failed (rolled back): " + (err instanceof Error ? err.message : String(err)),
     );
+  }
+}
+
+/**
+ * Write new exports content and apply it. If `exportfs -ra` rejects it, restore
+ * the previous file (re-applying it best-effort) and surface the error.
+ */
+async function writeAndApplyExports(original: string, next: string): Promise<void> {
+  await writeExports(next);
+  try {
+    await exportfsReload();
+  } catch (err) {
+    await writeExports(original);
+    await exportfsReload().catch(() => undefined);
+    throw err;
   }
 }
 
 /** Create or replace an NFS export for a path, then `exportfs -ra`. */
 export function upsertNfsExport(exp: NfsExport): Promise<NfsExport> {
   return withLock(NFS_LOCK, async () => {
-    const existing = await listNfsExports();
-    const filtered = existing.filter((e) => e.path !== exp.path);
-    filtered.push(exp);
-
-    const header =
-      "# Managed in part by proxsyno. Lines are rewritten on change; comments above\n" +
-      "# unmanaged paths are preserved only if they precede the export table.\n";
-    const body = filtered.map(renderExportLine).join("\n");
-    await writeExports(`${header}${body}\n`);
-    await exportfsReload();
+    const original = await readExports();
+    await writeAndApplyExports(original, editExports(original, exp.path, renderExportLine(exp)));
     return exp;
   });
 }
@@ -454,16 +519,11 @@ export function upsertNfsExport(exp: NfsExport): Promise<NfsExport> {
 /** Delete the NFS export for a path. Throws 404 if absent. */
 export function deleteNfsExport(exportPath: string): Promise<void> {
   return withLock(NFS_LOCK, async () => {
-    const existing = await listNfsExports();
-    if (!existing.some((e) => e.path === exportPath)) {
+    const original = await readExports();
+    if (!parseExports(original).some((e) => e.exp.path === exportPath)) {
       throw ApiError.notFound(`NFS export not found: ${exportPath}`);
     }
-    const filtered = existing.filter((e) => e.path !== exportPath);
-    const header =
-      "# Managed in part by proxsyno. Lines are rewritten on change.\n";
-    const body = filtered.map(renderExportLine).join("\n");
-    await writeExports(`${header}${body}${body ? "\n" : ""}`);
-    await exportfsReload();
+    await writeAndApplyExports(original, editExports(original, exportPath, null));
   });
 }
 

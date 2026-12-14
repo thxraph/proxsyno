@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import { Router } from "express";
 import multer from "multer";
 import { z } from "zod";
+import { config } from "../config.js";
 import { getSystemInfo } from "../services/system.js";
 import { getHistory } from "../services/metrics.js";
 import { listWatchdogUnits, setWatchdog } from "../services/watchdog.js";
@@ -58,7 +59,8 @@ const configImportUpload = multer({
 systemRouter.get(
   "/",
   asyncHandler(async (_req, res) => {
-    res.json(await getSystemInfo());
+    // filesRoot: the file-browser jail root, so the web UI never hardcodes /mnt.
+    res.json({ ...(await getSystemInfo()), filesRoot: config.filesRoot });
   }),
 );
 

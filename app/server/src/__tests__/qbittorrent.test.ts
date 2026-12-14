@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { mapQbState, normalizeTorrent, type RawTorrent } from "../services/qbittorrent.js";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { config } from "../config.js";
+import { actionQbTorrent, mapQbState, normalizeTorrent, type RawTorrent } from "../services/qbittorrent.js";
 
 function raw(overrides: Partial<RawTorrent> = {}): RawTorrent {
   return {
@@ -77,5 +78,44 @@ describe("normalizeTorrent", () => {
     expect(t.bytesTotal).toBe(0);
     expect(t.bytesDone).toBe(0);
     expect(t.addedAt).toBe(0);
+  });
+});
+
+describe("actionQbTorrent endpoint selection", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    config.qbittorrentUrl = "";
+  });
+
+  function stubQb(known: string[]): string[] {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const path = new URL(url).pathname;
+        calls.push(path);
+        if (path === "/api/v2/auth/login") {
+          return new Response("Ok.", { headers: { "set-cookie": "SID=abc; path=/" } });
+        }
+        return new Response("", { status: known.includes(path) ? 200 : 404 });
+      }),
+    );
+    config.qbittorrentUrl = "http://qb.test";
+    return calls;
+  }
+
+  it("uses torrents/stop on qBittorrent 5.x", async () => {
+    const calls = stubQb(["/api/v2/torrents/stop"]);
+    await actionQbTorrent("h", "pause");
+    expect(calls.filter((c) => c.includes("torrents"))).toEqual(["/api/v2/torrents/stop"]);
+  });
+
+  it("falls back to torrents/resume on older versions", async () => {
+    const calls = stubQb(["/api/v2/torrents/resume"]);
+    await actionQbTorrent("h", "resume");
+    expect(calls.filter((c) => c.includes("torrents"))).toEqual([
+      "/api/v2/torrents/start",
+      "/api/v2/torrents/resume",
+    ]);
   });
 });

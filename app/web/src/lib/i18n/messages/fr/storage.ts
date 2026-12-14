@@ -22,6 +22,7 @@ export default {
   checking: 'vérification…',
   healthy: 'Sain',
   failing: 'Défaillant',
+  healthUnknown: 'Inconnu',
 
   // SMART history
   smartHistory: 'Historique SMART',

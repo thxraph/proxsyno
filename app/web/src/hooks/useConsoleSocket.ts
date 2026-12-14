@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { wsUrl } from '../api/client';
+import { useT } from '../lib/i18n';
 import type { ConsoleClientMessage, ConsoleServerMessage } from '../lib/types';
 
 export type ConsoleStatus = 'connecting' | 'open' | 'closed';
@@ -33,6 +34,10 @@ export function useConsoleSocket(
   // Keep handlers in a ref so changing identities don't re-open the socket.
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+  // Same for `t`, so a language change doesn't re-open the socket.
+  const { t } = useT();
+  const tRef = useRef(t);
+  tRef.current = t;
 
   useEffect(() => {
     setStatus('connecting');
@@ -41,7 +46,7 @@ export function useConsoleSocket(
       ws = new WebSocket(wsUrl(path));
     } catch {
       setStatus('closed');
-      handlersRef.current.onError?.('Failed to open console socket');
+      handlersRef.current.onError?.(tRef.current('shell.consoleOpenFailed'));
       return;
     }
     wsRef.current = ws;
@@ -72,7 +77,7 @@ export function useConsoleSocket(
     };
 
     ws.onerror = () => {
-      handlersRef.current.onError?.('Console connection error');
+      handlersRef.current.onError?.(tRef.current('shell.consoleConnectionError'));
     };
 
     ws.onclose = () => {

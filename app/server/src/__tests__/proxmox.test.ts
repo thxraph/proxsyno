@@ -36,6 +36,7 @@ describe("buildVmCreateArgs", () => {
     expect(args).not.toContain("--ciuser");
     expect(args).not.toContain("--sshkeys");
     expect(args).not.toContain("--ipconfig0");
+    expect(args).not.toContain("--ide0");
   });
 
   it("appends cloud-init flags and URL-encodes sshkeys", () => {
@@ -48,6 +49,14 @@ describe("buildVmCreateArgs", () => {
     expect(argOf(args, "--ciuser")).toBe("ubuntu");
     expect(argOf(args, "--sshkeys")).toBe("ssh-ed25519%20AAAAC3Nz%20key%40host");
     expect(argOf(args, "--ipconfig0")).toBe("ip=192.168.1.50/24,gw=192.168.1.1");
+    // A cloud-init drive is attached on the disk storage.
+    expect(argOf(args, "--ide0")).toBe("local-lvm:cloudinit");
+  });
+
+  it("attaches the cloud-init drive alongside an ISO without bus clash", () => {
+    const args = buildVmCreateArgs(103, { ...base, isoVolid: "local:iso/x.iso", ciuser: "u" });
+    expect(argOf(args, "--ide0")).toBe("local-lvm:cloudinit");
+    expect(argOf(args, "--ide2")).toBe("local:iso/x.iso,media=cdrom");
   });
 
   it("includes the ISO cdrom + boot order when isoVolid is set", () => {

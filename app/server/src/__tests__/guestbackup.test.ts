@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   renderOnCalendar,
   buildVzdumpArgs,
+  vzdumpFailureMessage,
   type GuestBackupSchedule,
   type GuestBackupJobConfig,
 } from "../services/guestbackup.js";
@@ -49,7 +50,7 @@ describe("renderOnCalendar", () => {
 });
 
 describe("buildVzdumpArgs", () => {
-  it("builds a snapshot+zstd dump for the vmid to the storage", () => {
+  it("builds a snapshot+zstd dump that keeps all backups when keep is 0", () => {
     expect(buildVzdumpArgs(cfg({ vmid: 101, storage: "backupvol", keep: 0 }))).toEqual([
       "101",
       "--storage",
@@ -58,6 +59,8 @@ describe("buildVzdumpArgs", () => {
       "snapshot",
       "--compress",
       "zstd",
+      "--prune-backups",
+      "keep-all=1",
     ]);
   });
 
@@ -73,5 +76,17 @@ describe("buildVzdumpArgs", () => {
       "--prune-backups",
       "keep-last=5",
     ]);
+  });
+});
+
+describe("vzdumpFailureMessage", () => {
+  it("prefers the ERROR line over leading INFO lines", () => {
+    const stderr = "INFO: starting new backup job\nINFO: Starting Backup of VM 100\nERROR: Backup of VM 100 failed - no space\nINFO: Failed at x";
+    expect(vzdumpFailureMessage(stderr, "", 1)).toBe("ERROR: Backup of VM 100 failed - no space");
+  });
+
+  it("falls back to the last non-empty line, then the exit code", () => {
+    expect(vzdumpFailureMessage("INFO: starting new backup job\nsomething broke\n\n", "", 2)).toBe("something broke");
+    expect(vzdumpFailureMessage("", "", 2)).toBe("vzdump exited 2");
   });
 });

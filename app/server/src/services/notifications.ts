@@ -171,6 +171,14 @@ function ntfyPriority(sev: Severity): string {
   return sev === "critical" ? "urgent" : sev === "warning" ? "high" : "default";
 }
 
+/**
+ * HTTP header values must be ByteStrings, so a non-ASCII title ("—", "°C")
+ * makes fetch throw. ntfy decodes RFC 2047 encoded-words, so send those.
+ */
+export function ntfyHeaderValue(v: string): string {
+  return /^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${Buffer.from(v, "utf8").toString("base64")}?=`;
+}
+
 async function dispatchOne(
   settings: NotificationSettings,
   n: Notification,
@@ -187,7 +195,7 @@ async function dispatchOne(
         try {
           const res = await fetch(`${ntfy.url.replace(/\/+$/, "")}/${ntfy.topic}`, {
             method: "POST",
-            headers: { Title: n.title, Priority: ntfyPriority(n.severity), Tags: n.severity },
+            headers: { Title: ntfyHeaderValue(n.title), Priority: ntfyPriority(n.severity), Tags: n.severity },
             body: n.message,
             signal: timeout(),
           });
@@ -309,7 +317,12 @@ export async function readDiskUsage(): Promise<Array<{ source: string; mount: st
   return out;
 }
 
-export async function gatherAlerts(settings: NotificationSettings): Promise<Alert[]> {
+/**
+ * `unchecked` (optional) collects alert keys whose check could not run this
+ * pass — exact keys, or a prefix ending in ":" for a whole check — so the
+ * caller carries those active alerts forward instead of "resolving" them.
+ */
+export async function gatherAlerts(settings: NotificationSettings, unchecked?: Set<string>): Promise<Alert[]> {
   const alerts: Alert[] = [];
   const push = (a: Alert): number => alerts.push(a);
 
@@ -366,8 +379,15 @@ export async function gatherAlerts(settings: NotificationSettings): Promise<Aler
   try {
     const disks = (await listBlockDevices()).filter((d) => d.type === "disk").map((d) => d.name);
     for (const name of disks) {
-      const s = await getSmart(name); // 45s-cached; safe at the evaluator's cadence
-      if (!s.healthy) {
+      let s;
+      try {
+        s = await getSmart(name); // 45s-cached; safe at the evaluator's cadence
+      } catch {
+        // One unreadable disk must not hide the others' results.
+        unchecked?.add(`smart:${name}`).add(`temp:${name}`);
+        continue;
+      }
+      if (s.healthy === false) {
         push({
           key: `smart:${name}`,
           severity: "critical",
@@ -388,6 +408,7 @@ export async function gatherAlerts(settings: NotificationSettings): Promise<Aler
     }
   } catch {
     /* smart unavailable */
+    unchecked?.add("smart:").add("temp:");
   }
 
   try {
@@ -488,7 +509,10 @@ export async function gatherAlerts(settings: NotificationSettings): Promise<Aler
 /** Evaluate all conditions; fire/resolve edge-triggered notifications. */
 export async function runNotificationCheck(): Promise<void> {
   const settings = await getSettings();
-  const alerts = await gatherAlerts(settings);
+  const unchecked = new Set<string>();
+  const alerts = await gatherAlerts(settings, unchecked);
+  const wasUnchecked = (key: string): boolean =>
+    [...unchecked].some((u) => key === u || (u.endsWith(":") && key.startsWith(u)));
 
   await withLock(config.notificationsStatePath, async () => {
     const state = await loadState();
@@ -512,7 +536,7 @@ export async function runNotificationCheck(): Promise<void> {
 
     // Conditions that cleared → log a resolution (not dispatched).
     for (const key of Object.keys(state.active)) {
-      if (!current.has(key)) {
+      if (!current.has(key) && !wasUnchecked(key)) {
         const label = state.active[key]!.title;
         delete state.active[key];
         record(state, {

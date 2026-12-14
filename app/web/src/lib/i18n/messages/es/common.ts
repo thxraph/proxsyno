@@ -22,4 +22,9 @@ export default {
   no: 'No',
   enabled: 'Activado',
   disabled: 'Desactivado',
+  requestFailed: 'La solicitud ha fallado',
+  sessionExpired: 'Sesión caducada',
+  uploadFailed: 'Error al subir',
+  uploadNetworkError: 'Error de red durante la subida',
+  uploadAborted: 'Subida cancelada',
 };

@@ -26,6 +26,10 @@ export function GuestConsole({ guest }: { guest: Guest }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // Bumping this re-runs the connect effect (Reconnect button).
   const [attempt, setAttempt] = useState(0);
+  // The connect effect reads `t` through a ref: listing `t` as a dependency
+  // would tear down and reconnect the console on every language change.
+  const tRef = useRef(t);
+  tRef.current = t;
 
   useEffect(() => {
     const el = screenRef.current;
@@ -63,7 +67,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
       } catch (err) {
         if (!disposed) {
           setStatus('error');
-          setErrorMsg(err instanceof Error ? err.message : t('guest.openConsoleError'));
+          setErrorMsg(err instanceof Error ? err.message : tRef.current('guest.openConsoleError'));
         }
         return;
       }
@@ -76,7 +80,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
       } catch (err) {
         if (!disposed) {
           setStatus('error');
-          setErrorMsg(err instanceof Error ? err.message : t('guest.novncInitError'));
+          setErrorMsg(err instanceof Error ? err.message : tRef.current('guest.novncInitError'));
         }
         return;
       }
@@ -93,21 +97,21 @@ export function GuestConsole({ guest }: { guest: Guest }) {
         if (disposed) return;
         const clean = (e.detail as { clean?: boolean } | undefined)?.clean;
         setStatus('disconnected');
-        if (!clean) setErrorMsg(t('guest.connectionLost'));
+        if (!clean) setErrorMsg(tRef.current('guest.connectionLost'));
       });
       rfb.addEventListener('securityfailure', (e: CustomEvent) => {
         clearTimer();
         if (disposed) return;
         const reason = (e.detail as { reason?: string } | undefined)?.reason;
         setStatus('error');
-        setErrorMsg(reason ? t('guest.authFailedReason', { reason }) : t('guest.authFailed'));
+        setErrorMsg(reason ? tRef.current('guest.authFailedReason', { reason }) : tRef.current('guest.authFailed'));
       });
 
       // Surface a stuck handshake instead of showing "Connecting…" forever.
       timeout = setTimeout(() => {
         if (disposed) return;
         setStatus('error');
-        setErrorMsg(t('guest.consoleTimeout'));
+        setErrorMsg(tRef.current('guest.consoleTimeout'));
         try {
           rfb?.disconnect();
         } catch {
@@ -152,7 +156,7 @@ export function GuestConsole({ guest }: { guest: Guest }) {
     } finally {
       setSpiceBusy(false);
     }
-  }, [guest.node, guest.vmid]);
+  }, [guest.node, guest.vmid, t]);
 
   const overlay = status === 'connecting' || status === 'error' || status === 'disconnected';
 

@@ -510,6 +510,7 @@ export async function getOptions(): Promise<ProxmoxOptions> {
  * Build the `qm create` argv for a VM. Pure (no I/O) so it can be unit-tested.
  * Cloud-init fields are optional and QEMU-only; `sshkeys` is URL-encoded the way
  * Proxmox expects, the rest are passed verbatim as single argv tokens (no shell).
+ * Any cloud-init field also attaches a cloud-init drive (`ide0`) on `storage`.
  */
 export function buildVmCreateArgs(vmid: number, input: CreateVmInput): string[] {
   const args: string[] = [
@@ -542,6 +543,11 @@ export function buildVmCreateArgs(vmid: number, input: CreateVmInput): string[] 
   }
   if (input.ipconfig0) {
     args.push("--ipconfig0", input.ipconfig0);
+  }
+  // Cloud-init settings only take effect with a cloud-init drive attached.
+  // ide2 may hold the install ISO, so use ide0 on the VM's disk storage.
+  if (input.ciuser || input.sshkeys || input.ipconfig0) {
+    args.push("--ide0", `${input.storage}:cloudinit`);
   }
   args.push("--boot", input.isoVolid ? "order=scsi0;ide2" : "order=scsi0");
   return args;
@@ -923,7 +929,9 @@ function getPtySpawn(): PtySpawn {
 export function spawnConsolePty(slug: string, kind: ScriptKind, cols: number, rows: number): ConsolePty {
   const url = buildCommunityScriptUrl(slug, kind);
   const spawn = getPtySpawn();
-  return spawn("bash", ["-lc", `$(curl -fsSL ${url})`], {
+  // Upstream's documented form: the inner `bash -c "$(...)"` runs the downloaded
+  // script as one program (an unquoted `$(...)` would be word-split and fail).
+  return spawn("bash", ["-lc", `bash -c "$(curl -fsSL ${url})"`], {
     name: "xterm-color",
     cols,
     rows,

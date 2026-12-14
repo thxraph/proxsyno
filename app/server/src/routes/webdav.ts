@@ -19,6 +19,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "../config.js";
 import {
+  isInside,
+  resolveEntryInsideJail,
   resolveExistingInsideJail,
   resolveParentInsideJail,
 } from "../services/fsbrowse.js";
@@ -104,6 +106,21 @@ function options(res: Response): void {
 /** Absolute jailed path for an existing target, mapping "" → the jail root. */
 async function resolveExisting(rel: string): Promise<string> {
   return resolveExistingInsideJail(rel === "" ? "." : rel);
+}
+
+/**
+ * Jailed path for a write target whose parent must exist. A missing parent is
+ * 409 Conflict per RFC 4918 (PUT §9.7.1, MKCOL §9.3.1, COPY/MOVE §9.8.5).
+ */
+async function resolveTarget(rel: string): Promise<string> {
+  try {
+    return await resolveParentInsideJail(rel);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      throw ApiError.conflict("Parent collection does not exist");
+    }
+    throw err;
+  }
 }
 
 /** rel path (relative to ROOT) for an absolute jailed path; "" for the root. */
@@ -218,7 +235,7 @@ async function put(req: Request, res: Response, rel: string): Promise<void> {
     res.status(405).type("text/plain").send("Cannot PUT the collection root");
     return;
   }
-  const target = await resolveParentInsideJail(rel);
+  const target = await resolveTarget(rel);
 
   let existed = false;
   try {
@@ -254,7 +271,8 @@ async function put(req: Request, res: Response, rel: string): Promise<void> {
 }
 
 async function del(res: Response, rel: string): Promise<void> {
-  const target = await resolveExisting(rel);
+  // The entry itself, not its realpath: deleting a symlink removes the link.
+  const target = await resolveEntryInsideJail(rel === "" ? "." : rel);
   if (target === ROOT) {
     res.status(403).type("text/plain").send("Refusing to delete the collection root");
     return;
@@ -268,7 +286,7 @@ async function mkcol(res: Response, rel: string): Promise<void> {
     res.status(405).type("text/plain").send("The collection root already exists");
     return;
   }
-  const target = await resolveParentInsideJail(rel);
+  const target = await resolveTarget(rel);
   try {
     await fs.mkdir(target, { recursive: false, mode: 0o755 });
   } catch (err) {
@@ -288,7 +306,9 @@ async function mkcol(res: Response, rel: string): Promise<void> {
 
 async function moveCopy(req: Request, res: Response, rel: string): Promise<void> {
   const isMove = req.method.toUpperCase() === "MOVE";
-  const source = await resolveExisting(rel);
+  // MOVE acts on the entry itself (a symlink moves as a link); COPY reads the
+  // content, so it follows the link with the realpath jail check.
+  const source = isMove ? await resolveEntryInsideJail(rel === "" ? "." : rel) : await resolveExisting(rel);
   if (source === ROOT) {
     res.status(403).type("text/plain").send("Refusing to move/copy the collection root");
     return;
@@ -298,30 +318,38 @@ async function moveCopy(req: Request, res: Response, rel: string): Promise<void>
     res.status(400).type("text/plain").send("Missing or invalid Destination header");
     return;
   }
-  const dest = await resolveParentInsideJail(destRel);
+  const dest = await resolveTarget(destRel);
+
+  // Validate BEFORE anything is removed: Overwrite would otherwise rm -rf the
+  // source itself (same path) or the tree containing it (dest is an ancestor).
+  if (dest === source) {
+    res.status(403).type("text/plain").send("Source and destination are the same");
+    return;
+  }
+  if (isInside(source, dest) || isInside(dest, source)) {
+    res.status(409).type("text/plain").send("Cannot move/copy into its own ancestor or descendant");
+    return;
+  }
 
   // Overwrite defaults to true (RFC 4918); "F" forbids clobbering.
   const overwrite = (req.headers.overwrite as string | undefined)?.toUpperCase() !== "F";
-  let destExisted = false;
-  try {
-    await fs.stat(dest);
-    destExisted = true;
-  } catch {
-    // ENOENT → new target
-  }
+  // lstat: a (dangling) symlink at the destination still counts as existing.
+  const destExisted = await fs.lstat(dest).then(() => true, () => false);
   if (destExisted && !overwrite) {
     res.status(412).type("text/plain").send("Destination exists and Overwrite is F");
     return;
   }
 
   try {
+    // Overwrite replaces the destination (RFC 4918 §9.8.4/§9.9.3); rm removes a
+    // symlink at dest as a link, never following it.
+    if (destExisted) await fs.rm(dest, { recursive: true, force: true });
     if (isMove) {
-      if (destExisted) await fs.rm(dest, { recursive: true, force: true });
       await fs.rename(source, dest);
     } else {
-      // fs.cp replaces a symlink at dest rather than following it (verified), so
-      // COPY stays jailed. force:true overwrites; recursive handles directories.
-      await fs.cp(source, dest, { recursive: true, force: true });
+      // Nested symlinks are copied as links (not dereferenced), so COPY stays
+      // jailed. recursive handles directories.
+      await fs.cp(source, dest, { recursive: true });
     }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;

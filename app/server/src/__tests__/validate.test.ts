@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { NAME_REGEX, nameSchema, pathSchema } from "../util/validate.js";
+import { NAME_REGEX, nameSchema, pathSchema, sanitizeUploadFilename } from "../util/validate.js";
 
 describe("NAME_REGEX / nameSchema", () => {
   const valid = ["abc", "a", "user_1", "A-b_c", "a".repeat(32)];
@@ -37,5 +37,18 @@ describe("pathSchema", () => {
 
   it("rejects a path containing a newline", () => {
     expect(pathSchema.safeParse("/mnt/x\nevil").success).toBe(false);
+  });
+});
+
+describe("sanitizeUploadFilename", () => {
+  it("keeps spaces and non-ASCII characters", () => {
+    expect(sanitizeUploadFilename("My Vacation 2024.jpg")).toBe("My Vacation 2024.jpg");
+    expect(sanitizeUploadFilename("Résumé.txt")).toBe("Résumé.txt");
+  });
+
+  it("drops path components, backslashes and NUL", () => {
+    expect(sanitizeUploadFilename("../../etc/passwd")).toBe("passwd");
+    expect(sanitizeUploadFilename("a\\b.txt")).toBe("ab.txt");
+    expect(sanitizeUploadFilename("a\0b.txt")).toBe("ab.txt");
   });
 });

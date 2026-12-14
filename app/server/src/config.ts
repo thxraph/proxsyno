@@ -72,6 +72,10 @@ const cookieSecure = envBool("COOKIE_SECURE", tlsEnabled);
 // subdomain/cross-host injection. Over plain HTTP the prefix isn't allowed, so
 // fall back to the bare name.
 const cookieName = cookieSecure ? "__Host-proxsyno_session" : "proxsyno_session";
+// Honour one reverse-proxy hop's X-Forwarded-For for req.ip. Only safe behind a
+// proxy (else any client could forge its IP), so it defaults on solely for the
+// documented proxy setup (COOKIE_SECURE=true without built-in TLS).
+const trustProxy = envBool("TRUST_PROXY", cookieSecure && !tlsEnabled);
 
 // The jailed file-browser root, resolved to an absolute canonical-ish path.
 const filesRoot = path.resolve(envStr("FILES_ROOT", "/mnt"));
@@ -92,6 +96,7 @@ export const config = {
   sessionTtlSec: envInt("SESSION_TTL_SEC", 12 * 60 * 60),
   cookieName,
   cookieSecure,
+  trustProxy,
 
   adminGroup: envStr("ADMIN_GROUP", "sudo"),
   // Members of this group (who are NOT admins) may log in with read-only

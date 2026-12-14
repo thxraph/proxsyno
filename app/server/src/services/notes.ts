@@ -9,7 +9,7 @@
  * db.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { resolveInsideJail } from "./fsbrowse.js";
 import { withLock } from "../util/asyncLock.js";
@@ -206,8 +206,10 @@ export async function deleteNote(id: string): Promise<void> {
     await writeDb(db);
   });
   // Best-effort cleanup of the note's attachment directory (outside the lock —
-  // it lives in the jail, not the db). A leftover dir would only waste space.
-  await rm(attachmentDir(id), { recursive: true, force: true });
+  // it lives in the jail, not the db). A leftover dir would only waste space,
+  // so a tampered (symlinked) path is simply skipped.
+  const dir = await checkedAttachmentDir(id, false).catch(() => null);
+  if (dir) await rm(dir, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -225,15 +227,44 @@ function attachmentPath(noteId: string, storedName: string): string {
 }
 
 /**
+ * Walk the note's attachment directory component by component from the jail
+ * root, refusing any component that is a symlink or not a directory — the jail
+ * is reachable over SMB, so a planted link could otherwise redirect mkdir/reads
+ * out of it. With `create`, missing components are made one level at a time
+ * (never `mkdir -p` through a link). Returns null if absent and not created.
+ */
+async function checkedAttachmentDir(noteId: string, create: boolean): Promise<string | null> {
+  const root = resolveInsideJail(".");
+  const dir = attachmentDir(noteId);
+  let cur = root;
+  for (const seg of path.relative(root, dir).split(path.sep)) {
+    cur = path.join(cur, seg);
+    let st;
+    try {
+      st = await lstat(cur);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      if (!create) return null;
+      await mkdir(cur, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== "EEXIST") throw e;
+      });
+      st = await lstat(cur);
+    }
+    if (!st.isDirectory()) {
+      throw ApiError.forbidden("Attachment directory is not a real directory (symlink refused)");
+    }
+  }
+  return dir;
+}
+
+/**
  * Resolve (and create) the jailed directory an upload for `noteId` should land
  * in. Verifies the note exists first so we never create dirs for phantom ids.
  * Used as the multer destination callback.
  */
 export async function resolveAttachmentUploadDir(noteId: string): Promise<string> {
   await getNote(noteId); // 404s if absent
-  const dir = attachmentDir(noteId);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  return dir;
+  return (await checkedAttachmentDir(noteId, true))!;
 }
 
 /** Record an already-stored file (on disk as `storedName`) as an attachment. */
@@ -266,12 +297,13 @@ export async function resolveAttachmentForDownload(
   const note = await getNote(noteId);
   const meta = note.attachments.find((a) => a.id === attachmentId);
   if (!meta) throw ApiError.notFound(`Attachment not found: ${attachmentId}`);
+  const missing = ApiError.notFound(`Attachment file missing: ${attachmentId}`);
+  if (!(await checkedAttachmentDir(noteId, false))) throw missing;
   const absPath = attachmentPath(noteId, meta.id);
-  try {
-    await stat(absPath);
-  } catch {
-    throw ApiError.notFound(`Attachment file missing: ${attachmentId}`);
-  }
+  // lstat: a symlink planted in place of the file must not be followed.
+  const st = await lstat(absPath).catch(() => null);
+  if (!st) throw missing;
+  if (!st.isFile()) throw ApiError.forbidden("Attachment is not a regular file (symlink refused)");
   return { absPath, filename: meta.filename };
 }
 
@@ -289,5 +321,8 @@ export async function deleteAttachment(noteId: string, attachmentId: string): Pr
     note.updatedAt = Date.now();
     await writeDb(db);
   });
-  await rm(attachmentPath(noteId, attachmentId), { force: true });
+  // rm on the file itself never follows a link; only the parent chain needs vetting.
+  if (await checkedAttachmentDir(noteId, false)) {
+    await rm(attachmentPath(noteId, attachmentId), { force: true });
+  }
 }

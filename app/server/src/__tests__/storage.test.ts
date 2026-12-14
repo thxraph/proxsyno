@@ -17,6 +17,14 @@ describe("parseSmart", () => {
     expect(info.powerOnHours).toBe(48613); // NOT 32 (from the 0x0032 flag)
   });
 
+  it("reads power-on hours from Seagate's Power_On_Hours_and_Msec", () => {
+    const stdout = [
+      "SMART overall-health self-assessment test result: PASSED",
+      "  9 Power_On_Hours_and_Msec 0x0032   007   007   000    Old_age   Always       -       81538h+36m+42.550s",
+    ].join("\n");
+    expect(parseSmart(stdout, "/dev/sda").powerOnHours).toBe(81538);
+  });
+
   it("reads reallocated sectors from RAW_VALUE (attribute 5)", () => {
     const stdout = [
       "SMART overall-health self-assessment test result: PASSED",
@@ -59,13 +67,18 @@ describe("parseSmart", () => {
     expect(info.temperatureC).toBe(40);
   });
 
-  it("returns unhealthy with undefined metrics on empty/garbage input", () => {
+  it("returns unknown health with undefined metrics on empty/garbage input", () => {
     for (const stdout of ["", "   \n  ", "not smart output at all"]) {
       const info = parseSmart(stdout, "/dev/sde");
-      expect(info.healthy).toBe(false);
+      expect(info.healthy).toBeNull();
       expect(info.temperatureC).toBeUndefined();
       expect(info.powerOnHours).toBeUndefined();
     }
+  });
+
+  it("reads the SCSI/SAS 'SMART Health Status' line", () => {
+    expect(parseSmart("SMART Health Status: OK", "/dev/sdf").healthy).toBe(true);
+    expect(parseSmart("SMART Health Status: FAILURE PREDICTION THRESHOLD EXCEEDED", "/dev/sdf").healthy).toBe(false);
   });
 
   it("passes the device string through unchanged", () => {

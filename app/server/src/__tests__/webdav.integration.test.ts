@@ -199,3 +199,54 @@ describe("WebDAV method handlers", () => {
     await expect(fs.stat("/etc/evil")).rejects.toThrow();
   });
 });
+
+describe("WebDAV MOVE/COPY safety and RFC 4918 status codes", () => {
+  const exists = (p: string) => fs.lstat(p).then(() => true, () => false);
+
+  it("MOVE onto itself is 403 and keeps the file", async () => {
+    await fs.writeFile(path.join(root, "same.txt"), "S");
+    const r = await req("MOVE", "/webdav/same.txt", { headers: { Destination: "/webdav/same.txt" } });
+    expect(r.status).toBe(403);
+    expect(await exists(path.join(root, "same.txt"))).toBe(true);
+  });
+
+  it("MOVE of a child onto its ancestor is refused and nothing is deleted", async () => {
+    await fs.mkdir(path.join(root, "anc", "b"), { recursive: true });
+    await fs.writeFile(path.join(root, "anc", "keep.txt"), "K");
+    const r = await req("MOVE", "/webdav/anc/b", { headers: { Destination: "/webdav/anc" } });
+    expect(r.status).toBe(409);
+    expect(await exists(path.join(root, "anc", "keep.txt"))).toBe(true);
+    expect(await exists(path.join(root, "anc", "b"))).toBe(true);
+  });
+
+  it("MOVE/COPY of a folder into its own existing child is refused", async () => {
+    await fs.mkdir(path.join(root, "desc", "x"), { recursive: true });
+    await fs.writeFile(path.join(root, "desc", "x", "data"), "D");
+    for (const m of ["MOVE", "COPY"]) {
+      const r = await req(m, "/webdav/desc", { headers: { Destination: "/webdav/desc/x" } });
+      expect(r.status).toBe(409);
+    }
+    expect(await exists(path.join(root, "desc", "x", "data"))).toBe(true);
+  });
+
+  it("PUT/MKCOL/COPY/MOVE to a missing parent are 409", async () => {
+    expect((await req("PUT", "/webdav/nope/f.txt", { body: "hi" })).status).toBe(409);
+    expect((await req("MKCOL", "/webdav/nope/d")).status).toBe(409);
+    expect(
+      (await req("COPY", "/webdav/docs", { headers: { Destination: "/webdav/nope/z" } })).status,
+    ).toBe(409);
+    expect(
+      (await req("MOVE", "/webdav/docs", { headers: { Destination: "/webdav/nope/z" } })).status,
+    ).toBe(409);
+  });
+
+  it("DELETE of a symlink removes the link, not its target", async () => {
+    await fs.mkdir(path.join(root, "dreal"));
+    await fs.writeFile(path.join(root, "dreal", "precious"), "x");
+    await fs.symlink(path.join(root, "dreal"), path.join(root, "dlink"));
+    const r = await req("DELETE", "/webdav/dlink");
+    expect(r.status).toBe(204);
+    expect(await exists(path.join(root, "dlink"))).toBe(false);
+    expect(await exists(path.join(root, "dreal", "precious"))).toBe(true);
+  });
+});

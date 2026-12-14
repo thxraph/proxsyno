@@ -66,6 +66,29 @@ describe("twofactor service", () => {
     expect(await svc.isTwoFactorEnabled("erin")).toBe(false);
   });
 
+  it("rejects a replayed TOTP code (same time-step)", async () => {
+    const { secret } = await svc.startSetup("gina");
+    await svc.enable("gina", code(secret));
+    const c = code(secret);
+    expect(await svc.verifyLogin("gina", c)).toBe(true);
+    expect(await svc.verifyLogin("gina", c)).toBe(false);
+  });
+
+  it("a recovery code can't be spent twice by concurrent logins", async () => {
+    const { secret } = await svc.startSetup("hank");
+    const { recoveryCodes } = await svc.enable("hank", code(secret));
+    const rc = recoveryCodes[0]!;
+    const results = await Promise.all([svc.verifyLogin("hank", rc), svc.verifyLogin("hank", rc)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("removeUser drops the enrollment", async () => {
+    const { secret } = await svc.startSetup("ivan");
+    await svc.enable("ivan", code(secret));
+    await svc.removeUser("ivan");
+    expect(await svc.isTwoFactorEnabled("ivan")).toBe(false);
+  });
+
   it("refuses a fresh setup while already enabled", async () => {
     const { secret } = await svc.startSetup("frank");
     await svc.enable("frank", code(secret));

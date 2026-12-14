@@ -22,4 +22,9 @@ export default {
   no: 'Nein',
   enabled: 'Aktiviert',
   disabled: 'Deaktiviert',
+  requestFailed: 'Anfrage fehlgeschlagen',
+  sessionExpired: 'Sitzung abgelaufen',
+  uploadFailed: 'Hochladen fehlgeschlagen',
+  uploadNetworkError: 'Netzwerkfehler beim Hochladen',
+  uploadAborted: 'Hochladen abgebrochen',
 };

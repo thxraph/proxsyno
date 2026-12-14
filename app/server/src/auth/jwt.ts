@@ -2,6 +2,7 @@
  * Session token signing/verifying. Tokens are short-lived JWTs carrying the
  * authenticated user's name, groups, and admin flag. The secret comes from env.
  */
+import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
 
@@ -50,21 +51,42 @@ export function signPending2fa(username: string): string {
     expiresIn: config.twoFactorPendingTtlSec,
     issuer: PENDING_ISSUER,
     subject: username,
+    jwtid: randomUUID(),
   });
 }
 
-/** Returns the username if the pending token is valid, else null. */
-export function verifyPending2fa(token: string): string | null {
+export interface PendingTwoFactor {
+  username: string;
+  jti: string;
+  exp: number; // unix seconds
+}
+
+// jti → exp of pending tokens already exchanged for a session (single use).
+const consumedPending = new Map<string, number>();
+
+/** Returns the pending login if the token is valid and unused, else null. */
+export function verifyPending2fa(token: string): PendingTwoFactor | null {
   try {
     const decoded = jwt.verify(token, config.jwtSecret, {
       issuer: PENDING_ISSUER,
       algorithms: ["HS256"],
-    }) as { purpose?: string; sub?: string };
+    }) as { purpose?: string; sub?: string; jti?: string; exp?: number };
     if (decoded.purpose !== "2fa" || typeof decoded.sub !== "string") return null;
-    return decoded.sub;
+    if (typeof decoded.jti !== "string" || typeof decoded.exp !== "number") return null;
+    if (consumedPending.has(decoded.jti)) return null;
+    return { username: decoded.sub, jti: decoded.jti, exp: decoded.exp };
   } catch {
     return null;
   }
+}
+
+/** Mark a pending token used; false if it already was (test-and-set). */
+export function consumePending2fa(jti: string, exp: number): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  for (const [k, e] of consumedPending) if (e <= now) consumedPending.delete(k);
+  if (consumedPending.has(jti)) return false;
+  consumedPending.set(jti, exp);
+  return true;
 }
 
 /** Verify a token; returns the user payload (+ jti) or null if invalid/expired. */

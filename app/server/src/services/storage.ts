@@ -734,7 +734,8 @@ export async function listBtrfsFilesystems(): Promise<BtrfsFilesystem[]> {
 
 export interface SmartInfo {
   device: string;
-  healthy: boolean;
+  /** null = health could not be assessed (no health line, no smartctl). */
+  healthy: boolean | null;
   temperatureC?: number;
   powerOnHours?: number;
   reallocatedSectors?: number;
@@ -768,7 +769,7 @@ export async function getSmart(diskName: string): Promise<SmartInfo> {
   } catch (err) {
     if (err instanceof CommandNotFoundError) {
       // Degrade gracefully: report unknown health rather than 500.
-      return { device, healthy: false, raw: "smartctl not installed" };
+      return { device, healthy: null, raw: "smartctl not installed" };
     }
     throw err;
   }
@@ -784,8 +785,15 @@ export async function getSmart(diskName: string): Promise<SmartInfo> {
  */
 export function parseSmart(stdout: string, device: string): SmartInfo {
   // Overall health line.
+  // ATA/NVMe print "overall-health ... PASSED"; SCSI/SAS print "SMART Health
+  // Status: OK". Neither line (zvol, USB bridge) → unknown, not failing.
   const healthMatch = stdout.match(/SMART overall-health self-assessment test result:\s*(\S+)/i);
-  const healthy = healthMatch ? /pass/i.test(healthMatch[1]!) : false;
+  const scsiMatch = stdout.match(/SMART Health Status:\s*(\S+)/i);
+  const healthy = healthMatch
+    ? /pass/i.test(healthMatch[1]!)
+    : scsiMatch
+      ? /^ok$/i.test(scsiMatch[1]!)
+      : null;
 
   // Temperature: prefer the dedicated attribute, fall back to "Temperature_Celsius".
   // ATA attribute rows are: ID# NAME FLAG VALUE WORST THRESH TYPE UPDATED
@@ -801,7 +809,7 @@ export function parseSmart(stdout: string, device: string): SmartInfo {
   // Power-on hours.
   let powerOnHours: number | undefined;
   const pohAttr =
-    stdout.match(/Power_On_Hours\s+(?:\S+\s+){7}(\d+)/) ||
+    stdout.match(/Power_On_Hours(?:_and_Msec)?\s+(?:\S+\s+){7}(\d+)/) ||
     stdout.match(/number of hours powered up\s*=\s*([\d.]+)/i) ||
     stdout.match(/Power on time:\s*(\d+)/i);
   if (pohAttr) powerOnHours = Math.round(Number.parseFloat(pohAttr[1]!));

@@ -50,6 +50,7 @@ const pathQuerySchema = z.object({ path: pathSchema });
  * `rename` replaces the symlink itself instead of writing through it.
  */
 const upload = multer({
+  defParamCharset: "utf8",
   limits: { fileSize: config.maxUploadBytes },
   storage: multer.diskStorage({
     destination(req, _file, cb) {

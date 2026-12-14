@@ -14,12 +14,13 @@ import QRCode from "qrcode";
 import { config } from "../config.js";
 import { withLock } from "../util/asyncLock.js";
 import { ApiError } from "../util/errors.js";
-import { generateSecret, verifyTOTP, otpauthURL } from "../util/totp.js";
+import { generateSecret, verifyTOTP, otpauthURL, totpAt } from "../util/totp.js";
 
 interface TwoFactorRecord {
   secret: string; // base32
   enabled: boolean;
   recovery: string[]; // sha256 hex of each UNUSED recovery code
+  lastStep?: number; // TOTP time-step last accepted at login (replay guard)
 }
 
 type StateMap = Record<string, TwoFactorRecord>;
@@ -112,27 +113,56 @@ function codeMatches(rec: TwoFactorRecord, code: string): boolean {
   return rec.recovery.includes(h);
 }
 
+/** The TOTP time-step (±1 for skew) `code` matches, or null. Checks all steps. */
+function matchedStep(secret: string, code: string, nowMs = Date.now()): number | null {
+  const clean = code.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(clean)) return null;
+  const counter = Math.floor(nowMs / 30_000);
+  let match: number | null = null;
+  for (let w = -1; w <= 1; w++) {
+    const step = counter + w;
+    const expected = Buffer.from(totpAt(secret, step * 30_000));
+    if (crypto.timingSafeEqual(expected, Buffer.from(clean))) match = step;
+  }
+  return match;
+}
+
 /**
- * Verify a login-time second factor. Accepts a current TOTP, or an unused
- * recovery code (which is then consumed). Persists on recovery consumption.
+ * Verify a login-time second factor. Accepts a current TOTP not used before
+ * (each time-step is accepted at most once, so an observed code can't be
+ * replayed), or an unused recovery code (which is then consumed). The whole
+ * check-and-consume runs under the state lock so concurrent attempts can't
+ * double-spend a code.
  */
 export async function verifyLogin(user: string, code: string): Promise<boolean> {
-  const state = await readState();
-  const rec = state[user];
-  if (!rec?.enabled) return false;
+  return withLock(config.twoFactorStatePath, async () => {
+    const state = await readState();
+    const rec = state[user];
+    if (!rec?.enabled) return false;
 
-  if (verifyTOTP(rec.secret, code)) return true;
-
-  const h = sha256(normalizeCode(code));
-  if (!rec.recovery.includes(h)) return false;
-  // Consume the recovery code.
-  await withLock(config.twoFactorStatePath, async () => {
-    const fresh = await readState();
-    const r = fresh[user];
-    if (r) {
-      r.recovery = r.recovery.filter((x) => x !== h);
-      await writeState(fresh);
+    const step = matchedStep(rec.secret, code);
+    if (step !== null) {
+      if (rec.lastStep !== undefined && step <= rec.lastStep) return false;
+      rec.lastStep = step;
+      await writeState(state);
+      return true;
     }
+
+    const h = sha256(normalizeCode(code));
+    if (!rec.recovery.includes(h)) return false;
+    rec.recovery = rec.recovery.filter((x) => x !== h);
+    await writeState(state);
+    return true;
   });
-  return true;
+}
+
+/** Drop a user's 2FA enrollment (on account deletion, so a recreated account
+ * with the same name doesn't inherit the old secret). No-op if none. */
+export async function removeUser(user: string): Promise<void> {
+  await withLock(config.twoFactorStatePath, async () => {
+    const state = await readState();
+    if (!(user in state)) return;
+    delete state[user];
+    await writeState(state);
+  });
 }

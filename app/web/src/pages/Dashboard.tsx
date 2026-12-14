@@ -446,6 +446,7 @@ function UpsMetric({
 
 function UpsCard() {
   const { t } = useT();
+  const { open } = useWindows();
   const [editing, setEditing] = useState(false);
   const upsQ = useQuery({
     queryKey: ['system', 'ups'],
@@ -475,7 +476,11 @@ function UpsCard() {
           <button
             type="button"
             className="btn-ghost h-8 gap-1.5 px-2 text-sm"
-            onClick={() => setEditing(true)}
+            // proxsyno's policy only drives NUT; apcupsd enforces its own
+            // config, so send the user to its editor in the UPS settings app.
+            onClick={() =>
+              ups.provider === 'nut' ? setEditing(true) : open('ups', { w: 760, h: 640 })
+            }
           >
             <Settings className="h-4 w-4" aria-hidden /> {t('dashboard.shutdownPolicy')}
           </button>
@@ -502,7 +507,11 @@ function UpsCard() {
 
       {ups.batteryPct !== undefined && (
         <div className="mt-4">
-          <ProgressBar value={ups.batteryPct} autoTone />
+          {/* Charge: low is bad, so the tone runs opposite to a usage bar. */}
+          <ProgressBar
+            value={ups.batteryPct}
+            tone={ups.batteryPct < 25 ? 'danger' : ups.batteryPct < 50 ? 'warning' : 'success'}
+          />
         </div>
       )}
 

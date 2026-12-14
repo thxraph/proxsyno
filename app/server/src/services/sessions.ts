@@ -79,9 +79,33 @@ export function isActive(jti: string | undefined): boolean {
   return true;
 }
 
+// Notified with each revoked jti, so holders of long-lived connections (open
+// WebSockets) can tear them down — revocation otherwise only bites per request.
+const revokeListeners = new Set<(jti: string) => void>();
+export function onRevoke(listener: (jti: string) => void): void {
+  revokeListeners.add(listener);
+}
+function notifyRevoked(jti: string): void {
+  for (const l of revokeListeners) {
+    try {
+      l(jti);
+    } catch {
+      /* a failing listener must not block revocation */
+    }
+  }
+}
+
+/** The live record for a jti, if any. */
+export function getSession(jti: string): SessionRecord | undefined {
+  return isActive(jti) ? sessions.get(jti) : undefined;
+}
+
 export function revoke(jti: string): boolean {
   const existed = sessions.delete(jti);
-  if (existed) persist();
+  if (existed) {
+    persist();
+    notifyRevoked(jti);
+  }
   return existed;
 }
 
@@ -91,6 +115,7 @@ export function revokeUser(user: string): number {
   for (const [jti, r] of sessions) {
     if (r.user === user) {
       sessions.delete(jti);
+      notifyRevoked(jti);
       n++;
     }
   }

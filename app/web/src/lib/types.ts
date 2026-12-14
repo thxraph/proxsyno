@@ -106,6 +106,8 @@ export interface System {
   mem: SystemMem;
   isProxmox: boolean;
   pveVersion?: string;
+  /** File-browser jail root (server FILES_ROOT). */
+  filesRoot: string;
 }
 
 // WebSocket payload pushed on /ws/system
@@ -388,7 +390,8 @@ export interface BtrfsFilesystem {
 
 export interface Smart {
   device: string;
-  healthy: boolean;
+  /** null = health could not be assessed (no health line / no smartctl). */
+  healthy: boolean | null;
   temperatureC?: number;
   powerOnHours?: number;
   reallocatedSectors?: number;
@@ -550,7 +553,8 @@ export interface FileEntry {
   type: FileEntryType;
   sizeBytes: number;
   mtimeMs: number;
-  mode: string;
+  /** Permission bits (st_mode & 0o7777) as a number; render as octal. */
+  mode: number;
 }
 
 export interface FileListResponse {

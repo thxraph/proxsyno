@@ -11,12 +11,13 @@ import {
   verifySession,
   signPending2fa,
   verifyPending2fa,
+  consumePending2fa,
   type SessionUser,
   type Role,
 } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
 import { loginKeys, recordFailure, recordSuccess, retryAfterMs } from "../auth/rateLimit.js";
-import { createSession, listSessions, revoke } from "../services/sessions.js";
+import { createSession, getSession, listSessions, revoke } from "../services/sessions.js";
 import {
   isTwoFactorEnabled,
   getTwoFactorStatus,
@@ -133,8 +134,9 @@ authRouter.post(
   "/login/totp",
   asyncHandler(async (req, res) => {
     const { pendingToken, code } = totpLoginSchema.parse(req.body);
-    const username = verifyPending2fa(pendingToken);
-    if (!username) throw ApiError.unauthorized("Two-factor session expired; sign in again");
+    const pending = verifyPending2fa(pendingToken);
+    if (!pending) throw ApiError.unauthorized("Two-factor session expired; sign in again");
+    const { username } = pending;
 
     const keys = loginKeys(req.ip ?? "unknown", username);
     const locked = retryAfterMs(keys);
@@ -146,6 +148,11 @@ authRouter.post(
     if (!(await verify2fa(username, code))) {
       recordFailure(keys);
       throw ApiError.unauthorized("Incorrect code");
+    }
+    // Single-use: a pending token yields at most one session (synchronous
+    // test-and-set, so two concurrent successful attempts can't both pass).
+    if (!consumePending2fa(pending.jti, pending.exp)) {
+      throw ApiError.unauthorized("Two-factor session expired; sign in again");
     }
 
     // Re-check authorization at issue time (group membership may have changed).
@@ -172,17 +179,25 @@ authRouter.post("/logout", (req, res) => {
   res.status(204).end();
 });
 
+// This router sits before requireWriter, so scope the session endpoints here:
+// admins see/revoke every session; a viewer only their own.
+function canSeeSession(user: SessionUser, sessionUser: string): boolean {
+  return user.role === "admin" || sessionUser === user.name;
+}
+
 // GET /api/auth/sessions → active sessions, current one flagged
 authRouter.get("/sessions", requireAuth, (req, res) => {
-  const sessions = listSessions().map((s) => ({
-    jti: s.jti,
-    user: s.user,
-    ip: s.ip,
-    userAgent: s.userAgent,
-    iat: s.iat,
-    exp: s.exp,
-    current: s.jti === req.sessionId,
-  }));
+  const sessions = listSessions()
+    .filter((s) => canSeeSession(req.user!, s.user))
+    .map((s) => ({
+      jti: s.jti,
+      user: s.user,
+      ip: s.ip,
+      userAgent: s.userAgent,
+      iat: s.iat,
+      exp: s.exp,
+      current: s.jti === req.sessionId,
+    }));
   res.status(200).json({ sessions });
 });
 
@@ -192,7 +207,8 @@ authRouter.delete(
   requireAuth,
   asyncHandler(async (req, res) => {
     const jti = z.string().uuid().parse(req.params.jti);
-    if (!revoke(jti)) throw ApiError.notFound("Session not found");
+    const target = getSession(jti);
+    if (!target || !canSeeSession(req.user!, target.user) || !revoke(jti)) throw ApiError.notFound("Session not found");
     res.status(204).end();
   }),
 );

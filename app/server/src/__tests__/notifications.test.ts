@@ -178,6 +178,46 @@ describe("notification evaluator", () => {
     expect(backupAlert).toBeDefined();
   });
 
+  it("does not alert on unassessed (null) SMART health", async () => {
+    vi.mocked(storage.getSmart).mockResolvedValue({ device: "/dev/sda", healthy: null } as never);
+    await svc.runNotificationCheck();
+    expect((await svc.getNotifications()).items).toHaveLength(0);
+  });
+
+  it("isolates a per-disk SMART failure and carries its alerts forward", async () => {
+    vi.mocked(storage.listBlockDevices).mockResolvedValue([
+      { name: "sda", type: "disk", sizeBytes: 0 },
+      { name: "sdb", type: "disk", sizeBytes: 0 },
+    ] as never);
+    vi.mocked(storage.getSmart).mockImplementation((async (name: string) => ({
+      device: `/dev/${name}`,
+      healthy: name !== "sdb",
+      temperatureC: 99,
+    })) as never);
+    await svc.runNotificationCheck();
+    const before = (await svc.getNotifications()).items.length;
+    expect(before).toBe(3); // sda hot, sdb hot, sdb failing
+
+    // sda now unreadable; sdb still read fine (not aborted by sda's throw).
+    vi.mocked(storage.getSmart).mockImplementation((async (name: string) => {
+      if (name === "sda") throw new Error("smartctl timed out");
+      return { device: "/dev/sdb", healthy: true, temperatureC: 30 };
+    }) as never);
+    await svc.runNotificationCheck();
+    const titles = (await svc.getNotifications()).items.map((n) => n.title);
+    // sdb's conditions cleared → resolved; sda's were carried forward.
+    expect(titles.filter((t) => t.startsWith("Resolved:") && t.includes("sdb"))).toHaveLength(2);
+    expect(titles.some((t) => t.startsWith("Resolved:") && t.includes("sda"))).toBe(false);
+  });
+
+  it("encodes non-ASCII ntfy titles as RFC 2047 and leaves ASCII alone", () => {
+    expect(svc.ntfyHeaderValue("RAID ok")).toBe("RAID ok");
+    const enc = svc.ntfyHeaderValue("sda running hot: 60°C");
+    expect(enc).toMatch(/^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/);
+    const b64 = enc.slice("=?UTF-8?B?".length, -2);
+    expect(Buffer.from(b64, "base64").toString("utf8")).toBe("sda running hot: 60°C");
+  });
+
   it("markAllRead() resets unreadCount to 0", async () => {
     vi.mocked(storage.listRaidArrays).mockResolvedValue([
       { device: "/dev/md0", level: "raid5", state: "clean", sizeBytes: 0, active: 2, total: 3 },

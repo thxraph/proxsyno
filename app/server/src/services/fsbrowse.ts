@@ -43,7 +43,7 @@ const MAX_HITS = 500;
 const MAX_SCANNED = 50_000;
 
 /** True if `child` is the same as or nested under `parent`. */
-function isInside(parent: string, child: string): boolean {
+export function isInside(parent: string, child: string): boolean {
   if (child === parent) return true;
   const withSep = parent.endsWith(path.sep) ? parent : parent + path.sep;
   return child.startsWith(withSep);
@@ -121,6 +121,27 @@ export async function resolveParentInsideJail(clientPath: string): Promise<strin
     throw ApiError.forbidden("Parent resolves outside the file browser root");
   }
   return path.join(realParent, base);
+}
+
+/**
+ * Resolve an existing ENTRY for ops on the entry itself (delete, rename/move
+ * source): the parent's realpath must be inside the jail, but the final
+ * component is NOT followed, so a symlink is acted on as a link (never its
+ * target — and a link pointing out of the jail can still be removed). Returns
+ * ROOT for the root itself so callers can refuse it.
+ */
+export async function resolveEntryInsideJail(clientPath: string): Promise<string> {
+  if (resolveInsideJail(clientPath) === ROOT) return ROOT;
+  const entry = await resolveParentInsideJail(clientPath);
+  try {
+    await fs.lstat(entry);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw ApiError.notFound("Path does not exist");
+    }
+    throw err;
+  }
+  return entry;
 }
 
 function classify(stats: import("node:fs").Stats | import("node:fs").Dirent): "file" | "dir" | "symlink" {
@@ -284,7 +305,8 @@ export async function makeDir(clientPath: string): Promise<string> {
 }
 
 export async function deletePath(clientPath: string): Promise<void> {
-  const target = await resolveExistingInsideJail(clientPath);
+  // The entry itself, not its realpath: deleting a symlink removes the link.
+  const target = await resolveEntryInsideJail(clientPath);
   if (target === ROOT) {
     throw ApiError.forbidden("Refusing to delete the file browser root");
   }
@@ -350,16 +372,29 @@ export async function resolveZipSelection(
 }
 
 export async function renamePath(fromClient: string, toClient: string): Promise<{ from: string; to: string }> {
-  const from = await resolveExistingInsideJail(fromClient);
+  // The entry itself, not its realpath: renaming a symlink renames the link.
+  const from = await resolveEntryInsideJail(fromClient);
   if (from === ROOT) {
     throw ApiError.forbidden("Refusing to rename the file browser root");
   }
   const to = await resolveParentInsideJail(toClient);
+  if (isInside(from, to)) {
+    throw ApiError.badRequest("Cannot move a folder into itself");
+  }
+  // rename(2) silently replaces an existing file, so check first (lstat: a
+  // dangling symlink at the target still counts as existing).
+  if (await fs.lstat(to).then(() => true, () => false)) {
+    throw ApiError.conflict("Target already exists");
+  }
   try {
     await fs.rename(from, to);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EEXIST" || (err as NodeJS.ErrnoException).code === "ENOTEMPTY") {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EEXIST" || code === "ENOTEMPTY") {
       throw ApiError.conflict("Target already exists");
+    }
+    if (code === "EINVAL") {
+      throw ApiError.badRequest("Cannot move a folder into itself");
     }
     throw err;
   }

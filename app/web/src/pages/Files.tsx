@@ -234,7 +234,7 @@ export function Files() {
     {
       key: 'mode',
       header: t('files.colMode'),
-      render: (e) => <span className="font-mono text-xs text-slate-500">{e.mode}</span>,
+      render: (e) => <span className="font-mono text-xs text-slate-500">{e.mode.toString(8).padStart(4, '0')}</span>,
     },
     {
       key: 'mtime',

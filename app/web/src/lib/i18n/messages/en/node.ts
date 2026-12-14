@@ -208,4 +208,5 @@ export default {
   restartShellTitle: 'Restart shell',
   reconnect: 'Reconnect',
   shellExited: 'shell exited with code {code}',
+  upgradeHostTitle: 'apt-get update && apt-get dist-upgrade on this host',
 };

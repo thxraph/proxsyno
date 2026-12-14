@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { cx } from '../../lib/format';
 import { useT } from '../../lib/i18n';
@@ -148,8 +148,13 @@ export function DesktopIcons({ apps }: { apps: AppDef[] }) {
     if (saved) setPos(saved);
   }, [prefsQ.data]);
 
+  const qc = useQueryClient();
   const saveMut = useMutation({
     mutationFn: (next: PosMap) => api.put('/prefs/desktop-icons', next),
+    // ['prefs'] never goes stale on its own, so mirror the save into it — a
+    // remount (mobile <-> desktop) must hydrate from the new layout.
+    onSuccess: (_res, next) =>
+      qc.setQueryData<Prefs>(['prefs'], (old) => ({ ...old, 'desktop-icons': next })),
   });
 
   // Full non-overlapping layout for every icon (drag is layered on top of this).

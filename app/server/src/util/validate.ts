@@ -7,12 +7,13 @@ import { z } from "zod";
 
 /**
  * Sanitize a client-supplied multipart filename down to a safe basename:
- * drop any path components and strip spaces, slashes and backslashes so a
- * caller can never traverse out of an upload directory via the filename. May
- * return "" / "." / ".." — callers must reject those.
+ * drop any path components and strip slashes, backslashes and NUL so a caller
+ * can never traverse out of an upload directory via the filename. Spaces and
+ * other printable characters are kept. May return "" / "." / ".." — callers
+ * must reject those.
  */
 export function sanitizeUploadFilename(originalName: string): string {
-  return path.basename(originalName).replace(/[ /\\]/g, "");
+  return path.basename(originalName).replace(/[/\\\0]/g, "");
 }
 
 /** `^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$` — 1..32 chars, safe for shell/argv. */

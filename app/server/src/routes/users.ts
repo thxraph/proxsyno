@@ -15,6 +15,7 @@ import {
 import { asyncHandler } from "../util/errors.js";
 import { nameSchema } from "../util/validate.js";
 import { revokeUser } from "../services/sessions.js";
+import { removeUser as removeTwoFactor } from "../services/twofactor.js";
 
 export const usersRouter = Router();
 
@@ -65,9 +66,12 @@ usersRouter.put(
     const name = nameSchema.parse(req.params.name);
     await assertHumanUser(name);
     const body = updateSchema.parse(req.body);
+    const before = (await listUsers()).find((u) => u.name === name);
     const user = await updateUser(name, body);
-    // Rotate: a password change invalidates that user's existing sessions.
-    if (body.password) revokeUser(name);
+    // Rotate: a password change invalidates that user's existing sessions, and so
+    // does a group change (the role is baked into the session JWT).
+    const groupsKey = (g: string[] = []) => [...g].sort().join(",");
+    if (body.password || groupsKey(before?.groups) !== groupsKey(user.groups)) revokeUser(name);
     res.status(200).json(user);
   }),
 );
@@ -80,6 +84,9 @@ usersRouter.delete(
     await assertHumanUser(name);
     const { deleteHome } = deleteQuerySchema.parse(req.query);
     await deleteUser(name, deleteHome);
+    revokeUser(name);
+    // A later account with the same name must not inherit the old TOTP secret.
+    await removeTwoFactor(name);
     res.status(204).end();
   }),
 );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { TerminalSquare, X } from 'lucide-react';
 import { cx } from '../lib/format';
+import { useT } from '../lib/i18n';
 import { XTERM_THEME } from '../lib/xtermTheme';
 import { Badge } from './Badge';
 import { useXtermConsole } from '../hooks/useXtermConsole';
@@ -20,6 +21,7 @@ const STATUS_LABEL: Record<ConsoleStatus, string> = {
 };
 
 export function Terminal({ slug, name, onClose }: TerminalProps) {
+  const { t } = useT();
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -57,8 +59,8 @@ export function Terminal({ slug, name, onClose }: TerminalProps) {
               close();
               onClose();
             }}
-            title="Close terminal"
-            aria-label="Close terminal"
+            title={t('shell.closeTerminal')}
+            aria-label={t('shell.closeTerminal')}
           >
             <X className="h-4 w-4" />
           </button>

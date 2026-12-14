@@ -213,4 +213,5 @@ export default {
   restartShellTitle: 'Redémarrer le shell',
   reconnect: 'Reconnecter',
   shellExited: 'shell terminé avec le code {code}',
+  upgradeHostTitle: 'apt-get update && apt-get dist-upgrade sur cet hôte',
 };
