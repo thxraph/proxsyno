@@ -140,3 +140,8 @@ Solo project: commit and **push directly to `main` — this is pre-authorized, s
 push without asking and don't open PRs or feature branches** (unless explicitly
 requested for a specific change). Still commit/push only once the work is done and
 verified.
+
+**Audit before every push or deploy.** Green tests/tsc/build are not enough: review
+the actual diff first — for large or agent-written changes, run independent review
+passes over `git diff` (give reviewers the code, not your conclusions) — fix what
+they find, re-verify, and only then commit and push.
