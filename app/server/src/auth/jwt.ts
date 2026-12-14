@@ -89,6 +89,11 @@ export function consumePending2fa(jti: string, exp: number): boolean {
   return true;
 }
 
+/** Undo consumePending2fa after a failed code, so the user can retry. */
+export function releasePending2fa(jti: string): void {
+  consumedPending.delete(jti);
+}
+
 /** Verify a token; returns the user payload (+ jti) or null if invalid/expired. */
 export function verifySession(token: string): VerifiedSession | null {
   try {

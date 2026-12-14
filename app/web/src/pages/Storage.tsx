@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Box,
   Boxes,
   CalendarClock,
@@ -9,6 +10,7 @@ import {
   Layers,
   Play,
   Plus,
+  PowerOff,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -20,6 +22,7 @@ import {
 import { api, errMsg } from '../api/client';
 import type {
   BtrfsFilesystem,
+  DistroChecks,
   Disk,
   RaidArray,
   RaidMember,
@@ -198,10 +201,14 @@ function SmartHistorySection() {
             const lastRealloc = lastDefined(d.points, 'realloc');
             const peakTemp = temps.length ? Math.max(...temps) : 0;
             return (
-              <div key={d.disk} className="card p-4">
+              <div key={d.id ?? d.disk} className="card p-4">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+                  <span
+                    className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100"
+                    title={d.id}
+                  >
                     <HardDrive className="h-4 w-4 text-slate-400" aria-hidden /> {d.disk}
+                    {!d.present && <Badge tone="neutral">{t('storage.diskAbsent')}</Badge>}
                   </span>
                   {lastRealloc != null && (
                     <Badge tone={lastRealloc > 0 ? 'danger' : 'neutral'}>
@@ -1130,12 +1137,18 @@ function ScrubSection() {
   });
 
   const arrays = q.data ?? [];
+  const distro = arrays[0]?.distroChecks;
+  const duplicate =
+    !!distro &&
+    (distro.timers.length > 0 || distro.cron) &&
+    arrays.some((s) => s.schedule.frequency !== 'disabled');
 
   return (
     <section className="mb-8">
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
         {t('storage.raidScrub')}
       </h2>
+      {duplicate && <DistroChecksWarning checks={distro} />}
       {q.isLoading ? (
         <LoadingState label={t('storage.readingScrubStatus')} />
       ) : q.isError ? (
@@ -1152,6 +1165,54 @@ function ScrubSection() {
         </div>
       )}
     </section>
+  );
+}
+
+function DistroChecksWarning({ checks }: { checks: DistroChecks }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const mut = useMutation({
+    mutationFn: () => api.post<DistroChecks>('/storage/scrub/distro-checks/disable', {}),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['storage', 'scrub'] });
+      setConfirm(false);
+    },
+  });
+
+  return (
+    <div className="card mb-px flex items-start justify-between gap-4 p-4">
+      <div className="min-w-0 space-y-1 text-sm text-amber-300">
+        <p className="flex items-center gap-2 font-medium">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden /> {t('storage.distroChecksTitle')}
+        </p>
+        {checks.timers.length > 0 && (
+          <p className="text-xs">{t('storage.distroChecksTimers', { units: checks.timers.join(', ') })}</p>
+        )}
+        {checks.cron && <p className="text-xs">{t('storage.distroChecksCron')}</p>}
+        {mut.isError && <SubmitError message={errMsg(mut.error)} />}
+      </div>
+      {checks.timers.length > 0 && (
+        <button
+          type="button"
+          className="btn-secondary shrink-0"
+          onClick={() => setConfirm(true)}
+          disabled={mut.isPending}
+        >
+          <PowerOff className="h-4 w-4" aria-hidden /> {t('storage.disableDistroChecks')}
+        </button>
+      )}
+      <ConfirmDialog
+        open={confirm}
+        title={t('storage.disableDistroChecks')}
+        destructive={false}
+        busy={mut.isPending}
+        confirmLabel={t('storage.disableDistroChecksConfirm')}
+        message={t('storage.disableDistroChecksMessage', { units: checks.timers.join(', ') })}
+        onConfirm={() => mut.mutate()}
+        onCancel={() => setConfirm(false)}
+      />
+    </div>
   );
 }
 
@@ -1455,7 +1516,7 @@ function SelfTestSection() {
       ) : (
         <div className="flex flex-col gap-px">
           {disks.map((s) => (
-            <SelfTestCard key={s.disk} status={s} />
+            <SelfTestCard key={s.id ?? s.disk} status={s} />
           ))}
         </div>
       )}
@@ -1498,6 +1559,9 @@ function SelfTestCard({ status }: { status: SmartTestStatus }) {
           <div className="flex items-center gap-2 font-medium">
             <HardDrive className="h-4 w-4 text-slate-400" aria-hidden />
             {status.disk}
+            {status.id && (
+              <span className="truncate font-mono text-xs font-normal text-slate-400">{status.id}</span>
+            )}
           </div>
 
           {running ? (

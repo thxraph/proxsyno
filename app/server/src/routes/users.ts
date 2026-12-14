@@ -86,7 +86,13 @@ usersRouter.delete(
     await deleteUser(name, deleteHome);
     revokeUser(name);
     // A later account with the same name must not inherit the old TOTP secret.
-    await removeTwoFactor(name);
+    // Best-effort: the account is already gone, so don't turn this into a 500.
+    try {
+      await removeTwoFactor(name);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[proxsyno] 2FA cleanup for deleted user ${name} failed:`, err);
+    }
     res.status(204).end();
   }),
 );

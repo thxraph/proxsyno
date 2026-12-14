@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loginKeys, recordFailure, retryAfterMs } from "../auth/rateLimit.js";
+import { loginKeys, totpKeys, recordFailure, retryAfterMs } from "../auth/rateLimit.js";
 
 describe("login rate limiter", () => {
   it("locks a single IP after 5 failures", () => {
@@ -24,5 +24,12 @@ describe("login rate limiter", () => {
       for (let i = 0; i < 5; i++) recordFailure(keys);
     }
     expect(retryAfterMs(loginKeys("192.0.2.99", "bob"))).toBeGreaterThan(0);
+  });
+
+  it("the TOTP step is limited per user at 5 even across many IPs", () => {
+    for (let ip = 0; ip < 5; ip++) recordFailure(totpKeys(`203.0.113.${100 + ip}`, "carol"));
+    expect(retryAfterMs(totpKeys("192.0.2.50", "carol"))).toBeGreaterThan(0);
+    // ...without locking carol's password step (that per-user budget is 50).
+    expect(retryAfterMs(loginKeys("192.0.2.50", "carol"))).toBe(0);
   });
 });

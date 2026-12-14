@@ -37,8 +37,9 @@ echo "repo=$REPO service=$SERVICE"
 # install/build must not leave the checkout half-new for the next boot.
 OLD_REV="$(git -C "$REPO" rev-parse HEAD)" || fail "cannot read current commit"
 
-# On install/build failure: reset to the previous commit, reinstall + rebuild
-# it, and restart so the service runs a consistent old version again.
+# On install/build/boot failure: reset to the previous commit, reinstall +
+# rebuild it, and restart so the service runs a consistent old version again.
+# The ROLLED BACK marker tells the UI the service restarted (offer a reload).
 rollback() {
   echo
   echo "!!! $* — rolling back to $OLD_REV"
@@ -47,7 +48,31 @@ rollback() {
     && make -C "$REPO" build \
     && systemctl restart "$SERVICE" \
     || fail "$* AND rollback failed — fix $REPO by hand"
+  echo "=== ROLLED BACK (service restarted) ==="
   fail "$* (rolled back to $OLD_REV)"
+}
+
+# Read one KEY=value from the service env file (parsed, never sourced).
+ENV_FILE=/etc/proxsyno/proxsyno.env
+envval() {
+  sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | tail -n 1 | tr -d "\"' \r"
+}
+
+# Does the local /api/health answer? Re-reads the env each time: the boot-time
+# TLS migration may flip TLS_ENABLED on this very restart.
+healthy() {
+  local port host scheme
+  port="$(envval PORT)"; port="${port:-8800}"
+  host="$(envval HOST)"
+  scheme=http
+  case "$(envval TLS_ENABLED)" in [Tt][Rr][Uu][Ee]|1|[Yy][Ee][Ss]|[Oo][Nn]) scheme=https ;; esac
+  probe() { curl -fs -k -o /dev/null --max-time 3 "$scheme://$1:$port/api/health"; }
+  case "$host" in
+    ""|0.0.0.0) probe 127.0.0.1 ;;
+    ::) probe 127.0.0.1 || probe "[::1]" ;;   # v6 wildcard may be v6-only
+    *:*) probe "[$host]" ;;
+    *) probe "$host" ;;
+  esac
 }
 
 step "git pull --ff-only"
@@ -66,6 +91,23 @@ step "systemctl restart $SERVICE"
 echo "=== restarting service — the UI will reconnect once it is back ==="
 # This restarts (and kills) the old proxsyno process. Because we run in a
 # separate transient scope, this script keeps going.
-systemctl restart "$SERVICE" || fail "service restart failed"
+systemctl restart "$SERVICE" || rollback "service restart failed"
+
+# `systemctl restart` returns 0 for a Type=simple unit even if the new build
+# crashes at boot — wait up to ~90s for the server to actually answer.
+step "waiting for $SERVICE to answer /api/health"
+# Three consecutive good answers ~3s apart, so a build that listens and then
+# crashes (Restart=on-failure brings it back briefly) isn't taken as healthy.
+if command -v curl >/dev/null 2>&1; then
+  deadline=$((SECONDS + 90))
+  ok=0
+  while [ "$ok" -lt 3 ]; do
+    [ "$SECONDS" -lt "$deadline" ] || rollback "new version did not come up"
+    if healthy; then ok=$((ok + 1)); else ok=0; fi
+    sleep 3
+  done
+else
+  echo "curl not found — skipping the post-restart health check"
+fi
 
 echo "=== END (ok) ==="

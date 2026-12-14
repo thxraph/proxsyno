@@ -16,7 +16,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { config } from "./config.js";
 import { requireAuth, requireWriter } from "./auth/middleware.js";
 import { verifySession } from "./auth/jwt.js";
-import { isActive, onRevoke } from "./services/sessions.js";
+import { isActive, onRevoke, pruneExpired } from "./services/sessions.js";
 import { parseCookieHeader } from "./auth/cookies.js";
 import { authRouter } from "./routes/auth.js";
 import { systemRouter } from "./routes/system.js";
@@ -42,6 +42,7 @@ import { auditRouter, auditMutations } from "./routes/audit.js";
 import { startNotificationEvaluator } from "./services/notifications.js";
 import { startMetricsRecorder } from "./services/metrics.js";
 import { startSmartHistoryRecorder } from "./services/smarthistory.js";
+import { ensureMigrated as migrateSelfTestSchedules } from "./services/smarttest.js";
 import { startUpsMonitor } from "./services/ups.js";
 import { startCoolingController } from "./services/cooling.js";
 import { shutdownHost } from "./services/hostpower.js";
@@ -69,6 +70,22 @@ const app = express();
 // header would let any client forge req.ip (rate-limit keys, audit/session IPs).
 app.set("trust proxy", config.trustProxy ? 1 : false);
 app.disable("x-powered-by");
+
+// A forwarded request while TRUST_PROXY is off means a reverse proxy sits in
+// front: every client then shares the proxy's IP (and its per-IP login limit).
+// Warn once so the operator can set TRUST_PROXY=true.
+let warnedForwarded = config.trustProxy;
+app.use((req, _res, next) => {
+  if (!warnedForwarded && req.headers["x-forwarded-for"] !== undefined) {
+    warnedForwarded = true;
+    // eslint-disable-next-line no-console
+    console.warn(
+      "[proxsyno] X-Forwarded-For received but TRUST_PROXY is off: all clients appear as the proxy's IP. " +
+        "Set TRUST_PROXY=true in /etc/proxsyno/proxsyno.env if proxsyno sits behind a reverse proxy.",
+    );
+  }
+  next();
+});
 
 // Defensive response headers on every response (SPA, static assets, and API).
 app.use(securityHeaders);
@@ -219,6 +236,10 @@ onRevoke((jti) => {
   socketsByJti.delete(jti);
   for (const ws of set) ws.terminate();
 });
+// Expiry fires no request, so sweep: pruning an expired session notifies the
+// onRevoke hook above, which closes its sockets (e.g. a root shell opened just
+// before the session's exp).
+setInterval(pruneExpired, 30_000).unref();
 
 server.on("upgrade", (req, socket, head) => {
   // Unauthenticated input: nothing here may throw out of the event handler (an
@@ -465,6 +486,11 @@ const stopMetrics = startMetricsRecorder();
 
 // Background SMART recorder feeding the Storage temperature/reallocated graphs.
 const stopSmartHistory = startSmartHistoryRecorder();
+
+// Re-key legacy (sdX) self-test schedules at boot rather than on the first
+// Storage visit, so an old /dev/sdX timer can't fire against a renamed disk.
+// Failures are logged and retried on the next self-test request.
+void migrateSelfTestSchedules();
 
 // UPS auto-shutdown monitor: powers the host off per the persisted policy when a
 // NUT UPS is on battery past a threshold (apcupsd self-enforces and is skipped).

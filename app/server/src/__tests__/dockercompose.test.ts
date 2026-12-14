@@ -20,6 +20,11 @@ describe("parseQmResult", () => {
     expect(r.exitCode).toBe(124);
     expect(r.stderr).toMatch(/timeout/);
   });
+
+  it("reports a signal-killed command (no exitcode) as 128+signal, not success", () => {
+    const r = parseQmResult(JSON.stringify({ exited: true, signal: 9 }));
+    expect(r.exitCode).toBe(137);
+  });
 });
 
 describe("parseComposeLs", () => {

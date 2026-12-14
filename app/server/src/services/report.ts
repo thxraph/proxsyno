@@ -64,7 +64,7 @@ export interface ReportData {
   generatedMs: number;
   hostname: string;
   raid: Array<{ device: string; level: string; state: string; active: number; total: number }>;
-  disks: Array<{ name: string; healthy: boolean | null; temperatureC?: number }>;
+  disks: Array<{ name: string; healthy: boolean | null; temperatureC?: number; unreadable?: boolean }>;
   filesystems: Array<{ mount: string; source: string; pct: number }>;
   backups: Array<{ name: string; ok?: boolean; whenMs?: number; message?: string }>;
   issues: Array<{ severity: Severity; source: string; title: string }>;
@@ -87,7 +87,14 @@ export async function gatherReportData(): Promise<ReportData> {
       .filter((d) => d.type === "disk")
       .map((d) => d.name);
     for (const name of names) {
-      const s = await getSmart(name); // 45s-cached
+      let s;
+      try {
+        s = await getSmart(name); // 45s-cached
+      } catch {
+        // One unreadable disk must not drop the others from the report.
+        disks.push({ name, healthy: null, unreadable: true });
+        continue;
+      }
       disks.push({
         name,
         healthy: s.healthy,
@@ -165,7 +172,7 @@ export function renderReport(d: ReportData): RenderedReport {
   if (d.disks.length === 0) t.push("  none");
   else
     for (const s of d.disks)
-      t.push(`  ${s.name}: ${s.healthy === null ? "unknown" : s.healthy ? "healthy" : "FAILING"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}°C` : ""}`);
+      t.push(`  ${s.name}: ${s.unreadable ? "UNREADABLE" : s.healthy === null ? "unknown" : s.healthy ? "healthy" : "FAILING"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}°C` : ""}`);
   t.push("");
 
   t.push("Disk usage:");
@@ -202,7 +209,7 @@ export function renderReport(d: ReportData): RenderedReport {
       "Disks (SMART)",
       d.disks.map(
         (s) =>
-          `${esc(s.name)}: ${s.healthy === null ? "unknown" : s.healthy ? "healthy" : "<strong>FAILING</strong>"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}&deg;C` : ""}`,
+          `${esc(s.name)}: ${s.unreadable ? "<strong>UNREADABLE</strong>" : s.healthy === null ? "unknown" : s.healthy ? "healthy" : "<strong>FAILING</strong>"}${typeof s.temperatureC === "number" ? ` ${s.temperatureC}&deg;C` : ""}`,
       ),
     ) +
     section(

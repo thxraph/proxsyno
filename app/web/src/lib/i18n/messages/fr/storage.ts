@@ -186,4 +186,13 @@ export default {
   testType: 'Type de test',
   typeShort: 'Court',
   typeLong: 'Long',
+
+  // Stable disk id / distro RAID checks
+  diskAbsent: 'Absent',
+  distroChecksTitle: 'Les grappes RAID sont aussi vérifiées par la distribution',
+  distroChecksTimers: 'Les minuteurs de vérification propres à mdadm sont actifs ({units}) : les grappes sont donc vérifiées deux fois en plus de la planification de scrub proxsyno.',
+  distroChecksCron: "/etc/cron.d/mdadm exécute aussi checkarray. proxsyno ne modifie pas ce fichier ; commentez sa ligne checkarray pour l'arrêter.",
+  disableDistroChecks: 'Désactiver les vérifications RAID de la distribution',
+  disableDistroChecksConfirm: 'Désactiver',
+  disableDistroChecksMessage: 'Désactiver et arrêter {units} ? La planification de scrub proxsyno continue de vérifier vos grappes.',
 };

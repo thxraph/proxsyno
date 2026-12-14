@@ -378,13 +378,29 @@ export async function renamePath(fromClient: string, toClient: string): Promise<
     throw ApiError.forbidden("Refusing to rename the file browser root");
   }
   const to = await resolveParentInsideJail(toClient);
+  // Renaming to its own name is a no-op.
+  if (to === from) return { from, to };
   if (isInside(from, to)) {
     throw ApiError.badRequest("Cannot move a folder into itself");
   }
   // rename(2) silently replaces an existing file, so check first (lstat: a
-  // dangling symlink at the target still counts as existing).
-  if (await fs.lstat(to).then(() => true, () => false)) {
-    throw ApiError.conflict("Target already exists");
+  // dangling symlink at the target still counts as existing). The same inode
+  // at a case-variant `to` is the source itself — a case-only rename on a
+  // case-insensitive FS. (Two hard links with different names stay a conflict:
+  // rename(2) between them would silently do nothing.)
+  const toStat = await fs.lstat(to).catch(() => null);
+  if (toStat) {
+    const fromStat = await fs.lstat(from);
+    // On a case-sensitive FS, `to` may be a separate hard link whose name
+    // differs only in case: it's literally listed, so it's a real conflict.
+    const sameEntry =
+      toStat.dev === fromStat.dev &&
+      toStat.ino === fromStat.ino &&
+      from.toLowerCase() === to.toLowerCase() &&
+      !(await fs.readdir(path.dirname(to))).includes(path.basename(to));
+    if (!sameEntry) {
+      throw ApiError.conflict("Target already exists");
+    }
   }
   try {
     await fs.rename(from, to);

@@ -6,6 +6,7 @@ import {
   scrubScheduleSchema,
   selfTestScheduleSchema,
   selfTestStartSchema,
+  distroChecksDisableSchema,
 } from "../../routes/storage.js";
 
 registry.registerPath({
@@ -110,6 +111,15 @@ registry.registerPath({
   summary: "Get RAID scrub status and schedules",
   security: secured,
   responses: { 200: { description: "Scrub status for each array" } },
+});
+registry.registerPath({
+  method: "post",
+  path: "/storage/scrub/distro-checks/disable",
+  tags: ["storage"],
+  summary: "Disable the distro's mdcheck timers that duplicate a scrub schedule",
+  security: secured,
+  request: { body: json(distroChecksDisableSchema) },
+  responses: { 200: { description: "Distro check state after disabling" }, 400: { description: "Validation error" } },
 });
 registry.registerPath({
   method: "put",

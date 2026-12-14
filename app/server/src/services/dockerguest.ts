@@ -154,6 +154,7 @@ function looksLikeTransportFailure(text: string): boolean {
 interface QmGuestExec {
   exited?: number | boolean;
   exitcode?: number;
+  signal?: number;
   "out-data"?: string;
   "err-data"?: string;
 }
@@ -176,7 +177,14 @@ export function parseQmResult(stdout: string): GuestExecResult {
   return {
     stdout: typeof parsed["out-data"] === "string" ? parsed["out-data"] : "",
     stderr: typeof parsed["err-data"] === "string" ? parsed["err-data"] : "",
-    exitCode: typeof parsed.exitcode === "number" ? parsed.exitcode : 0,
+    // Killed by a signal (e.g. OOM → 9) reports `signal` and no exitcode: shell
+    // convention 128+N, never success.
+    exitCode:
+      typeof parsed.exitcode === "number"
+        ? parsed.exitcode
+        : typeof parsed.signal === "number"
+          ? 128 + parsed.signal
+          : 0,
   };
 }
 

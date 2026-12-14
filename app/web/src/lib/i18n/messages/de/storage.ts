@@ -186,4 +186,13 @@ export default {
   testType: 'Testtyp',
   typeShort: 'Kurz',
   typeLong: 'Lang',
+
+  // Stable disk id / distro RAID checks
+  diskAbsent: 'Nicht vorhanden',
+  distroChecksTitle: 'RAID-Arrays werden auch von der Distribution geprüft',
+  distroChecksTimers: 'Die eigenen Prüf-Timer von mdadm sind aktiv ({units}), daher werden Arrays neben dem proxsyno-Scrub-Zeitplan doppelt geprüft.',
+  distroChecksCron: '/etc/cron.d/mdadm führt ebenfalls checkarray aus. proxsyno bearbeitet diese Datei nicht; kommentieren Sie die checkarray-Zeile aus, um das zu beenden.',
+  disableDistroChecks: 'RAID-Prüfungen der Distribution deaktivieren',
+  disableDistroChecksConfirm: 'Deaktivieren',
+  disableDistroChecksMessage: '{units} deaktivieren und stoppen? Der proxsyno-Scrub-Zeitplan prüft Ihre Arrays weiterhin.',
 };

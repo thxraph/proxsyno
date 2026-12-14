@@ -1,5 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { parseSmart } from "../services/storage.js";
+import { describe, it, expect, vi } from "vitest";
+import { parseSmart, getSmart } from "../services/storage.js";
+import { run } from "../util/exec.js";
+
+vi.mock("../util/exec.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../util/exec.js")>()),
+  run: vi.fn(),
+}));
 
 describe("parseSmart", () => {
   it("reads temp and power-on-hours from RAW_VALUE (last column), not the FLAG column", () => {
@@ -84,5 +90,22 @@ describe("parseSmart", () => {
   it("passes the device string through unchanged", () => {
     const info = parseSmart("", "/dev/whatever0");
     expect(info.device).toBe("/dev/whatever0");
+  });
+
+  it("reports failing health when smartctl sets exit bit 3, whatever the text says", () => {
+    const stdout = "SMART overall-health self-assessment test result: PASSED";
+    expect(parseSmart(stdout, "/dev/sda", 8).healthy).toBe(false);
+    expect(parseSmart(stdout, "/dev/sda", 4).healthy).toBe(true);
+  });
+});
+
+describe("getSmart", () => {
+  it("throws (unreadable) when smartctl could not open the device (exit bit 1)", async () => {
+    vi.mocked(run).mockResolvedValue({
+      stdout: "smartctl 7.3 2022-02-28\nSmartctl open device: /dev/sdz failed: No such device\n",
+      stderr: "",
+      code: 2,
+    });
+    await expect(getSmart("sdz")).rejects.toThrow(/could not read/);
   });
 });

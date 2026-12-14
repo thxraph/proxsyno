@@ -210,6 +210,18 @@ describe("WebDAV MOVE/COPY safety and RFC 4918 status codes", () => {
     expect(await exists(path.join(root, "same.txt"))).toBe(true);
   });
 
+  it("MOVE/COPY onto an alias of the same inode is 403 and keeps the file", async () => {
+    // A hardlink pair stands in for a case-insensitive FS (a.txt vs A.txt).
+    await fs.writeFile(path.join(root, "alias-a.txt"), "A");
+    await fs.link(path.join(root, "alias-a.txt"), path.join(root, "alias-b.txt"));
+    for (const m of ["COPY", "MOVE"]) {
+      const r = await req(m, "/webdav/alias-a.txt", { headers: { Destination: "/webdav/alias-b.txt" } });
+      expect(r.status).toBe(403);
+    }
+    expect(await fs.readFile(path.join(root, "alias-a.txt"), "utf8")).toBe("A");
+    expect(await fs.readFile(path.join(root, "alias-b.txt"), "utf8")).toBe("A");
+  });
+
   it("MOVE of a child onto its ancestor is refused and nothing is deleted", async () => {
     await fs.mkdir(path.join(root, "anc", "b"), { recursive: true });
     await fs.writeFile(path.join(root, "anc", "keep.txt"), "K");

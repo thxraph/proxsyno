@@ -54,7 +54,7 @@ export function Taskbar({ me }: { me: User }) {
   const powerMut = useMutation({
     mutationFn: (a: 'reboot' | 'shutdown') => api.post(`/system/power/${a}`, undefined),
     onSuccess: (_data, a) => {
-      if (a === 'reboot') navigate('/restarting');
+      if (a === 'reboot') navigate('/restarting', { state: { fromReboot: true } });
     },
     onSettled: () => setPowerAction(null),
   });

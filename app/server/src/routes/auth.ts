@@ -12,11 +12,12 @@ import {
   signPending2fa,
   verifyPending2fa,
   consumePending2fa,
+  releasePending2fa,
   type SessionUser,
   type Role,
 } from "../auth/jwt.js";
 import { requireAuth } from "../auth/middleware.js";
-import { loginKeys, recordFailure, recordSuccess, retryAfterMs } from "../auth/rateLimit.js";
+import { loginKeys, totpKeys, recordFailure, recordSuccess, retryAfterMs } from "../auth/rateLimit.js";
 import { createSession, getSession, listSessions, revoke } from "../services/sessions.js";
 import {
   isTwoFactorEnabled,
@@ -138,21 +139,23 @@ authRouter.post(
     if (!pending) throw ApiError.unauthorized("Two-factor session expired; sign in again");
     const { username } = pending;
 
-    const keys = loginKeys(req.ip ?? "unknown", username);
+    const keys = totpKeys(req.ip ?? "unknown", username);
     const locked = retryAfterMs(keys);
     if (locked > 0) {
       res.setHeader("Retry-After", String(Math.ceil(locked / 1000)));
       throw ApiError.tooManyRequests("Too many attempts. Try again later.");
     }
 
-    if (!(await verify2fa(username, code))) {
-      recordFailure(keys);
-      throw ApiError.unauthorized("Incorrect code");
-    }
-    // Single-use: a pending token yields at most one session (synchronous
-    // test-and-set, so two concurrent successful attempts can't both pass).
+    // Single-use: claim the pending token (synchronous test-and-set) BEFORE
+    // verifying, so a concurrent second submit fails without spending a TOTP
+    // step or recovery code. A wrong code releases it for another try.
     if (!consumePending2fa(pending.jti, pending.exp)) {
       throw ApiError.unauthorized("Two-factor session expired; sign in again");
+    }
+    if (!(await verify2fa(username, code))) {
+      releasePending2fa(pending.jti);
+      recordFailure(keys);
+      throw ApiError.unauthorized("Incorrect code");
     }
 
     // Re-check authorization at issue time (group membership may have changed).

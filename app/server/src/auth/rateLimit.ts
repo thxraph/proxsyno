@@ -15,11 +15,16 @@
  * higher: with a limit of 5 any single client could lock root (or any admin)
  * out indefinitely; now that takes USER_MAX_FAILURES / MAX_FAILURES distinct
  * source IPs per window.
+ *
+ * The TOTP step adds a third, tight per-username key (`totp:<user>`, 5): a
+ * 6-digit code must not get the 50-guess budget, and only someone who already
+ * passed the password step can trip it, so it can't be used to lock root out.
  */
 
 const WINDOW_MS = 15 * 60_000; // failures older than this are forgotten
 const MAX_FAILURES = 5; // per-IP failures within the window before a lock
 const USER_MAX_FAILURES = 50; // per-username failures (across all IPs) before a lock
+const TOTP_MAX_FAILURES = 5; // per-username TOTP-step failures (across all IPs) before a lock
 const LOCK_MS = 15 * 60_000; // how long a key stays locked
 const MAX_KEYS = 10_000; // hard cap so the map can't grow unbounded
 
@@ -76,7 +81,11 @@ export function recordFailure(keys: string[]): void {
       continue;
     }
     e.fails += 1;
-    const limit = key.startsWith("user:") ? USER_MAX_FAILURES : MAX_FAILURES;
+    const limit = key.startsWith("user:")
+      ? USER_MAX_FAILURES
+      : key.startsWith("totp:")
+        ? TOTP_MAX_FAILURES
+        : MAX_FAILURES;
     if (e.fails >= limit) e.lockedUntil = t + LOCK_MS;
   }
   prune();
@@ -90,4 +99,9 @@ export function recordSuccess(keys: string[]): void {
 /** Build the limiter keys for a request (IP-scoped and username-scoped). */
 export function loginKeys(ip: string, username: string): string[] {
   return [`ip:${ip}`, `user:${username.toLowerCase()}`];
+}
+
+/** Keys for the TOTP login step: the login keys plus a tight per-user TOTP key. */
+export function totpKeys(ip: string, username: string): string[] {
+  return [...loginKeys(ip, username), `totp:${username.toLowerCase()}`];
 }

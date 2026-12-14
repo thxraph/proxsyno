@@ -334,10 +334,20 @@ async function moveCopy(req: Request, res: Response, rel: string): Promise<void>
   // Overwrite defaults to true (RFC 4918); "F" forbids clobbering.
   const overwrite = (req.headers.overwrite as string | undefined)?.toUpperCase() !== "F";
   // lstat: a (dangling) symlink at the destination still counts as existing.
-  const destExisted = await fs.lstat(dest).then(() => true, () => false);
+  const destStat = await fs.lstat(dest).catch(() => null);
+  const destExisted = destStat !== null;
   if (destExisted && !overwrite) {
     res.status(412).type("text/plain").send("Destination exists and Overwrite is F");
     return;
+  }
+  // A differently-spelled path can still be the source itself (case-insensitive
+  // FS, bind-mount alias, hardlink): removing dest would delete the source.
+  if (destStat) {
+    const srcStat = await fs.lstat(source);
+    if (srcStat.dev === destStat.dev && srcStat.ino === destStat.ino) {
+      res.status(403).type("text/plain").send("Source and destination are the same");
+      return;
+    }
   }
 
   try {

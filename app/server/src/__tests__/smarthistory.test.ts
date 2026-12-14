@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { trimOld, downsample, type SmartHistoryPoint } from "../services/smarthistory.js";
+import { trimOld, downsample, migrateHistory, type SmartHistoryPoint } from "../services/smarthistory.js";
 
 const pt = (t: number, tempC?: number, realloc?: number): SmartHistoryPoint => ({
   t,
@@ -42,5 +42,25 @@ describe("downsample", () => {
     const out = downsample([pt(1, undefined, 1), pt(2, undefined, 1), pt(3, undefined, 2)], 1);
     expect(out[0]!.tempC).toBeUndefined();
     expect(out[0]!.realloc).toBe(2);
+  });
+});
+
+describe("migrateHistory", () => {
+  const ids = new Map([["sda", "wwn-0xa"]]);
+
+  it("re-keys a legacy kernel-name file and keeps absent disks under their name", () => {
+    const r = migrateHistory({ sda: [{ t: 2 }], sdg: [{ t: 1 }] }, ids, ["sda"]);
+    expect(r.migrated).toBe(true);
+    expect(r.state.disks).toEqual({ "wwn-0xa": [{ t: 2 }], sdg: [{ t: 1 }] });
+    expect(r.state.names).toEqual({ "wwn-0xa": "sda", sdg: "sdg" });
+    expect(r.moved).toEqual([["sda", "wwn-0xa"]]);
+    expect(r.absent).toEqual(["sdg"]);
+  });
+
+  it("leaves a v2 file untouched (no re-migration of kernel-name keys)", () => {
+    const v2 = { version: 2, disks: { sdg: [{ t: 1 }] }, names: { sdg: "sdg" } };
+    const r = migrateHistory(v2, ids, ["sdg"]);
+    expect(r.migrated).toBe(false);
+    expect(r.state.disks).toEqual({ sdg: [{ t: 1 }] });
   });
 });

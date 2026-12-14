@@ -69,6 +69,16 @@ describe("managed smb.conf markers", () => {
     // With foo gone, deleting it again is a 404 (foobar's markers don't count).
     await expect(samba.deleteSmbShare("foo")).rejects.toMatchObject({ status: 404 });
   });
+
+  it("repeated create/delete does not accumulate blank lines", async () => {
+    const base = `[global]\n   workgroup = WG\n`;
+    await fs.writeFile(smbConf, base);
+    for (let i = 0; i < 3; i++) {
+      await samba.upsertSmbShare(share("tmp", "/mnt/tmp"));
+      await samba.deleteSmbShare("tmp");
+    }
+    expect(await fs.readFile(smbConf, "utf8")).toBe(base);
+  });
 });
 
 describe("/etc/exports editing", () => {
@@ -114,6 +124,32 @@ describe("/etc/exports editing", () => {
       ["# /etc/exports: hand-written header", "# comment between exports", "/srv/b *(ro,sync)", ""].join("\n"),
     );
     await expect(samba.deleteNfsExport("/srv/a")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("parses a bare path with no clients, so upsert replaces it instead of duplicating", async () => {
+    await fs.writeFile(exportsFile, "/srv\n");
+    expect(samba.parseExports("/srv\n").map((e) => e.exp)).toEqual([{ path: "/srv", clients: [] }]);
+    await samba.upsertNfsExport({ path: "/srv", clients: [{ host: "*", options: "ro" }] });
+    expect(await fs.readFile(exportsFile, "utf8")).toBe("/srv *(ro)\n");
+  });
+
+  it("a comment after a continuation line is not swallowed into the export", async () => {
+    const content = ["/srv/a 10.0.0.1(rw) \\", "# keep me", "/srv/b *", ""].join("\n");
+    const entries = samba.parseExports(content);
+    expect(entries.map((e) => e.exp.path)).toEqual(["/srv/a", "/srv/b"]);
+    expect(entries[0]).toMatchObject({ start: 0, end: 1 });
+    await fs.writeFile(exportsFile, content);
+    await samba.deleteNfsExport("/srv/a");
+    expect(await fs.readFile(exportsFile, "utf8")).toBe(["# keep me", "/srv/b *", ""].join("\n"));
+  });
+
+  it("decodes \\040 escapes when matching and encodes spaces when writing", async () => {
+    await fs.writeFile(exportsFile, "/srv/my\\040dir *(ro)\n");
+    expect(samba.parseExports("/srv/my\\040dir *(ro)\n")[0]!.exp.path).toBe("/srv/my dir");
+    await samba.upsertNfsExport({ path: "/srv/my dir", clients: [{ host: "*", options: "rw" }] });
+    expect(await fs.readFile(exportsFile, "utf8")).toBe("/srv/my\\040dir *(rw)\n");
+    await samba.deleteNfsExport("/srv/my dir");
+    expect(await fs.readFile(exportsFile, "utf8")).toBe("");
   });
 
   it("restores the previous file when exportfs -ra fails", async () => {

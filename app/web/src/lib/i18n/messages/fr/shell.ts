@@ -114,4 +114,9 @@ export default {
   closeTerminal: 'Fermer le terminal',
   consoleOpenFailed: "Impossible d'ouvrir le socket de la console",
   consoleConnectionError: 'Erreur de connexion de la console',
+  termConnecting: 'Connexion…',
+  termConnected: 'Connecté',
+  termDisconnected: 'Déconnecté',
+  termExitBadge: 'Sortie {code}',
+  termProcessExited: 'processus terminé avec le code {code}',
 };

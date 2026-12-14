@@ -82,6 +82,10 @@ export default {
 
   // Update
   updateFinished: 'Aktualisierung abgeschlossen. Prüfen Sie das Protokoll unten.',
+  updateFailed: 'Aktualisierung fehlgeschlagen. Prüfen Sie das Protokoll unten.',
+  updateRolledBack: 'Aktualisierung fehlgeschlagen — proxsyno wurde auf die vorherige Version zurückgesetzt und neu gestartet. Prüfen Sie das Protokoll unten.',
+  updateFailedTitle: 'Aktualisierung fehlgeschlagen',
+  reloadAfterRollback: 'proxsyno wurde auf die vorherige Version zurückgesetzt und neu gestartet. Laden Sie die Seite neu, um sich erneut zu verbinden.',
   errStartUpdate: 'Aktualisierung konnte nicht gestartet werden',
   currentVersion: 'Aktuelle Version',
   checking: 'Wird geprüft…',

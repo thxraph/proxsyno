@@ -99,11 +99,12 @@ describe("attachments (jailed under FILES_ROOT)", () => {
 
     const dl = await notes.resolveAttachmentForDownload(note.id, att.id);
     expect(dl.filename).toBe("hello.txt");
-    expect(await fs.readFile(dl.absPath, "utf8")).toBe("hello");
+    expect(await dl.handle.readFile("utf8")).toBe("hello");
+    await dl.handle.close();
 
     await notes.deleteAttachment(note.id, att.id);
     expect((await notes.getNote(note.id)).attachments).toHaveLength(0);
-    await expect(fs.stat(dl.absPath)).rejects.toThrow();
+    await expect(fs.stat(path.join(dir, storedName))).rejects.toThrow();
   });
 
   it("deleting a note removes its attachment directory", async () => {
@@ -121,11 +122,30 @@ describe("attachments (jailed under FILES_ROOT)", () => {
       const note = await notes.createNote({ title: "planted" });
       const dir = await notes.resolveAttachmentUploadDir(note.id);
       const storedName = "22222222-2222-2222-2222-222222222222";
-      await fs.symlink(path.join(outside, "secret"), path.join(dir, storedName));
+      await fs.writeFile(path.join(dir, storedName), "x");
       await notes.addAttachment(note.id, { storedName, filename: "x", sizeBytes: 1 });
+      await fs.rm(path.join(dir, storedName));
+      await fs.symlink(path.join(outside, "secret"), path.join(dir, storedName));
       await expect(notes.resolveAttachmentForDownload(note.id, storedName)).rejects.toMatchObject({
         status: 403,
       });
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to record an upload that is not a regular file in the vetted dir", async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "proxsyno-notes-out-"));
+    try {
+      await fs.writeFile(path.join(outside, "secret"), "TOP-SECRET");
+      const note = await notes.createNote({ title: "swapped" });
+      const dir = await notes.resolveAttachmentUploadDir(note.id);
+      const storedName = "33333333-3333-3333-3333-333333333333";
+      await fs.symlink(path.join(outside, "secret"), path.join(dir, storedName));
+      await expect(
+        notes.addAttachment(note.id, { storedName, filename: "x", sizeBytes: 1 }),
+      ).rejects.toMatchObject({ status: 403 });
+      expect((await notes.getNote(note.id)).attachments).toHaveLength(0);
     } finally {
       await fs.rm(outside, { recursive: true, force: true });
     }

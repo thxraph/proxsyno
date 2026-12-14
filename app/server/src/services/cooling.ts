@@ -211,7 +211,7 @@ interface Scan {
   /** temp sensor id → critical °C (only when the chip reports a plausible one) */
   critC: Map<string, number>;
   /** pwm id → { duty file, enable file (absent on chips without one), raw duty, full-scale } */
-  pwm: Map<string, { file: string; enableFile?: string; raw: number; mode: PwmMode; scale: number }>;
+  pwm: Map<string, { file: string; enableFile?: string; raw: number; mode: PwmMode; scale: number; chip: string }>;
 }
 
 function pwmMode(enable: number | undefined): PwmMode {
@@ -327,7 +327,7 @@ async function scan(): Promise<Scan> {
         const rpm = rpmByIndex.get(n);
         if (rpm !== undefined) channel.rpm = rpm;
         pwms.push(channel);
-        pwm.set(id, { file: `${chip.dir}/${file}`, ...(enableFile ? { enableFile } : {}), raw, mode, scale });
+        pwm.set(id, { file: `${chip.dir}/${file}`, ...(enableFile ? { enableFile } : {}), raw, mode, scale, chip: chip.name });
       }
     }
 
@@ -455,20 +455,29 @@ export async function saveCoolingConfig(cfg: CoolingConfig): Promise<CoolingConf
 /** `pwm<n>_enable` value for automatic (firmware) control on common drivers. */
 const AUTO_ENABLE = "2";
 
+/**
+ * Firmware-automatic `pwm<n>_enable` for a chip. On the nct6775 family
+ * (nct6775/6776/6779/6791…) "5" is Smart Fan IV — the board's own curve — while
+ * "2" is thermal cruise; it87 and most others use "2".
+ */
+export function autoEnableFor(chipName: string): string {
+  return /^nct67\d\d$/.test(chipName) ? "5" : AUTO_ENABLE;
+}
+
 /** Channels this process has taken over, with the enable value to restore. */
 const takenOver = new Map<string, { enableFile: string; previous: string }>();
 
 /** Put a channel in manual mode, remembering how the firmware had it. */
-async function takeOver(id: string, entry: { enableFile?: string; mode: PwmMode }): Promise<void> {
+async function takeOver(id: string, entry: { enableFile?: string; mode: PwmMode; chip: string }): Promise<void> {
   if (!entry.enableFile) return; // chip drives the duty file directly
   if (entry.mode === "manual" && takenOver.has(id)) return;
   if (!takenOver.has(id)) {
     const previous = (await readText(entry.enableFile)) ?? "";
     // Only remember a firmware mode. A channel already in manual ("1") — e.g.
-    // left there by a crash mid-takeover — or unreadable is handed back to "2",
-    // the automatic/firmware mode on common hwmon drivers, rather than left
-    // pinned at whatever duty it last had.
-    const restore = previous === "" || previous === "1" ? AUTO_ENABLE : previous;
+    // left there by a crash mid-takeover — or unreadable is handed back to the
+    // driver's automatic/firmware mode, rather than left pinned at whatever duty
+    // it last had.
+    const restore = previous === "" || previous === "1" ? autoEnableFor(entry.chip) : previous;
     takenOver.set(id, { enableFile: entry.enableFile, previous: restore });
   }
   await fs.writeFile(entry.enableFile, "1");
@@ -499,7 +508,14 @@ function release(id: string): void {
   try {
     writeFileSync(saved.enableFile, saved.previous);
   } catch {
-    /* channel vanished (module unloaded) — nothing to restore */
+    // Rejected (driver lacks that mode) → try the common automatic mode once;
+    // a channel that vanished (module unloaded) fails here too — give up.
+    if (saved.previous === AUTO_ENABLE) return;
+    try {
+      writeFileSync(saved.enableFile, AUTO_ENABLE);
+    } catch {
+      /* nothing to restore */
+    }
   }
 }
 

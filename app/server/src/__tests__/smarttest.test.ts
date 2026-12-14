@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderOnCalendar, parseSelftestLog, parseRunning } from "../services/smarttest.js";
+import { renderOnCalendar, parseSelftestLog, parseRunning, renderUnits, unitBase } from "../services/smarttest.js";
 import type { SmartTestSchedule } from "../services/smarttest.js";
 
 function schedule(overrides: Partial<SmartTestSchedule>): SmartTestSchedule {
@@ -91,5 +91,28 @@ describe("parseRunning", () => {
 
   it("returns percent remaining for the NVMe (NN% completed) form", () => {
     expect(parseRunning("Self-test status: Extended self-test in progress (30% completed)")).toBe(70);
+  });
+});
+
+describe("unit rendering by stable id", () => {
+  it("names units after the id and targets the by-id path", () => {
+    expect(unitBase("wwn-0x50014ee25f9e9b5a")).toBe("proxsyno-selftest-wwn-0x50014ee25f9e9b5a");
+    const { service, timer } = renderUnits("wwn-0x50014ee25f9e9b5a", "long", "*-*-01 03:00:00");
+    expect(service).toContain(
+      "ExecStart=/usr/sbin/smartctl -t long /dev/disk/by-id/wwn-0x50014ee25f9e9b5a\n",
+    );
+    expect(timer).toContain("OnCalendar=*-*-01 03:00:00\n");
+  });
+
+  it("keeps kernel-name keys (disks without a by-id link) on /dev/<name>", () => {
+    expect(renderUnits("vda", "short", "Sun *-*-* 03:00:00").service).toContain(
+      "smartctl -t short /dev/vda\n",
+    );
+  });
+
+  it("refuses keys that are not unit/path safe", () => {
+    expect(() => unitBase("ata-a%b")).toThrow();
+    expect(() => unitBase("../sda")).toThrow();
+    expect(() => renderUnits("ata-a b", "short", "x")).toThrow();
   });
 });

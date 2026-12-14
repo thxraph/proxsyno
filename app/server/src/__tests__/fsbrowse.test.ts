@@ -196,6 +196,27 @@ describe("renamePath conflicts", () => {
     expect(await fs.readFile(path.join(root, "rb.txt"), "utf8")).toBe("B-important");
   });
 
+  it("renaming to its own name is a no-op", async () => {
+    await fs.writeFile(path.join(root, "rself.txt"), "S");
+    await expect(fsb.renamePath("rself.txt", "rself.txt")).resolves.toBeDefined();
+    expect(await fs.readFile(path.join(root, "rself.txt"), "utf8")).toBe("S");
+  });
+
+  it("409s for case-variant hard links on a case-sensitive FS (both names really exist)", async () => {
+    // On a case-insensitive FS photo.jpg would resolve to the source itself and
+    // the rename is allowed; that path can't be exercised on the test FS.
+    await fs.writeFile(path.join(root, "photo.JPG"), "P");
+    await fs.link(path.join(root, "photo.JPG"), path.join(root, "photo.jpg"));
+    await expect(fsb.renamePath("photo.JPG", "photo.jpg")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("409s for two hard links with different names (rename would silently no-op)", async () => {
+    await fs.writeFile(path.join(root, "hl-a.txt"), "H");
+    await fs.link(path.join(root, "hl-a.txt"), path.join(root, "hl-b.txt"));
+    await expect(fsb.renamePath("hl-a.txt", "hl-b.txt")).rejects.toMatchObject({ status: 409 });
+    expect(await fs.readFile(path.join(root, "hl-a.txt"), "utf8")).toBe("H");
+  });
+
   it("400s when moving a folder into itself", async () => {
     await fs.mkdir(path.join(root, "rd", "sub"), { recursive: true });
     await expect(fsb.renamePath("rd", "rd/sub/rd")).rejects.toMatchObject({ status: 400 });

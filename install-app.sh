@@ -88,8 +88,16 @@ done
 # ----------------------------------------------------------------------------
 [[ $EUID -eq 0 ]] || die "run as root (sudo ./install-app.sh)"
 
-# Existing env value of a key ("" if unset or no env file yet).
-env_get() { { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null || true; } | tail -1; }
+# Existing env value of a key ("" if unset or no env file yet), with one pair
+# of surrounding single/double quotes stripped (systemd accepts KEY="value").
+env_get() {
+  local v
+  v="$({ sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null || true; } | tail -1)"
+  if [[ ${#v} -ge 2 && ( ( "${v:0:1}" == '"' && "${v: -1}" == '"' ) || ( "${v:0:1}" == "'" && "${v: -1}" == "'" ) ) ]]; then
+    v="${v:1:${#v}-2}"
+  fi
+  printf '%s\n' "$v"
+}
 is_true() { [[ "${1,,}" =~ ^(1|true|yes|on)$ ]]; }
 
 # Flags override; otherwise keep what a previous install configured.
@@ -101,10 +109,14 @@ if [[ -z "$WANT_TLS" ]]; then
   # Keep a deliberate plain-HTTP install plain (marker present, or a reverse
   # proxy via COOKIE_SECURE). An unmarked TLS_ENABLED=false is a pre-HTTPS-default
   # install, which gets the default just as the boot-time migration would.
+  # COOKIE_SECURE=true without TLS_ENABLED=true means TLS ends upstream (the
+  # same rule tlsmigrate.ts applies), whether or not TLS_ENABLED is set at all.
   existing_tls="$(env_get TLS_ENABLED)"
-  if [[ -n "$existing_tls" ]] && ! is_true "$existing_tls" \
-     && { [[ -f "${ENV_DIR}/.tls-migrated" ]] || is_true "$(env_get COOKIE_SECURE)"; }; then
-    WANT_TLS=0
+  if ! is_true "$existing_tls"; then
+    if is_true "$(env_get COOKIE_SECURE)" \
+       || { [[ -n "$existing_tls" ]] && [[ -f "${ENV_DIR}/.tls-migrated" ]]; }; then
+      WANT_TLS=0
+    fi
   fi
 fi
 

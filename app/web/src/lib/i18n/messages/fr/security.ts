@@ -81,6 +81,10 @@ export default {
 
   // Update
   updateFinished: 'Mise à jour terminée. Consultez le journal ci-dessous.',
+  updateFailed: 'Échec de la mise à jour. Consultez le journal ci-dessous.',
+  updateRolledBack: 'Échec de la mise à jour — proxsyno a été restauré à la version précédente et redémarré. Consultez le journal ci-dessous.',
+  updateFailedTitle: 'Échec de la mise à jour',
+  reloadAfterRollback: 'proxsyno a été restauré à la version précédente et redémarré. Rechargez la page pour vous reconnecter.',
   errStartUpdate: 'Échec du démarrage de la mise à jour',
   currentVersion: 'Version actuelle',
   checking: 'Vérification…',

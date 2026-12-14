@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Loader2, LogIn, RotateCw } from 'lucide-react';
 import { useT } from '../lib/i18n';
 
@@ -26,7 +27,6 @@ export function Restarting() {
   const { t } = useT();
   const [start] = useState(() => Date.now());
   const [elapsed, setElapsed] = useState(0);
-  const [wentDown, setWentDown] = useState(false);
   const [back, setBack] = useState(false);
 
   useEffect(() => {
@@ -34,26 +34,47 @@ export function Restarting() {
     return () => clearInterval(id);
   }, [start]);
 
+  // Only a fresh in-app reboot must first see the server go down (it keeps
+  // answering until the scheduled reboot fires). A reload or a direct visit
+  // can accept the first healthy answer. The flag lives in history state, which
+  // survives a reload, so read it once and clear it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [fromReboot] = useState(
+    () => (location.state as { fromReboot?: boolean } | null)?.fromReboot === true,
+  );
+  // After a reload the down phase is already past: we're waiting to come back.
+  const [wentDown, setWentDown] = useState(!fromReboot);
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
+
   useEffect(() => {
     if (back) return;
     let cancelled = false;
-    let sawDown = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let sawDown = !fromReboot;
+    // Sequential polling (next check only after the previous one settled), so a
+    // slow, stale success can never overtake a newer failure.
     const check = async () => {
       const ok = await healthy();
       if (cancelled) return;
+      if (ok && sawDown) {
+        setBack(true);
+        return;
+      }
       if (!ok && !sawDown) {
         sawDown = true;
         setWentDown(true);
-      } else if (ok && sawDown) {
-        setBack(true);
       }
+      timer = setTimeout(check, POLL_MS);
     };
-    const id = setInterval(check, POLL_MS);
+    timer = setTimeout(check, POLL_MS);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      clearTimeout(timer);
     };
-  }, [back]);
+  }, [back, fromReboot]);
 
   useEffect(() => {
     if (!back) return;
@@ -93,7 +114,7 @@ export function Restarting() {
             </div>
             <div className="mt-4 h-1 w-full bg-zinc-800">
               <div
-                className={`h-1 transition-all ${overdue ? 'bg-amber-500' : 'bg-orange-500'}`}
+                className={`h-1 transition-all ${overdue ? 'bg-amber-300' : 'bg-orange-500'}`}
                 style={{ width: `${pct}%` }}
               />
             </div>

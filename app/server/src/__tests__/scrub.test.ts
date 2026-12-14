@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderOnCalendar, parseProgress } from "../services/scrub.js";
+import { renderOnCalendar, parseProgress, parseTimerStates, parseCronCheckarray } from "../services/scrub.js";
 import type { ScrubSchedule } from "../services/scrub.js";
 
 function schedule(overrides: Partial<ScrubSchedule>): ScrubSchedule {
@@ -63,5 +63,52 @@ describe("parseProgress", () => {
 
   it("returns undefined for garbage", () => {
     expect(parseProgress("garbage")).toBeUndefined();
+  });
+});
+
+describe("parseTimerStates", () => {
+  it("reports enabled/active mdcheck timers and skips missing ones", () => {
+    const out = `Id=mdcheck_start.timer
+LoadState=loaded
+ActiveState=active
+UnitFileState=enabled
+
+Id=mdcheck_continue.timer
+LoadState=not-found
+ActiveState=inactive
+UnitFileState=
+`;
+    expect(parseTimerStates(out)).toEqual(["mdcheck_start.timer"]);
+  });
+
+  it("reports nothing when both are disabled and inactive", () => {
+    const out = `Id=mdcheck_start.timer
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=disabled
+
+Id=mdcheck_continue.timer
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=disabled
+`;
+    expect(parseTimerStates(out)).toEqual([]);
+  });
+
+  it("ignores units other than the fixed mdcheck timers", () => {
+    expect(parseTimerStates("Id=other.timer\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n")).toEqual([]);
+  });
+});
+
+describe("parseCronCheckarray", () => {
+  it("detects Debian's checkarray cron line", () => {
+    const cron = `# cron.d/mdadm
+57 0 * * 0 root if [ -x /usr/share/mdadm/checkarray ] && [ $(date +\\%d) -le 7 ]; then /usr/share/mdadm/checkarray --cron --all --idle --quiet; fi
+`;
+    expect(parseCronCheckarray(cron)).toBe(true);
+  });
+
+  it("ignores a commented-out line", () => {
+    expect(parseCronCheckarray("#57 0 * * 0 root /usr/share/mdadm/checkarray --cron --all\n")).toBe(false);
   });
 });

@@ -409,7 +409,8 @@ export interface SmartHistoryPoint {
 export interface SmartHistory {
   range: SmartHistoryRange;
   intervalSec: number;
-  disks: { disk: string; points: SmartHistoryPoint[] }[];
+  /** disk = current kernel name (last-seen when absent); id = stable /dev/disk/by-id key. */
+  disks: { disk: string; id?: string; present: boolean; points: SmartHistoryPoint[] }[];
 }
 
 export type ScrubFrequency = 'disabled' | 'weekly' | 'monthly';
@@ -428,6 +429,12 @@ export interface ScrubStatus {
   schedule: ScrubSchedule;
   lastRunMs?: number;
   nextRunMs?: number;
+  distroChecks: DistroChecks; // host-wide, same on every array
+}
+/** Debian mdadm's own md checks that duplicate a proxsyno scrub schedule. */
+export interface DistroChecks {
+  timers: string[]; // enabled/active mdcheck_start.timer / mdcheck_continue.timer
+  cron: boolean;    // /etc/cron.d/mdadm has an active checkarray line
 }
 
 export type SmartTestType = 'short' | 'long';
@@ -448,7 +455,8 @@ export interface SmartTestResult {
   lifetimeHours?: number;
 }
 export interface SmartTestStatus {
-  disk: string;
+  disk: string; // current kernel name
+  id?: string;  // stable /dev/disk/by-id key the schedule is stored under
   running?: { remainingPct: number };
   lastResult?: SmartTestResult;
   history: SmartTestResult[];

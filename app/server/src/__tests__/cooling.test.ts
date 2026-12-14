@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  autoEnableFor,
   curvePercent,
   dutyPercent,
   dutyRaw,
@@ -144,5 +145,15 @@ describe("targetPercent", () => {
 
   it("still follows the curve when the chip reports no critical temperature", () => {
     expect(targetPercent(control({}), 60, undefined)).toBe(75);
+  });
+});
+
+describe("autoEnableFor", () => {
+  it("uses Smart Fan IV (5) on the nct6775 family, 2 elsewhere", () => {
+    expect(autoEnableFor("nct6776")).toBe("5");
+    expect(autoEnableFor("nct6798")).toBe("5");
+    expect(autoEnableFor("it8728")).toBe("2");
+    expect(autoEnableFor("nct6683")).toBe("2");
+    expect(autoEnableFor("amdgpu")).toBe("2");
   });
 });

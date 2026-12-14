@@ -745,7 +745,7 @@ export interface SmartInfo {
 // smartctl is slow (it wakes the drive's firmware); cache successful reads
 // briefly so UI polling doesn't hammer the disks.
 const SMART_TTL_MS = 45_000;
-const smartCache = new Map<string, { at: number; info: SmartInfo }>();
+const smartCache = new Map<string, { at: number; info?: SmartInfo; error?: Error }>();
 
 /**
  * `smartctl -H -A /dev/<disk>`. Accepts a bare disk name (e.g. "sda") which we
@@ -756,13 +756,18 @@ export async function getSmart(diskName: string): Promise<SmartInfo> {
   const device = diskName.startsWith("/dev/") ? diskName : `/dev/${diskName}`;
 
   const cached = smartCache.get(device);
-  if (cached && Date.now() - cached.at < SMART_TTL_MS) return cached.info;
+  if (cached && Date.now() - cached.at < SMART_TTL_MS) {
+    if (cached.error) throw cached.error;
+    return cached.info!;
+  }
 
   let stdout: string;
+  let code: number;
   try {
     // smartctl returns a non-zero bitmask even on healthy disks; allow it.
     const res = await run("smartctl", ["-H", "-A", device], { allowNonZeroExit: true });
     stdout = res.stdout;
+    code = res.code;
     if (!stdout.trim()) {
       throw ApiError.notFound(`No SMART data for ${device}`);
     }
@@ -774,7 +779,17 @@ export async function getSmart(diskName: string): Promise<SmartInfo> {
     throw err;
   }
 
-  const info = parseSmart(stdout, device);
+  const info = parseSmart(stdout, device, code);
+  // Exit bit 1: device open failed / no IDENTIFY. smartctl still prints its
+  // banner, which would parse as "unknown" health — when nothing usable came
+  // back, report it as unreadable (cached like a result, so a dead device isn't
+  // re-probed on every caller). Bridges that set the bit but still return a
+  // health verdict are used as-is.
+  if (code & 2 && info.healthy === null) {
+    const error = ApiError.internal(`smartctl could not read ${device}`);
+    smartCache.set(device, { at: Date.now(), error });
+    throw error;
+  }
   smartCache.set(device, { at: Date.now(), info });
   return info;
 }
@@ -783,13 +798,14 @@ export async function getSmart(diskName: string): Promise<SmartInfo> {
  * Parse `smartctl -H -A` output into a SmartInfo. Pure (no I/O) so it can be
  * unit-tested against captured fixtures.
  */
-export function parseSmart(stdout: string, device: string): SmartInfo {
+export function parseSmart(stdout: string, device: string, exitCode = 0): SmartInfo {
   // Overall health line.
   // ATA/NVMe print "overall-health ... PASSED"; SCSI/SAS print "SMART Health
   // Status: OK". Neither line (zvol, USB bridge) → unknown, not failing.
+  // smartctl exit bit 3 ("disk failing") overrides whatever the text says.
   const healthMatch = stdout.match(/SMART overall-health self-assessment test result:\s*(\S+)/i);
   const scsiMatch = stdout.match(/SMART Health Status:\s*(\S+)/i);
-  const healthy = healthMatch
+  const healthy = exitCode & 8 ? false : healthMatch
     ? /pass/i.test(healthMatch[1]!)
     : scsiMatch
       ? /^ok$/i.test(scsiMatch[1]!)

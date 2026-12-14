@@ -1,11 +1,29 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { getSmart } from "../services/storage.js";
 import {
+  gatherReportData,
   renderReport,
   renderReportOnCalendar,
   DEFAULT_REPORT_CONFIG,
   type ReportData,
   type ReportConfig,
 } from "../services/report.js";
+
+vi.mock("../services/storage.js", () => ({
+  listRaidArrays: vi.fn(async () => []),
+  listBlockDevices: vi.fn(async () => [
+    { name: "sda", type: "disk", sizeBytes: 0 },
+    { name: "sdb", type: "disk", sizeBytes: 0 },
+  ]),
+  getSmart: vi.fn(),
+}));
+vi.mock("../services/backup.js", () => ({ listBackupJobs: vi.fn(async () => []) }));
+vi.mock("../services/notifications.js", () => ({
+  getSettings: vi.fn(async () => ({})),
+  gatherAlerts: vi.fn(async () => []),
+  readDiskUsage: vi.fn(async () => []),
+  dispatchReport: vi.fn(),
+}));
 
 const cfg = (over: Partial<ReportConfig>): ReportConfig => ({
   ...DEFAULT_REPORT_CONFIG,
@@ -96,5 +114,20 @@ describe("renderReport", () => {
     });
     expect(html).toContain("/mnt/&lt;x&gt;");
     expect(html).not.toContain("/mnt/<x>");
+  });
+});
+
+describe("gatherReportData", () => {
+  it("isolates a per-disk SMART failure: that disk is unreadable, the others still report", async () => {
+    vi.mocked(getSmart).mockImplementation(async (name: string) => {
+      if (name === "sda") throw new Error("smartctl could not open /dev/sda");
+      return { device: "/dev/sdb", healthy: true, temperatureC: 30 };
+    });
+    const d = await gatherReportData();
+    expect(d.disks).toEqual([
+      { name: "sda", healthy: null, unreadable: true },
+      { name: "sdb", healthy: true, temperatureC: 30 },
+    ]);
+    expect(renderReport(d).text).toContain("sda: UNREADABLE");
   });
 });

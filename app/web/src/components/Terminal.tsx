@@ -14,11 +14,11 @@ interface TerminalProps {
   onClose: () => void;
 }
 
-const STATUS_LABEL: Record<ConsoleStatus, string> = {
-  connecting: 'Connecting…',
-  open: 'Connected',
-  closed: 'Disconnected',
-};
+const STATUS_LABEL = {
+  connecting: 'shell.termConnecting',
+  open: 'shell.termConnected',
+  closed: 'shell.termDisconnected',
+} as const satisfies Record<ConsoleStatus, string>;
 
 export function Terminal({ slug, name, onClose }: TerminalProps) {
   const { t } = useT();
@@ -27,7 +27,7 @@ export function Terminal({ slug, name, onClose }: TerminalProps) {
 
   const { containerRef, status, close } = useXtermConsole({
     path: `/ws/proxmox/console?script=${encodeURIComponent(slug)}`,
-    exitMessage: (code) => `process exited with code ${code}`,
+    exitMessage: (code) => t('shell.termProcessExited', { code }),
     onExit: setExitCode,
     onError: setErrorMsg,
   });
@@ -42,14 +42,16 @@ export function Terminal({ slug, name, onClose }: TerminalProps) {
         </div>
         <div className="flex items-center gap-3">
           {exitCode !== null ? (
-            <Badge tone={exitCode === 0 ? 'success' : 'danger'}>Exit {exitCode}</Badge>
+            <Badge tone={exitCode === 0 ? 'success' : 'danger'}>
+              {t('shell.termExitBadge', { code: exitCode })}
+            </Badge>
           ) : (
             <Badge
               tone={
                 status === 'open' ? 'success' : status === 'connecting' ? 'info' : 'neutral'
               }
             >
-              {STATUS_LABEL[status]}
+              {t(STATUS_LABEL[status])}
             </Badge>
           )}
           <button

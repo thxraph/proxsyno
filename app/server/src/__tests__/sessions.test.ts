@@ -92,3 +92,23 @@ describe("session registry", () => {
     expect(found).toBe(true);
   });
 });
+
+describe("session expiry notifies revoke listeners", () => {
+  it("pruneExpired drops expired sessions and fires onRevoke (closes their sockets)", () => {
+    const notified: string[] = [];
+    s.onRevoke((j) => notified.push(j));
+    const expired = s.createSession(rec({ exp: now() - 1 }));
+    const live = s.createSession(rec());
+    expect(s.pruneExpired()).toBe(1);
+    expect(notified).toEqual([expired]);
+    expect(s.isActive(live)).toBe(true);
+  });
+
+  it("isActive on an expired session also fires onRevoke", () => {
+    const notified: string[] = [];
+    s.onRevoke((j) => notified.push(j));
+    const expired = s.createSession(rec({ exp: now() - 1 }));
+    expect(s.isActive(expired)).toBe(false);
+    expect(notified).toEqual([expired]);
+  });
+});

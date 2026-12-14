@@ -81,6 +81,10 @@ export default {
 
   // Update
   updateFinished: 'Actualización finalizada. Revisa el registro a continuación.',
+  updateFailed: 'La actualización falló. Revisa el registro a continuación.',
+  updateRolledBack: 'La actualización falló: proxsyno se restauró a la versión anterior y se reinició. Revisa el registro a continuación.',
+  updateFailedTitle: 'La actualización falló',
+  reloadAfterRollback: 'proxsyno se restauró a la versión anterior y se reinició. Recargue la página para volver a conectarse.',
   errStartUpdate: 'No se pudo iniciar la actualización',
   currentVersion: 'Versión actual',
   checking: 'Comprobando…',

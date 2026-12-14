@@ -342,6 +342,7 @@ export async function gatherAlerts(settings: NotificationSettings, unchecked?: S
     }
   } catch {
     /* mdstat unavailable */
+    unchecked?.add("raid:");
   }
 
   try {
@@ -387,6 +388,9 @@ export async function gatherAlerts(settings: NotificationSettings, unchecked?: S
         unchecked?.add(`smart:${name}`).add(`temp:${name}`);
         continue;
       }
+      // Unknown health: carry an existing failing alert forward rather than
+      // resolving it because a dying disk stopped answering cleanly.
+      if (s.healthy === null) unchecked?.add(`smart:${name}`);
       if (s.healthy === false) {
         push({
           key: `smart:${name}`,
@@ -425,6 +429,7 @@ export async function gatherAlerts(settings: NotificationSettings, unchecked?: S
     }
   } catch {
     /* df unavailable */
+    unchecked?.add("disk:");
   }
 
   try {
@@ -449,6 +454,7 @@ export async function gatherAlerts(settings: NotificationSettings, unchecked?: S
     }
   } catch {
     /* zfs unavailable */
+    unchecked?.add("zfs:").add("zfscap:");
   }
 
   try {
@@ -501,6 +507,7 @@ export async function gatherAlerts(settings: NotificationSettings, unchecked?: S
     }
   } catch {
     /* backups unavailable */
+    unchecked?.add("backup:");
   }
 
   return alerts;

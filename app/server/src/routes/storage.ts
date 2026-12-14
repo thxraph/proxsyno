@@ -18,6 +18,7 @@ import {
 import { getSmartHistory } from "../services/smarthistory.js";
 import {
   cancelScrub,
+  disableDistroChecks,
   getScrubStatus,
   setScrubSchedule,
   startScrub,
@@ -58,6 +59,8 @@ export const selfTestScheduleSchema = z.object({
 });
 
 export const selfTestStartSchema = z.object({ type: z.enum(["short", "long"]) });
+
+export const distroChecksDisableSchema = z.object({}).strict();
 
 // GET /api/storage/disks
 storageRouter.get(
@@ -155,7 +158,7 @@ storageRouter.get(
     const { range } = z
       .object({ range: z.enum(["7d", "30d"]).default("7d") })
       .parse(req.query);
-    res.json(getSmartHistory(range));
+    res.json(await getSmartHistory(range));
   }),
 );
 
@@ -173,6 +176,16 @@ storageRouter.get(
   "/scrub",
   asyncHandler(async (_req, res) => {
     res.json(await getScrubStatus());
+  }),
+);
+
+// POST /api/storage/scrub/distro-checks/disable — disable mdadm's own mdcheck
+// timers (fixed unit names) that duplicate a proxsyno scrub schedule.
+storageRouter.post(
+  "/scrub/distro-checks/disable",
+  asyncHandler(async (req, res) => {
+    distroChecksDisableSchema.parse(req.body ?? {});
+    res.json(await disableDistroChecks());
   }),
 );
 

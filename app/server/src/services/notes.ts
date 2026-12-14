@@ -9,7 +9,8 @@
  * db.
  */
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readFile, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { resolveInsideJail } from "./fsbrowse.js";
 import { withLock } from "../util/asyncLock.js";
@@ -272,6 +273,13 @@ export async function addAttachment(
   noteId: string,
   input: { storedName: string; filename: string; sizeBytes: number },
 ): Promise<NoteAttachment> {
+  // The upload was written after the dir chain was vetted; re-vet it now so a
+  // directory swapped for a symlink mid-upload is never recorded/served.
+  const dir = await checkedAttachmentDir(noteId, false);
+  const st = dir ? await lstat(attachmentPath(noteId, input.storedName)).catch(() => null) : null;
+  if (!st?.isFile()) {
+    throw ApiError.forbidden("Attachment is not a regular file in its directory (symlink refused)");
+  }
   return withLock(DB_PATH, async () => {
     const db = await readDb();
     const note = db.notes.find((n) => n.id === noteId);
@@ -289,22 +297,44 @@ export async function addAttachment(
   });
 }
 
-/** Resolve an attachment for download: its jailed path + display filename. */
+/**
+ * Open an attachment for download: an fd on the jailed file + display filename.
+ * The caller streams from (and thereby closes) the handle.
+ */
 export async function resolveAttachmentForDownload(
   noteId: string,
   attachmentId: string,
-): Promise<{ absPath: string; filename: string }> {
+): Promise<{ handle: FileHandle; filename: string }> {
   const note = await getNote(noteId);
   const meta = note.attachments.find((a) => a.id === attachmentId);
   if (!meta) throw ApiError.notFound(`Attachment not found: ${attachmentId}`);
   const missing = ApiError.notFound(`Attachment file missing: ${attachmentId}`);
   if (!(await checkedAttachmentDir(noteId, false))) throw missing;
   const absPath = attachmentPath(noteId, meta.id);
-  // lstat: a symlink planted in place of the file must not be followed.
-  const st = await lstat(absPath).catch(() => null);
-  if (!st) throw missing;
-  if (!st.isFile()) throw ApiError.forbidden("Attachment is not a regular file (symlink refused)");
-  return { absPath, filename: meta.filename };
+  const notRegular = ApiError.forbidden("Attachment is not a regular file (symlink refused)");
+  // O_NOFOLLOW: a symlink planted in place of the file fails the open (ELOOP)
+  // instead of being followed; O_NONBLOCK keeps a planted FIFO from hanging it.
+  let handle: FileHandle;
+  try {
+    handle = await open(absPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") throw missing;
+    if (code === "ELOOP") throw notRegular;
+    throw err;
+  }
+  // The parent chain may have been swapped between the check and the open:
+  // the opened inode must still be the regular file at the vetted path.
+  try {
+    const st = await handle.stat();
+    const dirOk = await checkedAttachmentDir(noteId, false);
+    const cur = dirOk ? await lstat(absPath).catch(() => null) : null;
+    if (!st.isFile() || !cur || cur.dev !== st.dev || cur.ino !== st.ino) throw notRegular;
+  } catch (err) {
+    await handle.close();
+    throw err;
+  }
+  return { handle, filename: meta.filename };
 }
 
 /** Remove an attachment: delete the file and drop its metadata. */

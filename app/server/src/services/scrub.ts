@@ -42,6 +42,16 @@ export interface ScrubStatus {
   lastRunMs?: number;
   /** Next scheduled run (ms epoch), if a timer is active. */
   nextRunMs?: number;
+  /** Host-wide: the distro's own md checks (same value on every array). */
+  distroChecks: DistroChecks;
+}
+
+/** Debian mdadm's own periodic array checks, which duplicate a proxsyno schedule. */
+export interface DistroChecks {
+  /** mdcheck_* timers that are enabled or active. */
+  timers: string[];
+  /** /etc/cron.d/mdadm has an active (uncommented) checkarray line. */
+  cron: boolean;
 }
 
 const DEFAULT_SCHEDULE: ScrubSchedule = {
@@ -56,6 +66,11 @@ const ARRAY_RE = /^md\d+$/;
 const SERVICE_TEMPLATE = "/etc/systemd/system/proxsyno-scrub@.service";
 const CHECKARRAY = "/usr/share/mdadm/checkarray";
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The only units the distro-check disable action may touch. */
+export const DISTRO_TIMERS = ["mdcheck_start.timer", "mdcheck_continue.timer"] as const;
+/** Lists the distro timers proxsyno disabled (read by uninstall.sh). */
+const DISTRO_CHECKS_MARKER = path.join(config.configDir, "distro-checks-disabled");
+const MDADM_CRON = "/etc/cron.d/mdadm";
 
 // ---------------------------------------------------------------------------
 // Schedule store (managed JSON, one entry per array)
@@ -164,11 +179,86 @@ async function readTiming(array: string): Promise<{ lastRunMs?: number; nextRunM
 }
 
 // ---------------------------------------------------------------------------
+// Distro md checks (mdadm's mdcheck timers / checkarray cron)
+// ---------------------------------------------------------------------------
+
+/**
+ * `systemctl show -p Id,LoadState,UnitFileState,ActiveState <units…>` prints
+ * one blank-line-separated block per unit (also for unknown units). Returns
+ * the DISTRO_TIMERS that are loaded and enabled or active (pure).
+ */
+export function parseTimerStates(stdout: string): string[] {
+  const out: string[] = [];
+  for (const block of stdout.split(/\n\s*\n/)) {
+    const props: Record<string, string> = {};
+    for (const line of block.split("\n")) {
+      const i = line.indexOf("=");
+      if (i > 0) props[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    const id = props.Id ?? "";
+    if (!(DISTRO_TIMERS as readonly string[]).includes(id)) continue;
+    if (props.LoadState === "not-found") continue;
+    const enabled = (props.UnitFileState ?? "").startsWith("enabled");
+    const active = props.ActiveState === "active" || props.ActiveState === "activating";
+    if ((enabled || active) && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** Whether a cron file has an uncommented line invoking checkarray (pure). */
+export function parseCronCheckarray(text: string): boolean {
+  return text
+    .split("\n")
+    .some((line) => !line.trim().startsWith("#") && /\bcheckarray\b/.test(line));
+}
+
+export async function detectDistroChecks(): Promise<DistroChecks> {
+  let timers: string[] = [];
+  try {
+    const { stdout } = await run(
+      "systemctl",
+      ["show", "-p", "Id,LoadState,UnitFileState,ActiveState", ...DISTRO_TIMERS],
+      { allowNonZeroExit: true, timeoutMs: 5000 },
+    );
+    timers = parseTimerStates(stdout);
+  } catch {
+    /* systemctl unavailable → report none */
+  }
+  let cron = false;
+  try {
+    cron = parseCronCheckarray(await fs.readFile(MDADM_CRON, "utf8"));
+  } catch {
+    /* no cron file */
+  }
+  return { timers, cron };
+}
+
+/** `systemctl disable --now` the detected mdcheck timers (fixed names only). */
+export async function disableDistroChecks(): Promise<DistroChecks> {
+  const { timers } = await detectDistroChecks();
+  const units = DISTRO_TIMERS.filter((u) => timers.includes(u));
+  if (units.length) {
+    await run("systemctl", ["disable", "--now", ...units]);
+    // Remember what we turned off so uninstall.sh can turn it back on.
+    await fs.mkdir(config.configDir, { recursive: true });
+    // Merge with earlier runs so no previously disabled unit is forgotten.
+    const prev = await fs.readFile(DISTRO_CHECKS_MARKER, "utf8").catch(() => "");
+    const all = new Set([...prev.split("\n").filter(Boolean), ...units]);
+    await fs.writeFile(DISTRO_CHECKS_MARKER, [...all].join("\n") + "\n", { mode: 0o644 });
+  }
+  return detectDistroChecks();
+}
+
+// ---------------------------------------------------------------------------
 // Public: status
 // ---------------------------------------------------------------------------
 
 export async function getScrubStatus(): Promise<ScrubStatus[]> {
-  const [arrays, schedules] = await Promise.all([listRaidArrays(), readScheduleMap()]);
+  const [arrays, schedules, distroChecks] = await Promise.all([
+    listRaidArrays(),
+    readScheduleMap(),
+    detectDistroChecks(),
+  ]);
   return Promise.all(
     arrays.map(async (a): Promise<ScrubStatus> => {
       const array = a.device.replace(/^\/dev\//, "");
@@ -183,6 +273,7 @@ export async function getScrubStatus(): Promise<ScrubStatus[]> {
         syncAction: syncAction ?? "unknown",
         mismatchCnt: mismatch ? Number.parseInt(mismatch, 10) || 0 : 0,
         schedule: schedules[array] ?? DEFAULT_SCHEDULE,
+        distroChecks,
       };
       const pct = parseProgress(syncCompleted);
       if (pct !== undefined && syncAction && syncAction !== "idle") status.progressPct = pct;

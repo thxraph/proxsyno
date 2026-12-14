@@ -81,6 +81,10 @@ export default {
 
   // Update
   updateFinished: 'Update finished. Review the log below.',
+  updateFailed: 'Update failed. Review the log below.',
+  updateRolledBack: 'Update failed — proxsyno was rolled back to the previous version and restarted. Review the log below.',
+  updateFailedTitle: 'Update failed',
+  reloadAfterRollback: 'proxsyno was rolled back to the previous version and restarted. Reload the page to reconnect.',
   errStartUpdate: 'Failed to start update',
   currentVersion: 'Current version',
   checking: 'Checking…',

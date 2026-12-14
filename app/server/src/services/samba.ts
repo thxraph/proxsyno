@@ -150,9 +150,12 @@ function managedBlockRange(content: string, name: string): [number, number] | nu
 function removeManagedBlock(content: string, name: string): string {
   const range = managedBlockRange(content, name);
   if (!range) return content;
-  // Also swallow a trailing newline so we don't accumulate blank lines.
+  // Also swallow a trailing newline, and the blank separator line upsert put
+  // before the block, so repeated create/delete doesn't accumulate blank lines.
   const end = content[range[1]] === "\n" ? range[1] + 1 : range[1];
-  return content.slice(0, range[0]) + content.slice(end);
+  let before = content.slice(0, range[0]);
+  if (before.endsWith("\n\n")) before = before.slice(0, -1);
+  return before + content.slice(end);
 }
 
 // Samba's own special sections — not user file shares, so we hide them.
@@ -383,12 +386,25 @@ export interface ExportsEntry {
   exp: NfsExport;
 }
 
+/** Decode exports(5) octal escapes in a path (`\040` = space). */
+function decodeExportPath(p: string): string {
+  return p.replace(/\\([0-7]{3})/g, (_, oct: string) => String.fromCharCode(parseInt(oct, 8)));
+}
+
+/** Encode whitespace and backslashes in a path as exports(5) octal escapes. */
+function encodeExportPath(p: string): string {
+  // ASCII whitespace + backslash only: exports(5) escapes are single bytes, so
+  // anything else (incl. Unicode spaces) is written as-is in UTF-8.
+  return p.replace(/[ \t\n\r\v\f\\]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`);
+}
+
 /** Parse one logical export line: `<path> host1(opts) host2(opts) ...`. */
 function parseExportLine(line: string): NfsExport | null {
-  // Match a leading quoted or unquoted path, then the remainder = clients.
-  const m = line.match(/^("([^"]+)"|(\S+))\s+(.*)$/);
+  // Match a leading quoted or unquoted path, then the remainder = clients. A
+  // bare path with no clients is still an export.
+  const m = line.match(/^("([^"]+)"|(\S+))(?:\s+(.*))?$/);
   if (!m) return null;
-  const exportPath = m[2] ?? m[3] ?? "";
+  const exportPath = decodeExportPath(m[2] ?? m[3] ?? "");
   const rest = m[4] ?? "";
 
   const clients: NfsClient[] = [];
@@ -420,7 +436,8 @@ export function parseExports(content: string): ExportsEntry[] {
     if (logical.trim().startsWith("#")) continue;
     while (/\\\s*$/.test(logical)) {
       logical = logical.replace(/\\\s*$/, " ");
-      if (i >= lines.length) break;
+      // A comment line ends the entry; it is never part of a continuation.
+      if (i >= lines.length || lines[i]!.trim().startsWith("#")) break;
       logical += lines[i++]!;
     }
     const line = logical.trim();
@@ -436,7 +453,7 @@ export async function listNfsExports(): Promise<NfsExport[]> {
 }
 
 function renderExportLine(exp: NfsExport): string {
-  const pathToken = exp.path.includes(" ") ? `"${exp.path}"` : exp.path;
+  const pathToken = encodeExportPath(exp.path);
   const clientTokens = exp.clients.map((c) =>
     c.options ? `${c.host}(${c.options})` : c.host,
   );

@@ -74,6 +74,7 @@ export function isActive(jti: string | undefined): boolean {
   if (r.exp <= nowSec()) {
     sessions.delete(jti);
     persist();
+    notifyRevoked(jti);
     return false;
   }
   return true;
@@ -123,16 +124,27 @@ export function revokeUser(user: string): number {
   return n;
 }
 
-/** Live sessions, newest first. Prunes expired records as a side effect. */
-export function listSessions(): SessionRecord[] {
+/**
+ * Drop expired sessions, notifying revoke listeners so their open WebSockets
+ * close too (call periodically — expiry otherwise only bites per request).
+ * Returns how many were pruned.
+ */
+export function pruneExpired(): number {
   const now = nowSec();
-  let pruned = false;
+  let n = 0;
   for (const [jti, r] of sessions) {
     if (r.exp <= now) {
       sessions.delete(jti);
-      pruned = true;
+      notifyRevoked(jti);
+      n++;
     }
   }
-  if (pruned) persist();
+  if (n > 0) persist();
+  return n;
+}
+
+/** Live sessions, newest first. Prunes expired records as a side effect. */
+export function listSessions(): SessionRecord[] {
+  pruneExpired();
   return [...sessions.values()].sort((a, b) => b.iat - a.iat);
 }

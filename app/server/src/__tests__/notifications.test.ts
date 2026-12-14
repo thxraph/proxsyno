@@ -210,6 +210,45 @@ describe("notification evaluator", () => {
     expect(titles.some((t) => t.startsWith("Resolved:") && t.includes("sda"))).toBe(false);
   });
 
+  it("carries a failing SMART alert forward when health turns unknown (null)", async () => {
+    vi.mocked(storage.getSmart).mockResolvedValue({ device: "/dev/sda", healthy: false } as never);
+    await svc.runNotificationCheck();
+    vi.mocked(storage.getSmart).mockResolvedValue({ device: "/dev/sda", healthy: null } as never);
+    await svc.runNotificationCheck();
+    const titles = (await svc.getNotifications()).items.map((n) => n.title);
+    expect(titles.some((t) => t.startsWith("Resolved:"))).toBe(false);
+  });
+
+  it("carries RAID, ZFS, disk-usage and backup alerts forward when their check throws", async () => {
+    vi.mocked(storage.listRaidArrays).mockResolvedValue([
+      { device: "/dev/md0", level: "raid5", state: "clean", sizeBytes: 0, active: 2, total: 3 },
+    ] as never);
+    vi.mocked(storage.listZfsPools).mockResolvedValue([
+      { pool: "tank", health: "DEGRADED", capPct: 10 },
+    ] as never);
+    vi.mocked(backup.listBackupJobs).mockResolvedValue([
+      {
+        name: "nightly",
+        lastRun: { startMs: 1, endMs: 2, ok: false, exitCode: 23 },
+      },
+    ] as never);
+    vi.mocked(exec.run).mockResolvedValue({
+      stdout: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/md0 100 99 1 99% /mnt/data\n",
+      stderr: "",
+      code: 0,
+    } as never);
+    await svc.runNotificationCheck();
+    expect((await svc.getNotifications()).items).toHaveLength(4);
+
+    vi.mocked(storage.listRaidArrays).mockRejectedValue(new Error("mdstat"));
+    vi.mocked(storage.listZfsPools).mockRejectedValue(new Error("zpool"));
+    vi.mocked(backup.listBackupJobs).mockRejectedValue(new Error("backups"));
+    vi.mocked(exec.run).mockRejectedValue(new Error("df"));
+    await svc.runNotificationCheck();
+    const titles = (await svc.getNotifications()).items.map((n) => n.title);
+    expect(titles.some((t) => t.startsWith("Resolved:"))).toBe(false);
+  });
+
   it("encodes non-ASCII ntfy titles as RFC 2047 and leaves ASCII alone", () => {
     expect(svc.ntfyHeaderValue("RAID ok")).toBe("RAID ok");
     const enc = svc.ntfyHeaderValue("sda running hot: 60°C");

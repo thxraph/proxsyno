@@ -608,6 +608,8 @@ function UpdateTab() {
   // (capped), jump on restart, and finish at 100% when the server answers again.
   const [progress, setProgress] = useState(0);
   const [reloadOpen, setReloadOpen] = useState(false);
+  // The update failed but the runner rolled back and restarted the service.
+  const [rolledBack, setRolledBack] = useState(false);
   const logRef = useRef<HTMLPreElement>(null);
 
   // Resume the view if an update is already running (e.g. tab reopened).
@@ -632,6 +634,32 @@ function UpdateTab() {
     let cancelled = false;
     let timer: number;
 
+    // The runner has exited: read its outcome from the log markers.
+    const finish = (out: string) => {
+      if (out.includes('=== END (ok) ===')) {
+        // Logged only once the restarted server answered its health check.
+        setProgress(100);
+        setPhase('done');
+        setRolledBack(false);
+        setReloadOpen(true);
+        return;
+      }
+      setPhase('idle');
+      setProgress(0);
+      if (out.includes('=== END (error) ===')) {
+        const rb = out.includes('=== ROLLED BACK');
+        setError(t(rb ? 'security.updateRolledBack' : 'security.updateFailed'));
+        // The service restarted on a bundle rebuilt from the old commit, so a
+        // reload is harmless and reconnects cleanly.
+        if (rb) {
+          setRolledBack(true);
+          setReloadOpen(true);
+        }
+        return;
+      }
+      setNotice(t('security.updateFinished'));
+    };
+
     const pollUpdating = async () => {
       try {
         const s = await api.get<SelfUpdateStatus>('/system/self-update/status', {
@@ -640,22 +668,11 @@ function UpdateTab() {
         if (cancelled) return;
         setLog(s.log);
         if (!s.running) {
-          // The runner logs this marker only after restarting the service. A fast
-          // restart can fall between two polls, so no failed poll is ever seen:
-          // trust the marker and go confirm the server is back.
-          if (s.log.includes('=== END (ok) ===')) {
-            setProgress(92);
-            setPhase('restarting');
-            return;
-          }
-          // Ended without a restart → it failed or was a no-op. Stop and show log.
-          setPhase('idle');
-          setProgress(0);
-          setNotice(t('security.updateFinished'));
+          finish(s.log);
           return;
         }
         // Creep the bar forward (no real %), capped so it never claims to finish.
-        setProgress((p) => Math.min(85, p + 7));
+        setProgress((p) => (p >= 85 ? p : Math.min(85, p + 7)));
         timer = window.setTimeout(pollUpdating, 1500);
       } catch {
         if (!cancelled) {
@@ -665,18 +682,38 @@ function UpdateTab() {
       }
     };
 
+    let statusFailures = 0;
     const pollRestart = async () => {
       try {
         await api.get<HealthResponse>('/health', { noAuthRedirect: true });
-        if (!cancelled) {
-          // The rebuilt server is up. Don't silently reload — finish the bar and
-          // prompt the user to reload into the freshly built frontend.
-          setProgress(100);
-          setPhase('done');
-          setReloadOpen(true);
-        }
       } catch {
         if (!cancelled) timer = window.setTimeout(pollRestart, 1500);
+        return;
+      }
+      if (cancelled) return;
+      // The server answers again, but the runner may still be verifying it (or
+      // rolling back a version that crashed) — wait for its outcome.
+      try {
+        const s = await api.get<SelfUpdateStatus>('/system/self-update/status', {
+          noAuthRedirect: true,
+        });
+        if (cancelled) return;
+        setLog(s.log);
+        if (s.running) timer = window.setTimeout(pollRestart, 1500);
+        else finish(s.log);
+      } catch {
+        // The server may be bouncing (a build that crashes after listening) —
+        // retry a few times before giving up on reading the outcome.
+        if (cancelled) return;
+        if (++statusFailures < 5) {
+          timer = window.setTimeout(pollRestart, 1500);
+          return;
+        }
+        // Outcome unreadable (e.g. session gone): don't silently reload —
+        // finish the bar and prompt the user to reload.
+        setProgress(100);
+        setPhase('done');
+        setReloadOpen(true);
       }
     };
 
@@ -699,6 +736,7 @@ function UpdateTab() {
     setStarting(true);
     setError(null);
     setNotice(null);
+    setRolledBack(false);
     setLog('');
     setProgress(8);
     try {
@@ -828,8 +866,8 @@ function UpdateTab() {
       <ConfirmDialog
         open={reloadOpen}
         destructive={false}
-        title={t('security.updateComplete')}
-        message={t('security.reloadPrompt')}
+        title={t(rolledBack ? 'security.updateFailedTitle' : 'security.updateComplete')}
+        message={t(rolledBack ? 'security.reloadAfterRollback' : 'security.reloadPrompt')}
         confirmLabel={t('security.reloadNow')}
         cancelLabel={t('security.later')}
         onCancel={() => setReloadOpen(false)}

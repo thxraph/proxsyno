@@ -6,7 +6,9 @@
  * recurring schedule. A self-test is internal to the drive and non-destructive.
  *
  * Every disk name is validated against the real block devices before it is used
- * in a device path or a systemd unit name.
+ * in a device path or a systemd unit name. Schedules and timers are keyed by the
+ * disk's stable /dev/disk/by-id name (see diskid.ts) so a reordered disk keeps
+ * its schedule; the API still addresses disks by their current kernel name.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -15,6 +17,7 @@ import { withLock } from "../util/asyncLock.js";
 import { ApiError } from "../util/errors.js";
 import { run, CommandNotFoundError } from "../util/exec.js";
 import { listBlockDevices } from "./storage.js";
+import { DISK_ID_RE, diskKey, keyDevicePath, planKeyMigration, readStableIds, readStableIdsStrict } from "./diskid.js";
 
 export type SmartTestType = "short" | "long";
 export type SmartTestFrequency = "disabled" | "weekly" | "monthly";
@@ -40,7 +43,10 @@ export interface SmartTestResult {
 }
 
 export interface SmartTestStatus {
+  /** Current kernel name, e.g. "sda". */
   disk: string;
+  /** Stable /dev/disk/by-id name the schedule is keyed by, when the disk has one. */
+  id?: string;
   /** Present while a self-test is executing. */
   running?: { remainingPct: number };
   lastResult?: SmartTestResult;
@@ -94,10 +100,12 @@ async function listDiskNames(): Promise<string[]> {
   return devices.filter((d) => d.type === "disk").map((d) => d.name);
 }
 
-async function assertKnownDisk(disk: string): Promise<void> {
+/** Validates `disk` against the real disks; returns its storage key. */
+async function assertKnownDisk(disk: string): Promise<string> {
   if (!DISK_RE.test(disk)) throw ApiError.badRequest(`Invalid disk name: ${disk}`);
-  const disks = await listDiskNames();
+  const [disks, ids] = await Promise.all([listDiskNames(), readStableIds()]);
   if (!disks.includes(disk)) throw ApiError.notFound(`Disk not found: ${disk}`);
+  return diskKey(disk, ids);
 }
 
 // ---------------------------------------------------------------------------
@@ -168,12 +176,12 @@ async function toEpochMs(systemdTs: string): Promise<number | undefined> {
   }
 }
 
-async function readTiming(disk: string): Promise<{ lastRunMs?: number; nextRunMs?: number }> {
+async function readTiming(key: string): Promise<{ lastRunMs?: number; nextRunMs?: number }> {
   const [lastRaw, nextRaw] = await Promise.all([
     // The timer's LastTriggerUSec survives reboots (Persistent= stamp); the
     // service's ExecMainExitTimestamp is empty after one.
-    showProperty(`proxsyno-selftest-${disk}.timer`, "LastTriggerUSec"),
-    showProperty(`proxsyno-selftest-${disk}.timer`, "NextElapseUSecRealtime"),
+    showProperty(`${unitBase(key)}.timer`, "LastTriggerUSec"),
+    showProperty(`${unitBase(key)}.timer`, "NextElapseUSecRealtime"),
   ]);
   const [lastRunMs, nextRunMs] = await Promise.all([toEpochMs(lastRaw), toEpochMs(nextRaw)]);
   const out: { lastRunMs?: number; nextRunMs?: number } = {};
@@ -186,7 +194,11 @@ async function readTiming(disk: string): Promise<{ lastRunMs?: number; nextRunMs
 // Public: status
 // ---------------------------------------------------------------------------
 
-async function readDiskStatus(disk: string, schedule: SmartTestSchedule): Promise<SmartTestStatus> {
+async function readDiskStatus(
+  disk: string,
+  key: string,
+  schedule: SmartTestSchedule,
+): Promise<SmartTestStatus> {
   let stdout = "";
   try {
     // -l selftest = test log, -c = capabilities/execution status. Non-zero exit
@@ -202,8 +214,9 @@ async function readDiskStatus(disk: string, schedule: SmartTestSchedule): Promis
   }
 
   const history = parseSelftestLog(stdout);
-  const timing = await readTiming(disk);
+  const timing = await readTiming(key);
   const status: SmartTestStatus = { disk, history, schedule };
+  if (DISK_ID_RE.test(key)) status.id = key;
   if (history[0]) status.lastResult = history[0];
   const remaining = parseRunning(stdout);
   if (remaining !== undefined) status.running = { remainingPct: remaining };
@@ -213,8 +226,18 @@ async function readDiskStatus(disk: string, schedule: SmartTestSchedule): Promis
 }
 
 export async function getSelfTestStatus(): Promise<SmartTestStatus[]> {
-  const [disks, schedules] = await Promise.all([listDiskNames(), readScheduleMap()]);
-  return Promise.all(disks.map((d) => readDiskStatus(d, schedules[d] ?? DEFAULT_SCHEDULE)));
+  await ensureMigrated();
+  const [disks, ids, schedules] = await Promise.all([
+    listDiskNames(),
+    readStableIds(),
+    readScheduleMap(),
+  ]);
+  return Promise.all(
+    disks.map((d) => {
+      const key = diskKey(d, ids);
+      return readDiskStatus(d, key, schedules[key] ?? DEFAULT_SCHEDULE);
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -228,40 +251,63 @@ export function renderOnCalendar(s: SmartTestSchedule): string | null {
   return null;
 }
 
-function servicePath(disk: string): string {
-  return `/etc/systemd/system/proxsyno-selftest-${disk}.service`;
-}
-function timerPath(disk: string): string {
-  return `/etc/systemd/system/proxsyno-selftest-${disk}.timer`;
+/**
+ * Unit name (without suffix) for a storage key. Both accepted key shapes — a
+ * DISK_ID_RE by-id name or a DISK_RE kernel name — only contain characters
+ * valid in a systemd unit name, so the key is used verbatim (readable in
+ * `systemctl list-timers`); anything else is refused.
+ */
+export function unitBase(key: string): string {
+  if (!DISK_ID_RE.test(key) && !DISK_RE.test(key)) throw new Error(`Invalid disk key: ${key}`);
+  return `proxsyno-selftest-${key}`;
 }
 
-async function installUnits(disk: string, type: SmartTestType, onCalendar: string): Promise<void> {
+/** The .service/.timer pair for a key (pure). */
+export function renderUnits(
+  key: string,
+  type: SmartTestType,
+  onCalendar: string,
+): { service: string; timer: string } {
+  unitBase(key); // throws on an invalid key before it reaches a unit file
+  const device = keyDevicePath(key);
   const service =
     "[Unit]\n" +
-    `Description=proxsyno SMART ${type} self-test of /dev/${disk}\n\n` +
+    `Description=proxsyno SMART ${type} self-test of ${device}\n\n` +
     "[Service]\n" +
     "Type=oneshot\n" +
-    `ExecStart=${SMARTCTL} -t ${type} /dev/${disk}\n`;
+    `ExecStart=${SMARTCTL} -t ${type} ${device}\n`;
   const timer =
     "[Unit]\n" +
-    `Description=proxsyno SMART self-test schedule for ${disk}\n\n` +
+    `Description=proxsyno SMART self-test schedule for ${key}\n\n` +
     "[Timer]\n" +
     `OnCalendar=${onCalendar}\n` +
     "Persistent=true\n\n" +
     "[Install]\n" +
     "WantedBy=timers.target\n";
-  await fs.writeFile(servicePath(disk), service, { mode: 0o644 });
-  await fs.writeFile(timerPath(disk), timer, { mode: 0o644 });
-  await run("systemctl", ["daemon-reload"]);
-  await run("systemctl", ["enable", "--now", `proxsyno-selftest-${disk}.timer`]);
+  return { service, timer };
 }
 
-async function removeUnits(disk: string): Promise<void> {
-  await run("systemctl", ["disable", "--now", `proxsyno-selftest-${disk}.timer`], {
+function servicePath(key: string): string {
+  return `/etc/systemd/system/${unitBase(key)}.service`;
+}
+function timerPath(key: string): string {
+  return `/etc/systemd/system/${unitBase(key)}.timer`;
+}
+
+async function installUnits(key: string, type: SmartTestType, onCalendar: string): Promise<void> {
+  const { service, timer } = renderUnits(key, type, onCalendar);
+  await fs.writeFile(servicePath(key), service, { mode: 0o644 });
+  await fs.writeFile(timerPath(key), timer, { mode: 0o644 });
+  await run("systemctl", ["daemon-reload"]);
+  await run("systemctl", ["enable", "--now", `${unitBase(key)}.timer`]);
+}
+
+async function removeUnits(key: string): Promise<void> {
+  await run("systemctl", ["disable", "--now", `${unitBase(key)}.timer`], {
     allowNonZeroExit: true,
   });
-  await fs.rm(timerPath(disk), { force: true });
-  await fs.rm(servicePath(disk), { force: true });
+  await fs.rm(timerPath(key), { force: true });
+  await fs.rm(servicePath(key), { force: true });
   await run("systemctl", ["daemon-reload"]);
 }
 
@@ -269,19 +315,81 @@ export async function setSelfTestSchedule(
   disk: string,
   schedule: SmartTestSchedule,
 ): Promise<SmartTestStatus> {
-  await assertKnownDisk(disk);
+  await ensureMigrated();
+  const key = await assertKnownDisk(disk);
   const onCalendar = renderOnCalendar(schedule);
 
   await withLock(config.selftestStatePath, async () => {
     const map = await readScheduleMap();
-    map[disk] = schedule;
+    map[key] = schedule;
     await writeScheduleMap(map);
   });
 
-  if (onCalendar) await installUnits(disk, schedule.type, onCalendar);
-  else await removeUnits(disk);
+  if (onCalendar) await installUnits(key, schedule.type, onCalendar);
+  else await removeUnits(key);
 
-  return readDiskStatus(disk, schedule);
+  return readDiskStatus(disk, key, schedule);
+}
+
+// ---------------------------------------------------------------------------
+// Migration: kernel-name keys (sdX) → stable by-id keys
+// ---------------------------------------------------------------------------
+
+async function unitFilesExist(key: string): Promise<boolean> {
+  const exists = (p: string) =>
+    fs.access(p).then(
+      () => true,
+      () => false,
+    );
+  return (await exists(timerPath(key))) || (await exists(servicePath(key)));
+}
+
+/**
+ * Re-key legacy schedules onto the stable id of the disk currently at that
+ * kernel name and replace their timers. A legacy entry whose disk is gone is
+ * dropped (logged with its settings): kept under its sdX key it would later be
+ * re-keyed onto whatever disk takes that name next, e.g. its replacement.
+ */
+async function migrateLegacySchedules(): Promise<void> {
+  await withLock(config.selftestStatePath, async () => {
+    const map = await readScheduleMap();
+    if (Object.keys(map).every((k) => DISK_ID_RE.test(k))) return;
+    // Strict: an unreadable by-id dir throws, so the migration is retried.
+    const [ids, present] = await Promise.all([readStableIdsStrict(), listDiskNames()]);
+    // An id-keyed entry is newer than a legacy one for the same disk.
+    const plan = planKeyMigration(map, ids, present, (existing) => existing);
+    if (!plan.moved.length && !plan.absent.length) return;
+
+    for (const k of [...plan.moved.map(([from]) => from), ...plan.absent]) {
+      if (await unitFilesExist(k)) await removeUnits(k);
+    }
+    for (const [, to] of plan.moved) {
+      const s = plan.map[to]!;
+      const onCalendar = renderOnCalendar(s);
+      if (onCalendar) await installUnits(to, s.type, onCalendar);
+    }
+    await writeScheduleMap(plan.map);
+    for (const [from, to] of plan.moved) {
+      // eslint-disable-next-line no-console
+      console.log(`[proxsyno] self-test schedule migrated: ${from} → ${to}`);
+    }
+    for (const k of plan.absent) {
+      // eslint-disable-next-line no-console
+      console.warn(`[proxsyno] self-test schedule for absent disk ${k} dropped (${JSON.stringify(map[k])})`);
+    }
+  });
+}
+
+let migration: Promise<void> | null = null;
+
+/** Run the legacy-key migration once per process (retried after a failure). */
+export function ensureMigrated(): Promise<void> {
+  migration ??= migrateLegacySchedules().catch((err) => {
+    // eslint-disable-next-line no-console
+    console.error("[proxsyno] self-test schedule migration failed:", err);
+    migration = null;
+  });
+  return migration;
 }
 
 // ---------------------------------------------------------------------------

@@ -133,6 +133,11 @@ Manage it like any service: `systemctl status proxsyno`, `journalctl -u proxsyno
 > app then speaks plain HTTP behind the proxy. With `--no-tls` and no proxy it
 > serves plain HTTP with `COOKIE_SECURE` **off**; a `Secure` cookie is dropped
 > over `http://` and login silently fails, so leave it off until TLS is in place.
+> If you keep the built-in HTTPS **and** put a reverse proxy in front of it
+> (proxy → proxsyno HTTPS), set `TRUST_PROXY=true` yourself: it is only
+> auto-enabled for the `--no-tls` proxy setup, and without it every client shows
+> up as the proxy's IP — sharing one per-IP login lockout. The server logs a
+> one-time warning when it sees `X-Forwarded-For` while `TRUST_PROXY` is off.
 
 #### Login troubleshooting
 
@@ -154,7 +159,7 @@ Manage it like any service: `systemctl status proxsyno`, `journalctl -u proxsyno
 | `FILES_ROOT` | `/mnt` | file-browser jail root |
 | `PAM_SERVICE` | `proxsyno` | PAM service used to verify passwords |
 | `COOKIE_SECURE` | `false` | mark session cookie `Secure` (enable behind TLS) |
-| `TRUST_PROXY` | on only if `COOKIE_SECURE=true` without built-in TLS | trust one reverse-proxy hop's `X-Forwarded-For` as the client IP (never enable when clients connect directly) |
+| `TRUST_PROXY` | on only if `COOKIE_SECURE=true` without built-in TLS | trust one reverse-proxy hop's `X-Forwarded-For` as the client IP. Set `true` for any proxy in front of proxsyno, including proxy → proxsyno's own HTTPS (never enable when clients connect directly) |
 | `PROXSYNO_JWT_SECRET` | _generated_ | session-signing secret (keep private) |
 
 ### Developing the app
@@ -185,8 +190,15 @@ See [`docs/architecture.md`](docs/architecture.md) for how the app is wired and
 ## Uninstall
 
 ```bash
-sudo ./uninstall.sh        # removes the management layer; leaves data & VMs alone
+sudo ./uninstall.sh          # removes the management layer; leaves data & VMs alone
+sudo ./uninstall.sh --purge  # …and also its config (incl. /etc/proxsyno)
 ```
+
+This removes whichever path is installed: the proxsyno app (`proxsyno.service`,
+the scrub/self-test/backup/report timers it created, `/etc/pam.d/proxsyno`,
+`/opt/proxsyno`) and Cockpit + its plugins. `/etc/proxsyno` (settings, TLS cert,
+JWT secret) is kept unless you pass `--purge`. Your data, RAID, users, SMB
+shares in `smb.conf`, and NFS exports are never touched.
 
 ## Notes & caveats
 

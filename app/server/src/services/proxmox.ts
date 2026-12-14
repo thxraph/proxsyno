@@ -929,9 +929,12 @@ function getPtySpawn(): PtySpawn {
 export function spawnConsolePty(slug: string, kind: ScriptKind, cols: number, rows: number): ConsolePty {
   const url = buildCommunityScriptUrl(slug, kind);
   const spawn = getPtySpawn();
-  // Upstream's documented form: the inner `bash -c "$(...)"` runs the downloaded
-  // script as one program (an unquoted `$(...)` would be word-split and fail).
-  return spawn("bash", ["-lc", `bash -c "$(curl -fsSL ${url})"`], {
+  // Download first, then run the script as one program via `bash -c "$s"` (an
+  // unquoted expansion would be word-split). Upstream's one-liner
+  // `bash -c "$(curl ...)"` exits 0 when curl fails (empty script), so the
+  // download is checked and its exit status propagated. Still only the pinned
+  // URL + validated slug; `s` is a fixed local variable name.
+  return spawn("bash", ["-lc", `s="$(curl -fsSL ${url})" || exit $?; bash -c "$s"`], {
     name: "xterm-color",
     cols,
     rows,
